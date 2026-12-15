@@ -2,4 +2,4 @@
 # Path Rules Index
 
 - [.ai/rules/core-agnosticism.md](core-agnosticism.md) (paths: `src/**`, `styles/**`, `schemas/**`)
-- [.ai/rules/security-and-secrets.md](security-and-secrets.md) (paths: `src/**`, `styles/**`, `schemas/**`, `demo/**`, `scripts/**`, `docs/**`)
+- [.ai/rules/security-and-secrets.md](security-and-secrets.md) (paths: `src/**`, `styles/**`, `schemas/**`, `examples/**`, `scripts/**`, `docs/**`)

@@ -32,19 +32,19 @@ Protect your context window. Read only the guide or path rule that matches your 
 | auditing automatable operational bottlenecks, closed verification loops, or reserved human-authority release gates | [docs/operations/human-in-the-loop.md](docs/operations/human-in-the-loop.md) |
 | making product, UX, schema, licensing, or visual-design tradeoffs for workflow-visualization | [docs/product/vision-and-preferences.md](docs/product/vision-and-preferences.md) |
 | changing module boundaries, layout algorithms, rendering pipelines, bundling, or package exports | [docs/rules/architecture.md](docs/rules/architecture.md) |
-| naming schema fields, TypeScript types, layout modules, DOM hooks, or demo fixtures | [docs/rules/naming.md](docs/rules/naming.md) |
+| naming schema fields, TypeScript types, layout modules, DOM hooks, or example fixtures | [docs/rules/naming.md](docs/rules/naming.md) |
 
 ### By the path you are editing
 
 | Path | Read |
 | --- | --- |
-| `demo/**` | [.ai/rules/security-and-secrets.md](.ai/rules/security-and-secrets.md) |
-| `demo/**` | [docs/product/vision-and-preferences.md](docs/product/vision-and-preferences.md) |
-| `demo/**` | [docs/rules/naming.md](docs/rules/naming.md) |
 | `docs/**` | [.ai/rules/security-and-secrets.md](.ai/rules/security-and-secrets.md) |
 | `docs/capabilities/**` | [docs/capabilities/matrix.md](docs/capabilities/matrix.md) |
 | `docs/operations/**` | [docs/operations/human-in-the-loop.md](docs/operations/human-in-the-loop.md) |
 | `docs/product/**` | [docs/product/vision-and-preferences.md](docs/product/vision-and-preferences.md) |
+| `examples/**` | [.ai/rules/security-and-secrets.md](.ai/rules/security-and-secrets.md) |
+| `examples/**` | [docs/product/vision-and-preferences.md](docs/product/vision-and-preferences.md) |
+| `examples/**` | [docs/rules/naming.md](docs/rules/naming.md) |
 | `package.json` | [docs/operations/human-in-the-loop.md](docs/operations/human-in-the-loop.md) |
 | `package.json` | [docs/rules/architecture.md](docs/rules/architecture.md) |
 | `README.md` | [docs/product/vision-and-preferences.md](docs/product/vision-and-preferences.md) |

@@ -1,0 +1,396 @@
+{
+  "schema_version": "workflow.v1",
+  "id": "cicd-release-pipeline",
+  "eyebrow": "Release Engineering · Production Delivery",
+  "title": "Zero-Downtime CI/CD Release Pipeline",
+  "subtitle": "Signed builds, parallel quality checks, ephemeral staging probes, dual sign-off, and automated canary rollbacks.",
+  "status": {
+    "label": "LIVE 24/7",
+    "state": "live"
+  },
+  "cadence": "On tag push · 14 deploys/day",
+  "actors": {
+    "ci-runner": {
+      "label": "CI Control Plane",
+      "kind": "internal",
+      "tone": "internal"
+    },
+    "staging-env": {
+      "label": "Ephemeral Staging Cluster",
+      "kind": "external",
+      "tone": "external"
+    },
+    "oncall": {
+      "label": "Release On-Call",
+      "kind": "human",
+      "tone": "decision"
+    }
+  },
+  "root_view": "release-flow",
+  "views": {
+    "release-flow": {
+      "id": "release-flow",
+      "title": "Release Pipeline",
+      "summary": "End-to-end signed release pipeline with parallel verification, dual sign-off, canary rollout, and KPI split.",
+      "layout": "flow",
+      "direction": "TB",
+      "zones": [
+        {
+          "id": "z-build",
+          "kind": "stage",
+          "label": "Stage 1: Build, Sign & Parallel Quality Gates",
+          "actor": "ci-runner",
+          "tone": "internal",
+          "border": "solid",
+          "arrange": "flow",
+          "placement": "stack",
+          "order": 0
+        },
+        {
+          "id": "z-staging",
+          "kind": "boundary",
+          "label": "Ephemeral Staging Cluster",
+          "note": "Isolated VPC",
+          "actor": "staging-env",
+          "tone": "external",
+          "border": "dashed",
+          "arrange": "flow",
+          "placement": "beside",
+          "beside_zone_id": "z-build",
+          "order": 1
+        },
+        {
+          "id": "z-policy",
+          "kind": "stage",
+          "label": "Stage 2: Policy Gate, Dual Approval & Canary",
+          "actor": "ci-runner",
+          "tone": "internal",
+          "border": "solid",
+          "arrange": "flow",
+          "placement": "stack",
+          "order": 2
+        },
+        {
+          "id": "z-outcomes",
+          "kind": "stage",
+          "label": "Stage 3: Release Outcomes & Audit",
+          "actor": "ci-runner",
+          "tone": "fast",
+          "border": "solid",
+          "arrange": "row",
+          "placement": "stack",
+          "order": 3
+        }
+      ],
+      "nodes": [
+        {
+          "id": "git-tag-push",
+          "kind": "trigger",
+          "zone_id": "z-build",
+          "actor": "ci-runner",
+          "tone": "anchor",
+          "label": "Git Release Tag",
+          "summary": "Signed semver tag on main",
+          "guards": {
+            "label": "Auto-Skip If",
+            "items": [
+              "Freeze window active",
+              "Unsigned commit SHA",
+              "Incident Sev-1 open"
+            ]
+          }
+        },
+        {
+          "id": "build-sign",
+          "kind": "step",
+          "zone_id": "z-build",
+          "actor": "ci-runner",
+          "tone": "internal",
+          "label": "Build & Sign SBOM",
+          "summary": "Deterministic image + provenance attest",
+          "inline_fallback": {
+            "label": "Cold cache >4m",
+            "summary": "Falls back to regional mirror"
+          }
+        },
+        {
+          "id": "unit-contracts",
+          "kind": "step",
+          "zone_id": "z-build",
+          "actor": "ci-runner",
+          "tone": "internal",
+          "label": "Unit & Contract Suite",
+          "summary": "4,200 tests + API schema diff"
+        },
+        {
+          "id": "cve-scan",
+          "kind": "step",
+          "zone_id": "z-build",
+          "actor": "ci-runner",
+          "tone": "external",
+          "label": "SBOM & CVE Scan",
+          "summary": "Blocks critical CVEs & secret leaks"
+        },
+        {
+          "id": "perf-bench",
+          "kind": "step",
+          "zone_id": "z-build",
+          "actor": "ci-runner",
+          "tone": "positive",
+          "label": "P99 Latency Replay",
+          "summary": "Synthetic traffic diff vs baseline",
+          "badges": ["<30s"]
+        },
+        {
+          "id": "smoke-cluster",
+          "kind": "step",
+          "zone_id": "z-staging",
+          "actor": "staging-env",
+          "tone": "external",
+          "label": "Staging Smoke Probes",
+          "summary": "End-to-end checkout & webhook replay"
+        },
+        {
+          "id": "canary-shadow",
+          "kind": "step",
+          "zone_id": "z-staging",
+          "actor": "staging-env",
+          "tone": "external",
+          "border": "dashed",
+          "standby": true,
+          "label": "Shadow Traffic Mirror",
+          "summary": "Activated for major DB migrations"
+        },
+        {
+          "id": "policy-gate",
+          "kind": "decision",
+          "zone_id": "z-policy",
+          "actor": "ci-runner",
+          "tone": "decision",
+          "label": "Hard policy violation?",
+          "badges": ["4 gates"],
+          "detail": {
+            "summary": "Deterministic release gates evaluated before human sign-off.",
+            "rules": [
+              { "label": "Zero critical CVEs in image" },
+              { "label": "P99 latency regression under 8%" },
+              { "label": "Backward-safe DB migration" },
+              { "label": "Valid signed SBOM provenance" }
+            ]
+          }
+        },
+        {
+          "id": "dual-approval",
+          "kind": "ensemble",
+          "zone_id": "z-policy",
+          "actor": "ci-runner",
+          "tone": "judgment",
+          "label": "Dual Release Review",
+          "members": ["Service Owner", "SecOps Gate"],
+          "quorum": "all",
+          "detail": {
+            "summary": "Both Service Owner and automated SecOps attestation must approve production promotion."
+          }
+        },
+        {
+          "id": "canary-healthy",
+          "kind": "decision",
+          "zone_id": "z-policy",
+          "actor": "ci-runner",
+          "tone": "decision",
+          "label": "Canary 10% healthy?"
+        },
+        {
+          "id": "auto-rollback",
+          "kind": "step",
+          "zone_id": "z-policy",
+          "actor": "ci-runner",
+          "tone": "decision",
+          "label": "Instant Traffic Drain",
+          "summary": "Restores prior image in <15s"
+        },
+        {
+          "id": "promote-100",
+          "kind": "step",
+          "zone_id": "z-policy",
+          "actor": "ci-runner",
+          "tone": "positive",
+          "label": "Promote 100% Fleet",
+          "summary": "Shifts global regions + tags release"
+        },
+        {
+          "id": "out-blocked",
+          "kind": "outcome",
+          "zone_id": "z-outcomes",
+          "actor": "ci-runner",
+          "tone": "negative",
+          "notify": "brief",
+          "label": "Blocked by Policy",
+          "summary": "Closes deploy + links failing check"
+        },
+        {
+          "id": "out-rolled-back",
+          "kind": "outcome",
+          "zone_id": "z-outcomes",
+          "actor": "oncall",
+          "tone": "decision",
+          "notify": "alert",
+          "label": "Rolled Back Safely",
+          "summary": "Pages on-call with error trace diff"
+        },
+        {
+          "id": "out-live",
+          "kind": "outcome",
+          "zone_id": "z-outcomes",
+          "actor": "ci-runner",
+          "tone": "positive",
+          "notify": "summary",
+          "label": "Live in Production",
+          "summary": "Publishes changelog & closes release"
+        },
+        {
+          "id": "out-requeue",
+          "kind": "outcome",
+          "zone_id": "z-outcomes",
+          "actor": "ci-runner",
+          "tone": "internal",
+          "notify": "silent",
+          "label": "Fix & Re-Tag",
+          "summary": "Re-enters pipeline on patched tag"
+        }
+      ],
+      "edges": [
+        { "id": "e-tag-bld", "from": "git-tag-push", "to": "build-sign", "kind": "flow", "tone": "neutral" },
+        { "id": "e-cve-smk", "from": "cve-scan", "to": "smoke-cluster", "kind": "handoff", "label": "DEPLOY", "tone": "external" },
+        { "id": "e-smk-shd", "from": "smoke-cluster", "to": "canary-shadow", "kind": "fallback", "label": "DB Migration", "tone": "external", "style": "dashed" },
+        { "id": "e-pol-blk", "from": "policy-gate", "to": "out-blocked", "kind": "branch", "label": "YES (Block)", "tone": "negative", "port_hint": "south" },
+        { "id": "e-pol-app", "from": "policy-gate", "to": "dual-approval", "kind": "branch", "label": "PASS", "tone": "positive", "port_hint": "east" },
+        { "id": "e-app-can", "from": "dual-approval", "to": "canary-healthy", "kind": "flow", "tone": "judgment" },
+        { "id": "e-can-rbk", "from": "canary-healthy", "to": "auto-rollback", "kind": "branch", "label": "NO (Burn)", "tone": "decision", "port_hint": "north" },
+        { "id": "e-can-pro", "from": "canary-healthy", "to": "promote-100", "kind": "branch", "label": "YES (Green)", "tone": "positive", "port_hint": "east" },
+        { "id": "e-rbk-out", "from": "auto-rollback", "to": "out-rolled-back", "kind": "flow", "tone": "decision" },
+        { "id": "e-req-loop", "from": "out-requeue", "to": "git-tag-push", "kind": "loop", "label": "New tag", "tone": "internal", "style": "dashed" }
+      ],
+      "buses": [
+        {
+          "id": "bus-ci-split",
+          "kind": "splitter",
+          "sources": ["build-sign"],
+          "targets": [
+            { "id": "unit-contracts", "tone": "internal" },
+            { "id": "cve-scan", "tone": "external" },
+            { "id": "perf-bench", "tone": "positive" }
+          ],
+          "tone": "neutral"
+        },
+        {
+          "id": "bus-ci-join",
+          "kind": "collector",
+          "sources": ["z-build", "z-staging"],
+          "targets": [{ "id": "policy-gate", "tone": "anchor" }],
+          "trunk_label": "All checks done -> Policy Gate",
+          "tone": "anchor"
+        },
+        {
+          "id": "bus-ci-out",
+          "kind": "outcome-bar",
+          "sources": ["promote-100"],
+          "targets": [
+            { "id": "out-requeue", "tone": "internal" },
+            { "id": "out-live", "tone": "positive" }
+          ],
+          "tone": "anchor"
+        }
+      ],
+      "strips": [
+        {
+          "id": "release-safety",
+          "kind": "safety",
+          "label": "4 Deployment Safety Nets",
+          "items": [
+            {
+              "id": "sn-error-budget",
+              "label": "1. Error Budget Brake",
+              "trigger": "5xx rate > 0.5% during 10% canary",
+              "recovery": "Drains canary traffic in under 15 seconds",
+              "targets": ["canary-healthy", "auto-rollback"]
+            },
+            {
+              "id": "sn-cve-lock",
+              "label": "2. Critical CVE Lock",
+              "trigger": "High/Critical vulnerability detected in SBOM",
+              "recovery": "Blocks promotion until patched image passes",
+              "targets": ["cve-scan", "policy-gate"]
+            },
+            {
+              "id": "sn-freeze",
+              "label": "3. Peak Traffic Freeze",
+              "trigger": "Active freeze window or open Sev-1 incident",
+              "recovery": "Queues release cleanly without failing build",
+              "targets": ["git-tag-push"]
+            },
+            {
+              "id": "sn-rollback-verify",
+              "label": "4. Rollback Health Probe",
+              "trigger": "Post-rollback error rate remains elevated",
+              "recovery": "Escalates directly to incident commander",
+              "targets": ["auto-rollback", "out-rolled-back"]
+            }
+          ]
+        }
+      ],
+      "panel": {
+        "slot": "release-kpis",
+        "entity_ref": "platform:release-pipeline",
+        "default_canvas_ratio": 0.68,
+        "kpis": [
+          { "id": "lead-time", "label": "Median Deploy Time", "unit": "duration", "window": "7d", "good": "down", "default_display": "6m 12s", "targets": ["build-sign", "promote-100"] },
+          { "id": "change-fail", "label": "Change Failure Rate", "unit": "percent", "window": "30d", "good": "down", "ceiling": "2.0%", "default_display": "0.8%", "targets": ["canary-healthy", "auto-rollback"] },
+          { "id": "daily-deploys", "label": "Daily Releases", "unit": "count", "window": "24h", "good": "up", "default_display": "14", "targets": ["out-live"] },
+          { "id": "policy-pass", "label": "First-Pass Gate Rate", "unit": "percent", "window": "7d", "good": "up", "default_display": "94.6%", "targets": ["policy-gate"] }
+        ],
+        "controls": [
+          {
+            "id": "freeze-deploys",
+            "kind": "stop-resume",
+            "label": "Pause Production Deploys",
+            "confirm_prompt": "Pause all automated production promotions while continuing CI builds?",
+            "targets": ["git-tag-push", "promote-100"]
+          }
+        ]
+      },
+      "examples": [
+        {
+          "id": "ex-green-deploy",
+          "label": "Clean signed deploy to Production",
+          "summary": "All parallel checks pass, dual reviewers approve, 10% canary is green, promotes 100%.",
+          "batches": [
+            ["git-tag-push"],
+            ["build-sign"],
+            ["unit-contracts", "cve-scan", "perf-bench"],
+            ["policy-gate"],
+            ["dual-approval"],
+            ["canary-healthy"],
+            ["promote-100"],
+            ["out-live"]
+          ]
+        },
+        {
+          "id": "ex-canary-rollback",
+          "label": "Canary error-budget burn auto-rollback",
+          "summary": "Staging probes pass, canary trips 5xx budget, traffic drains safely in under 15s.",
+          "batches": [
+            ["git-tag-push"],
+            ["build-sign"],
+            ["cve-scan", "smoke-cluster"],
+            ["policy-gate"],
+            ["dual-approval"],
+            ["canary-healthy"],
+            ["auto-rollback"],
+            ["out-rolled-back"]
+          ]
+        }
+      ]
+    }
+  }
+}

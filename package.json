@@ -37,6 +37,7 @@
     "test": "node --test ./tests/*.test.ts",
     "docs:build": "node ./scripts/docs.mjs build",
     "docs:check": "node ./scripts/docs.mjs check",
+    "examples:screenshots": "node ./scripts/render-examples.mjs",
     "verify:agnosticism": "node ./scripts/verify-agnosticism.mjs",
     "verify:chromium": "node ./scripts/verify-chromium.mjs",
     "verify": "npm run docs:check && npm run build && npm run verify:agnosticism && npm test && npm run verify:chromium"

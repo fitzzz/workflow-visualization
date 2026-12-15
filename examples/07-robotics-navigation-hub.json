@@ -1,0 +1,168 @@
+{
+  "schema_version": "workflow.v1",
+  "id": "robotics-navigation-hub",
+  "eyebrow": "Vector Robotics · Subsystem Hub",
+  "title": "Path Planner Subsystem Hub",
+  "subtitle": "Centered on Path Planner with 6 routing workers, 4 cross-team intersections, and live KPI split.",
+  "status": {
+    "label": "LIVE · 6 WORKERS",
+    "state": "live"
+  },
+  "cadence": "50 Hz local loop · 420 active bots",
+  "actors": {
+    "nav": {
+      "label": "Path Planner",
+      "kind": "internal",
+      "tone": "internal"
+    }
+  },
+  "root_view": "nav-hub-view",
+  "views": {
+    "nav-hub-view": {
+      "id": "nav-hub-view",
+      "title": "Path Planner",
+      "summary": "Path Planner centered at (0, 0) surrounded by 6 routing workers and cross-subsystem intersection portals.",
+      "layout": "hub",
+      "center_node_id": "nav-hub",
+      "nodes": [
+        {
+          "id": "nav-hub",
+          "entity_id": "vector:navigation",
+          "kind": "hub",
+          "actor": "nav",
+          "tone": "anchor",
+          "label": "Path Planner",
+          "summary": "Multi-agent motion & aisle broker",
+          "badges": ["6 workers", "Live"]
+        },
+        {
+          "id": "nav-astar",
+          "kind": "unit",
+          "actor": "nav",
+          "tone": "internal",
+          "label": "Space-Time A* Solver",
+          "summary": "Computes collision-free paths in <15ms",
+          "badges": ["Live"]
+        },
+        {
+          "id": "nav-aisle-locks",
+          "kind": "unit",
+          "actor": "nav",
+          "tone": "internal",
+          "label": "Aisle Reservation Broker",
+          "summary": "Prevents head-on deadlocks in narrow lanes",
+          "badges": ["Live"]
+        },
+        {
+          "id": "nav-congestion",
+          "kind": "unit",
+          "actor": "nav",
+          "tone": "positive",
+          "label": "Traffic Heat Balancer",
+          "summary": "Re-weights busy cross-aisles every 5s",
+          "badges": ["Live"]
+        },
+        {
+          "id": "nav-recovery",
+          "kind": "unit",
+          "actor": "nav",
+          "tone": "decision",
+          "label": "Deadlock Recovery Agent",
+          "summary": "Yields lower-priority units on stall >6s",
+          "badges": ["Live"]
+        },
+        {
+          "id": "nav-dock-guide",
+          "kind": "unit",
+          "actor": "nav",
+          "tone": "fast",
+          "label": "Precision Dock Alignment",
+          "summary": "Sub-centimeter fiducial approach controller",
+          "badges": ["Live"]
+        },
+        {
+          "id": "nav-sim-replay",
+          "kind": "unit",
+          "actor": "nav",
+          "tone": "external",
+          "label": "Shadow Fleet Simulator",
+          "summary": "Tests planner updates on live traffic shadow",
+          "badges": ["Shadow"]
+        }
+      ],
+      "edges": [
+        { "id": "e-nh-1", "from": "nav-hub", "to": "nav-astar", "kind": "flow", "tone": "internal" },
+        { "id": "e-nh-2", "from": "nav-hub", "to": "nav-aisle-locks", "kind": "flow", "tone": "internal" },
+        { "id": "e-nh-3", "from": "nav-hub", "to": "nav-congestion", "kind": "flow", "tone": "positive" },
+        { "id": "e-nh-4", "from": "nav-hub", "to": "nav-recovery", "kind": "flow", "tone": "decision" },
+        { "id": "e-nh-5", "from": "nav-hub", "to": "nav-dock-guide", "kind": "flow", "tone": "fast" },
+        { "id": "e-nh-6", "from": "nav-hub", "to": "nav-sim-replay", "kind": "flow", "tone": "external" }
+      ],
+      "intersections": [
+        {
+          "id": "ix-nav-perception",
+          "direction": "inbound",
+          "local_node_id": "nav-astar",
+          "signal": "perception.occupancy-grid.v1",
+          "remote_ref": "robotics-fleet-hub#sub-perception",
+          "remote_group_label": "Perception",
+          "remote_unit_label": "3D Occupancy Map",
+          "label": "Live obstacle updates",
+          "tone": "internal"
+        },
+        {
+          "id": "ix-nav-dispatch",
+          "direction": "bidirectional",
+          "local_node_id": "nav-congestion",
+          "signal": "dispatch.wave-assignments.v1",
+          "remote_ref": "robotics-fleet-hub#sub-dispatch",
+          "remote_group_label": "Order Dispatch",
+          "remote_unit_label": "Wave Allocator",
+          "label": "Pick wave ETAs & targets",
+          "tone": "positive"
+        },
+        {
+          "id": "ix-nav-safety",
+          "direction": "inbound",
+          "local_node_id": "nav-aisle-locks",
+          "signal": "safety.human-zone-lock.v1",
+          "remote_ref": "robotics-fleet-hub#sub-safety",
+          "remote_group_label": "Safety Interlocks",
+          "remote_unit_label": "E-Stop Zones",
+          "label": "Restricted aisle overrides",
+          "tone": "decision"
+        },
+        {
+          "id": "ix-nav-charging",
+          "direction": "outbound",
+          "local_node_id": "nav-dock-guide",
+          "signal": "charging.dock-arrival.v1",
+          "remote_ref": "robotics-fleet-hub#sub-charging",
+          "remote_group_label": "Charging Grid",
+          "remote_unit_label": "Dock Scheduler",
+          "label": "Low-battery dock routing",
+          "tone": "fast"
+        }
+      ],
+      "panel": {
+        "slot": "nav-kpis",
+        "entity_ref": "vector:navigation",
+        "default_canvas_ratio": 0.58,
+        "kpis": [
+          { "id": "solve-p99", "label": "Path Solve P99", "unit": "duration", "window": "15m", "good": "down", "default_display": "11ms", "targets": ["nav-astar"] },
+          { "id": "deadlocks-24h", "label": "Deadlocks Resolved", "unit": "count", "window": "24h", "good": "down", "ceiling": 5, "default_display": "1", "targets": ["nav-recovery"] },
+          { "id": "aisle-util", "label": "Aisle Utilization", "unit": "percent", "window": "1h", "good": "band", "default_display": "78%", "targets": ["nav-congestion", "nav-aisle-locks"] }
+        ],
+        "controls": [
+          {
+            "id": "pause-shadow-sim",
+            "kind": "stop-resume",
+            "label": "Pause Shadow Simulator",
+            "confirm_prompt": "Pause live traffic mirroring to the shadow fleet simulator?",
+            "targets": ["nav-sim-replay"]
+          }
+        ]
+      }
+    }
+  }
+}

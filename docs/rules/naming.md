@@ -1,9 +1,9 @@
 ---
-read_when: naming schema fields, TypeScript types, layout modules, DOM hooks, or demo fixtures
+read_when: naming schema fields, TypeScript types, layout modules, DOM hooks, or example fixtures
 paths:
   - "schemas/**"
   - "src/**"
-  - "demo/**"
+  - "examples/**"
 checks:
   - "tests/schema.test.ts"
   - "scripts/verify-agnosticism.mjs"

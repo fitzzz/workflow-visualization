@@ -1,0 +1,351 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Crect width='16' height='16' rx='4' fill='%230b1f44'/%3E%3Ccircle cx='8' cy='8' r='3' fill='%23ffffff'/%3E%3C/svg%3E" />
+  <title>workflow-visualization Interactive Examples</title>
+  <link rel="stylesheet" href="../styles/tokens.css" />
+  <style>
+    * { box-sizing: border-box; }
+    html, body {
+      margin: 0;
+      padding: 0;
+      width: 100%;
+      min-height: 100%;
+      background: #ffffff;
+      color: #0f172a;
+      font-family: "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      overflow-x: hidden;
+    }
+    .ex-shell {
+      display: flex;
+      flex-direction: column;
+      width: 100%;
+      min-height: 100dvh;
+    }
+    .ex-header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      flex-wrap: wrap;
+      gap: 10px;
+      padding: 10px 16px;
+      border-bottom: 1px solid #e2e8f0;
+      background: #ffffff;
+    }
+    .ex-title-wrap {
+      display: flex;
+      align-items: baseline;
+      gap: 10px;
+      flex-wrap: wrap;
+    }
+    .ex-title {
+      font-size: 15px;
+      font-weight: 600;
+      letter-spacing: -0.02em;
+      margin: 0;
+    }
+    .ex-sub {
+      font-family: "Geist Mono", ui-monospace, monospace;
+      font-size: 11px;
+      color: #64748b;
+    }
+    .ex-nav {
+      display: flex;
+      align-items: center;
+      flex-wrap: wrap;
+      gap: 6px;
+    }
+    .ex-pill {
+      appearance: none;
+      border: 1px solid #cbd5e1;
+      background: #ffffff;
+      color: #334155;
+      font-family: inherit;
+      font-size: 12px;
+      font-weight: 500;
+      padding: 6px 11px;
+      border-radius: 6px;
+      cursor: pointer;
+    }
+    .ex-pill:hover {
+      background: #f8fafc;
+      border-color: #94a3b8;
+    }
+    .ex-pill[aria-pressed="true"] {
+      background: #0f172a;
+      color: #ffffff;
+      border-color: #0f172a;
+    }
+    .ex-stage {
+      flex: 1 1 auto;
+      padding: 12px 16px 16px;
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+      min-height: 0;
+    }
+    #viewer-mount {
+      width: 100%;
+      height: calc(100dvh - 96px);
+      min-height: 540px;
+    }
+    body[data-embed="1"] .ex-header {
+      display: none;
+    }
+    body[data-embed="1"] .ex-stage {
+      padding: 14px;
+    }
+    body[data-embed="1"] #viewer-mount {
+      height: calc(100dvh - 28px);
+      min-height: 540px;
+    }
+    .ex-toast {
+      position: fixed;
+      right: 16px;
+      bottom: 16px;
+      z-index: 60;
+      background: #0f172a;
+      color: #ffffff;
+      font-size: 12px;
+      padding: 8px 12px;
+      border-radius: 6px;
+      display: none;
+      max-width: calc(100vw - 32px);
+    }
+    @media (max-width: 640px) {
+      .ex-header { padding: 8px 10px; }
+      .ex-stage { padding: 8px 10px 12px; }
+      #viewer-mount { height: calc(100dvh - 130px); min-height: 500px; }
+    }
+  </style>
+</head>
+<body>
+  <div class="ex-shell">
+    <header class="ex-header">
+      <div class="ex-title-wrap">
+        <h1 class="ex-title">workflow-visualization</h1>
+        <span class="ex-sub">Zero-CDN · Interactive Examples Gallery</span>
+      </div>
+      <div class="ex-nav" role="group" aria-label="Example workflows">
+        <button type="button" class="ex-pill" data-example-target="robotics-fleet-hub" aria-pressed="true">Robotics Hub</button>
+        <button type="button" class="ex-pill" data-example-target="cicd-release-pipeline" aria-pressed="false">CI/CD Pipeline</button>
+        <button type="button" class="ex-pill" data-example-target="streaming-topology-routines" aria-pressed="false">Streaming Topology</button>
+        <button type="button" class="ex-pill" data-example-target="support-inbox-manifold" aria-pressed="false">Support Manifold</button>
+        <button type="button" class="ex-pill" data-example-target="clinical-triage-flow" aria-pressed="false">Clinical Triage</button>
+        <button type="button" class="ex-pill" data-example-target="payments-architecture-tiers" aria-pressed="false">Payments Tiers</button>
+        <button type="button" class="ex-pill" data-example-target="legacy-plan-v1" aria-pressed="false">Legacy Plan v1</button>
+        <button type="button" class="ex-pill" id="theme-toggle" aria-pressed="false">Dark</button>
+      </div>
+    </header>
+    <main class="ex-stage">
+      <div id="viewer-mount"></div>
+    </main>
+  </div>
+  <div class="ex-toast" id="ex-toast" role="status" aria-live="polite"></div>
+
+  <script src="../dist/embed.iife.js"></script>
+  <script>
+    (async function () {
+      var params = new URLSearchParams(window.location.search);
+      if (params.get('embed') === '1') {
+        document.body.setAttribute('data-embed', '1');
+      }
+
+      var WV = window.WorkflowViewer;
+      var mountEl = document.getElementById('viewer-mount');
+      var toastEl = document.getElementById('ex-toast');
+      var themeBtn = document.getElementById('theme-toggle');
+      var navBtns = Array.prototype.slice.call(document.querySelectorAll('[data-example-target]'));
+
+      var files = [
+        './01-robotics-fleet-hub.json',
+        './07-robotics-navigation-hub.json',
+        './02-cicd-release-pipeline.json',
+        './03-streaming-topology-routines.json',
+        './04-support-inbox-manifold.json',
+        './05-clinical-triage-flow.json',
+        './06-payments-architecture-tiers.json'
+      ];
+
+      var docs = await Promise.all(
+        files.map(function (f) {
+          return fetch(f).then(function (r) {
+            if (!r.ok) throw new Error('Failed to load ' + f);
+            return r.json();
+          });
+        })
+      );
+
+      var legacyPlanDiagramV1 = {
+        description: 'Three-tier Plan Architecture diagram converted losslessly via fromPlanDiagramV1.',
+        lanes: [
+          {
+            id: 'clients',
+            label: 'Clients',
+            flow: 'column',
+            nodes: [
+              { id: 'web-app', title: 'Workspace Web', sub: 'React 18 + SPA Client', border: 'plain' },
+              { id: 'ios-app', title: 'Mobile iOS', sub: 'SwiftUI + WKWebView', border: 'plain' }
+            ]
+          },
+          {
+            id: 'api',
+            label: 'API & Engine',
+            flow: 'row',
+            nodes: [
+              { id: 'plan-api', title: 'Plans Controller', sub: 'Validates <= 256 KiB JSON', border: 'strong' },
+              { id: 'plan-validator', title: 'plan-cli put', sub: 'Schema & anchor verifier', border: 'strong' }
+            ]
+          },
+          {
+            id: 'storage',
+            label: 'Storage',
+            flow: 'column',
+            nodes: [
+              { id: 'plans-store', title: 'plans/<slug>.json', sub: 'Canonical plan contract', border: 'plain' },
+              { id: 'notes-store', title: 'Plan Notes', sub: 'data-note-anchor="diagram:<id>"', border: 'dotted' }
+            ]
+          }
+        ],
+        edges: [
+          { from: 'web-app', to: 'plan-api', style: 'solid' },
+          { from: 'ios-app', to: 'plan-api', style: 'solid' },
+          { from: 'plan-api', to: 'plan-validator', style: 'solid' },
+          { from: 'plan-validator', to: 'plans-store', style: 'solid' },
+          { from: 'web-app', to: 'notes-store', style: 'dotted' }
+        ]
+      };
+
+      var legacyDoc = WV.fromPlanDiagramV1(legacyPlanDiagramV1, {
+        id: 'legacy-plan-v1',
+        title: 'Plan v1 Tier Diagram'
+      });
+
+      var liveStates = {
+        'cicd-release-pipeline': {
+          at: '2026-12-15T18:30:00Z',
+          nodes: {
+            'git-tag-push': { status: 'ok', badge: 'v2.18.4' },
+            'build-sign': { status: 'ok' },
+            'dual-approval': { status: 'ok' },
+            'promote-100': { status: 'ok' }
+          },
+          kpis: {
+            'lead-time': { value: '6m 12s', delta: '-18% 7d', status: 'ok' },
+            'change-fail': { value: '0.8%', delta: '<2.0% cap', status: 'ok' },
+            'daily-deploys': { value: 14, delta: '+3 today', status: 'ok' },
+            'policy-pass': { value: '94.6%', delta: '+2.1% 7d', status: 'ok' }
+          },
+          trust: { state: 'verified', commit: 'f4b82e1', checked_at: '2026-12-15T18:25:00Z' }
+        },
+        'streaming-topology-routines': {
+          at: '2026-12-15T18:30:00Z',
+          nodes: {
+            'core-orchestrator': { status: 'ok' },
+            'core-manifest': { status: 'ok' },
+            'core-webhook-rx': { status: 'ok' },
+            'core-shadow-rec': { status: 'paused', badge: 'shadow' },
+            'cron-archive': { status: 'ok' },
+            'cron-cdn-health': { status: 'ok' }
+          }
+        },
+        'robotics-navigation-hub': {
+          at: '2026-12-15T18:30:00Z',
+          nodes: {
+            'nav-astar': { status: 'ok' },
+            'nav-aisle-locks': { status: 'ok' },
+            'nav-congestion': { status: 'ok' },
+            'nav-sim-replay': { status: 'warn', badge: 'shadow' }
+          },
+          kpis: {
+            'solve-p99': { value: '11ms', delta: 'under 15ms SLA', status: 'ok' },
+            'deadlocks-24h': { value: 1, delta: 'auto-cleared', status: 'ok' },
+            'aisle-util': { value: '78%', delta: 'optimal band', status: 'ok' }
+          }
+        }
+      };
+
+      var fullCatalog = docs.concat([legacyDoc]);
+      var currentTheme = params.get('theme') === 'dark' ? 'dark' : 'light';
+      var currentController = null;
+      var toastTimer = null;
+
+      function showToast(msg) {
+        toastEl.textContent = msg;
+        toastEl.style.display = 'block';
+        if (toastTimer) clearTimeout(toastTimer);
+        toastTimer = setTimeout(function () {
+          toastEl.style.display = 'none';
+        }, 3200);
+      }
+
+      function syncButtons(activeDocId) {
+        navBtns.forEach(function (btn) {
+          btn.setAttribute('aria-pressed', btn.getAttribute('data-example-target') === activeDocId ? 'true' : 'false');
+        });
+      }
+
+      function mountMode(initialDocId, interactionMode) {
+        if (currentController) {
+          currentController.destroy();
+          currentController = null;
+        }
+        currentController = WV.mountWorkflowViewer(mountEl, {
+          catalog: fullCatalog,
+          initialDocId: initialDocId,
+          live: liveStates[initialDocId],
+          interaction: interactionMode,
+          theme: currentTheme,
+          getNodeAttributes: function (node) {
+            return {
+              'data-note-anchor': 'diagram:' + node.id,
+              'data-note-label': 'FLOW DIAGRAM · ' + node.label
+            };
+          },
+          onNavigate: function (evt) {
+            syncButtons(evt.docId);
+            if (liveStates[evt.docId]) {
+              currentController.setLive(liveStates[evt.docId]);
+            }
+          },
+          onAction: function (evt) {
+            showToast('Confirmed action "' + evt.controlId + '" on ' + evt.entityRef);
+          }
+        });
+        window.__WV_CONTROLLER = currentController;
+        syncButtons(initialDocId);
+      }
+
+      navBtns.forEach(function (btn) {
+        btn.addEventListener('click', function () {
+          var targetId = btn.getAttribute('data-example-target');
+          if (targetId === 'legacy-plan-v1') {
+            mountMode('legacy-plan-v1', 'guarded');
+          } else {
+            if (!currentController || currentController.getState().docId === 'legacy-plan-v1') {
+              mountMode(targetId, 'full');
+            } else {
+              currentController.setView(targetId);
+              if (liveStates[targetId]) {
+                currentController.setLive(liveStates[targetId]);
+              }
+            }
+          }
+        });
+      });
+
+      themeBtn.addEventListener('click', function () {
+        currentTheme = currentTheme === 'light' ? 'dark' : 'light';
+        themeBtn.setAttribute('aria-pressed', currentTheme === 'dark' ? 'true' : 'false');
+        themeBtn.textContent = currentTheme === 'dark' ? 'Light' : 'Dark';
+        if (currentController) currentController.setTheme(currentTheme);
+      });
+
+      var startDoc = params.get('doc') || 'robotics-fleet-hub';
+      mountMode(startDoc, startDoc === 'legacy-plan-v1' ? 'guarded' : 'full');
+    })();
+  </script>
+</body>
+</html>

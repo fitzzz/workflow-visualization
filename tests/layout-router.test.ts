@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
+import { readdirSync, readFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import test from 'node:test';
 import { fileURLToPath } from 'node:url';
@@ -12,23 +12,57 @@ import type { WorkflowDocumentV1 } from '../src/schema/types.ts';
 const __dirname = dirname(fileURLToPath(import.meta.url));
 const pkgRoot = resolve(__dirname, '..');
 
-function loadDemoFixtures(): {
-  catalog: WorkflowDocumentV1[];
-  legacyPlanDiagramV1: LegacyPlanDiagramV1;
-} {
-  const code = readFileSync(join(pkgRoot, 'demo/demo-data.js'), 'utf8');
-  const sandbox: { DEMO_WORKFLOWS?: unknown } = {};
-  const fn = new Function('globalThis', 'window', 'module', code);
-  fn(sandbox, sandbox, {});
-  return sandbox.DEMO_WORKFLOWS as {
-    catalog: WorkflowDocumentV1[];
-    legacyPlanDiagramV1: LegacyPlanDiagramV1;
-  };
+const LEGACY_PLAN_FIXTURE: LegacyPlanDiagramV1 = {
+  description: 'Three-tier Plan Architecture diagram converted losslessly via fromPlanDiagramV1.',
+  lanes: [
+    {
+      id: 'clients',
+      label: 'Clients',
+      flow: 'column',
+      nodes: [
+        { id: 'web-app', title: 'Workspace Web', sub: 'React 18 + SPA Client', border: 'plain' },
+        { id: 'ios-app', title: 'Mobile iOS', sub: 'SwiftUI + WKWebView', border: 'plain' },
+      ],
+    },
+    {
+      id: 'api',
+      label: 'API & Engine',
+      flow: 'row',
+      nodes: [
+        { id: 'plan-api', title: 'Plans Controller', sub: 'Validates <= 256 KiB JSON', border: 'strong' },
+        { id: 'plan-validator', title: 'plan-cli put', sub: 'Schema & anchor verifier', border: 'strong' },
+      ],
+    },
+    {
+      id: 'storage',
+      label: 'Storage',
+      flow: 'column',
+      nodes: [
+        { id: 'plans-store', title: 'plans/<slug>.json', sub: 'Canonical plan contract', border: 'plain' },
+        { id: 'notes-store', title: 'Plan Notes', sub: 'data-note-anchor="diagram:<id>"', border: 'dotted' },
+      ],
+    },
+  ],
+  edges: [
+    { from: 'web-app', to: 'plan-api', style: 'solid' },
+    { from: 'ios-app', to: 'plan-api', style: 'solid' },
+    { from: 'plan-api', to: 'plan-validator', style: 'solid' },
+    { from: 'plan-validator', to: 'plans-store', style: 'solid' },
+    { from: 'web-app', to: 'notes-store', style: 'dotted' },
+  ],
+};
+
+function loadExampleCatalog(): WorkflowDocumentV1[] {
+  const dir = join(pkgRoot, 'examples');
+  return readdirSync(dir)
+    .filter((f) => f.endsWith('.json'))
+    .sort()
+    .map((f) => JSON.parse(readFileSync(join(dir, f), 'utf8')) as WorkflowDocumentV1);
 }
 
-test('wiresThroughNodes === 0 across all catalog views (hub, flow, topology, manifold) and Legacy Plan at regular (1440px) and compact (390px)', () => {
-  const { catalog, legacyPlanDiagramV1 } = loadDemoFixtures();
-  const legacyDoc = fromPlanDiagramV1(legacyPlanDiagramV1, { id: 'legacy-plan', title: 'Legacy Plan' });
+test('wiresThroughNodes === 0 across all example catalog views (hub, flow, topology, manifold, tiers) and Legacy Plan at regular (1440px) and compact (390px)', () => {
+  const catalog = loadExampleCatalog();
+  const legacyDoc = fromPlanDiagramV1(LEGACY_PLAN_FIXTURE, { id: 'legacy-plan', title: 'Legacy Plan' });
   const allDocs = [...catalog, legacyDoc];
 
   const configs: Array<{ sizeClass: 'regular' | 'compact'; containerWidth: number }> = [
@@ -53,12 +87,12 @@ test('wiresThroughNodes === 0 across all catalog views (hub, flow, topology, man
   }
 });
 
-test('hub layouts place center_node_id at exact (0,0) with centerErrorPx <= 1.0 on Growth Team and Overview', () => {
-  const { catalog } = loadDemoFixtures();
-  const overview = catalog.find((d) => d.id === 'acme-cloud-overview')!;
-  const growth = catalog.find((d) => d.id === 'growth-engine')!;
+test('hub layouts place center_node_id at exact (0,0) with centerErrorPx <= 1.0 on Robotics Fleet and Path Planner hubs', () => {
+  const catalog = loadExampleCatalog();
+  const fleet = catalog.find((d) => d.id === 'robotics-fleet-hub')!;
+  const nav = catalog.find((d) => d.id === 'robotics-navigation-hub')!;
 
-  for (const doc of [overview, growth]) {
+  for (const doc of [fleet, nav]) {
     const view = doc.views[doc.root_view];
     const scene = layoutView(view, { sizeClass: 'regular', containerWidth: 1440, showIntersections: true });
     const centerNode = scene.nodes.find((n) => n.id === view.center_node_id)!;
@@ -72,7 +106,6 @@ test('hub layouts place center_node_id at exact (0,0) with centerErrorPx <= 1.0 
       `Expected centerErrorPx <= 1.0 on ${doc.id}, got ${rep.centerErrorPx}`
     );
 
-    // Also check asymmetric viewport with top & bottom insets
     const vp = { width: 1440, height: 900, topInset: 48, bottomInset: 36 };
     const cam = computeCameraFit(scene, vp, 'regular');
     const sx = centerNode.cx * cam.scale + cam.tx;
@@ -98,34 +131,33 @@ test('zoomAboutPoint keeps world point anchored under cursor', () => {
 });
 
 test('topology layout arranges left, focal center, and right routine columns cleanly on regular viewports', () => {
-  const { catalog } = loadDemoFixtures();
-  const topo = catalog.find((d) => d.id === 'acme-platform-topology')!;
+  const catalog = loadExampleCatalog();
+  const topo = catalog.find((d) => d.id === 'streaming-topology-routines')!;
   const view = topo.views[topo.root_view];
 
   const scene = layoutView(view, { sizeClass: 'regular', containerWidth: 1440 });
-  const leftZone = scene.zones.find((z) => z.id === 'z-browser-agents')!;
-  const centerZone = scene.zones.find((z) => z.id === 'z-core-server')!;
-  const rightZone = scene.zones.find((z) => z.id === 'z-scheduled-routines')!;
+  const leftZone = scene.zones.find((z) => z.id === 'z-edge-pool')!;
+  const centerZone = scene.zones.find((z) => z.id === 'z-playback-core')!;
+  const rightZone = scene.zones.find((z) => z.id === 'z-routines')!;
 
   assert.ok(leftZone.rect.x + leftZone.rect.w < centerZone.rect.x, 'Left column must sit left of center focal column');
   assert.ok(centerZone.rect.x + centerZone.rect.w < rightZone.rect.x, 'Center focal column must sit left of right routines column');
   assert.equal(centerZone.zone.surface, 'focal');
   assert.equal(reportScene(scene).wiresThroughNodes, 0);
 
-  // Horizontal bridge wires between columns should carry labels cleanly
-  const hookEdge = scene.edges.find((e) => e.id === 'e-top-webhooks')!;
+  const hookEdge = scene.edges.find((e) => e.id === 'e-sp-1')!;
   assert.ok(hookEdge.label && hookEdge.label.text === 'Web Hooks');
 });
 
 test('tracks arrangement with manifold and collector buses lays out 4 vertical labeled tracks reconverging into terminal sink', () => {
-  const { catalog } = loadDemoFixtures();
-  const doc = catalog.find((d) => d.id === 'acme-billing-manifold')!;
+  const catalog = loadExampleCatalog();
+  const doc = catalog.find((d) => d.id === 'support-inbox-manifold')!;
   const view = doc.views[doc.root_view];
 
   const scene = layoutView(view, { sizeClass: 'regular', containerWidth: 1440 });
-  const router = scene.nodes.find((n) => n.id === 'bm-sort-type')!;
-  const sink = scene.nodes.find((n) => n.id === 'bm-inbox-zero')!;
-  const trackRoots = ['bm-log-dispute', 'bm-request-po', 'bm-route-notices', 'bm-amount-in-mail'].map(
+  const router = scene.nodes.find((n) => n.id === 'sup-classify')!;
+  const sink = scene.nodes.find((n) => n.id === 'sup-inbox-zero')!;
+  const trackRoots = ['sup-damage-refund', 'sup-address-fix', 'sup-faq-reply', 'sup-tracking-api'].map(
     (id) => scene.nodes.find((n) => n.id === id)!
   );
 
@@ -133,11 +165,10 @@ test('tracks arrangement with manifold and collector buses lays out 4 vertical l
     assert.ok(t.rect.x > router.rect.x + router.rect.w + 80, `Track root ${t.id} should sit cleanly right of manifold router`);
     assert.ok(t.rect.x + t.rect.w < sink.rect.x, `Track root ${t.id} should sit cleanly left of terminal sink`);
   }
-  // Vertical ordering top-to-bottom preserved
   for (let i = 0; i < trackRoots.length - 1; i++) {
     assert.ok(trackRoots[i].cy < trackRoots[i + 1].cy, 'Manifold tracks must stack top-to-bottom');
   }
-  const manifoldLegs = scene.edges.filter((e) => e.busId === 'bus-bm-manifold');
+  const manifoldLegs = scene.edges.filter((e) => e.busId === 'bus-sup-manifold');
   assert.equal(manifoldLegs.length, 4);
   assert.ok(manifoldLegs.every((e) => Boolean(e.label?.text)), 'All 4 manifold tracks must have placed labels');
   assert.equal(reportScene(scene).wiresThroughNodes, 0);

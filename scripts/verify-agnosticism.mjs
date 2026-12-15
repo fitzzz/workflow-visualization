@@ -75,12 +75,12 @@ for (const dir of [join(pkgRoot, 'src'), join(pkgRoot, 'styles')]) {
   }
 }
 
-// Gate 3: Zero em-dash (U+2014) gate across source, schemas, demo, tests, scripts, and docs
+// Gate 3: Zero em-dash (U+2014) gate across source, schemas, examples, tests, scripts, and docs
 const emDashDirs = [
   join(pkgRoot, 'src'),
   join(pkgRoot, 'styles'),
   join(pkgRoot, 'schemas'),
-  join(pkgRoot, 'demo'),
+  join(pkgRoot, 'examples'),
   join(pkgRoot, 'tests'),
   join(pkgRoot, 'scripts'),
   join(pkgRoot, 'docs'),
@@ -92,6 +92,7 @@ const emDashFiles = [
 ];
 
 for (const file of emDashFiles) {
+  if (file.endsWith('.png') || file.endsWith('.jpg') || file.endsWith('.webp')) continue;
   const text = readFileSync(file, 'utf8');
   if (text.includes('\u2014')) {
     const lines = text.split('\n');

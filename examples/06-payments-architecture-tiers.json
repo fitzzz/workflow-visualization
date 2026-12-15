@@ -1,0 +1,50 @@
+{
+  "schema_version": "workflow.v1",
+  "id": "payments-architecture-tiers",
+  "eyebrow": "ClearRail · Layered Architecture",
+  "title": "Real-Time Payments Layered Architecture",
+  "subtitle": "Four-tier horizontal architecture diagram connecting channels, risk edge, double-entry core ledger, and settlement.",
+  "status": {
+    "label": "PCI-DSS L1",
+    "state": "live"
+  },
+  "cadence": "12,000 TPS peak · P99 42ms",
+  "root_view": "tiers",
+  "views": {
+    "tiers": {
+      "id": "tiers",
+      "title": "Architecture Tiers",
+      "summary": "Four-tier real-time payments architecture showing synchronous payment flow and asynchronous audit trails.",
+      "layout": "tiers",
+      "direction": "LR",
+      "zones": [
+        { "id": "lane-channels", "kind": "lane", "label": "Channels", "order": 0, "arrange": "column", "border": "none" },
+        { "id": "lane-edge", "kind": "lane", "label": "Edge & Risk", "order": 1, "arrange": "column", "border": "none" },
+        { "id": "lane-core", "kind": "lane", "label": "Core Ledger", "order": 2, "arrange": "column", "border": "none" },
+        { "id": "lane-settlement", "kind": "lane", "label": "Settlement & Audit", "order": 3, "arrange": "column", "border": "none" }
+      ],
+      "nodes": [
+        { "id": "web-checkout", "kind": "step", "zone_id": "lane-channels", "label": "Web Checkout", "summary": "Hosted payment element + 3DS2", "border": "plain" },
+        { "id": "mobile-sdk", "kind": "step", "zone_id": "lane-channels", "label": "Mobile SDK", "summary": "iOS / Android biometric tap", "border": "plain" },
+        { "id": "pos-terminal", "kind": "step", "zone_id": "lane-channels", "label": "POS Terminal", "summary": "EMV chip & NFC reader", "border": "plain" },
+        { "id": "api-gateway", "kind": "step", "zone_id": "lane-edge", "label": "API Gateway", "summary": "mTLS, rate caps & idempotency keys", "border": "strong", "tone": "internal" },
+        { "id": "fraud-engine", "kind": "step", "zone_id": "lane-edge", "label": "Real-Time Fraud Engine", "summary": "Velocity + device score in <12ms", "border": "strong", "tone": "decision" },
+        { "id": "pay-orchestrator", "kind": "step", "zone_id": "lane-core", "label": "Payment Orchestrator", "summary": "Smart acquirer routing & retries", "border": "strong", "tone": "internal" },
+        { "id": "double-entry-ledger", "kind": "step", "zone_id": "lane-core", "label": "Double-Entry Ledger", "summary": "Serializable balances & holds", "border": "strong", "tone": "positive" },
+        { "id": "card-networks", "kind": "step", "zone_id": "lane-settlement", "label": "Card & ACH Rails", "summary": "ISO 8583 auth & daily batch clear", "border": "plain", "tone": "fast" },
+        { "id": "audit-log", "kind": "step", "zone_id": "lane-settlement", "label": "Immutable Audit Log", "summary": "Append-only WORM compliance trail", "border": "dotted", "tone": "neutral" }
+      ],
+      "edges": [
+        { "id": "ep-1", "from": "web-checkout", "to": "api-gateway", "kind": "flow", "style": "solid" },
+        { "id": "ep-2", "from": "mobile-sdk", "to": "api-gateway", "kind": "flow", "style": "solid" },
+        { "id": "ep-3", "from": "pos-terminal", "to": "api-gateway", "kind": "flow", "style": "solid" },
+        { "id": "ep-4", "from": "api-gateway", "to": "fraud-engine", "kind": "flow", "style": "solid", "tone": "decision" },
+        { "id": "ep-5", "from": "fraud-engine", "to": "pay-orchestrator", "kind": "flow", "style": "solid", "tone": "internal" },
+        { "id": "ep-6", "from": "pay-orchestrator", "to": "double-entry-ledger", "kind": "flow", "style": "solid", "tone": "positive" },
+        { "id": "ep-7", "from": "pay-orchestrator", "to": "card-networks", "kind": "flow", "style": "solid", "tone": "fast" },
+        { "id": "ep-8", "from": "double-entry-ledger", "to": "audit-log", "kind": "relation", "style": "dotted", "tone": "neutral" },
+        { "id": "ep-9", "from": "fraud-engine", "to": "audit-log", "kind": "relation", "style": "dotted", "tone": "neutral" }
+      ]
+    }
+  }
+}

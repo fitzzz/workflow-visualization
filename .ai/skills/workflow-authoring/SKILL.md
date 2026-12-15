@@ -5,7 +5,7 @@ description: Author and validate coordinate-free workflow.v1 JSON documents, mul
 
 # Workflow Authoring (`workflow.v1`)
 
-Use this skill when authoring, migrating, or auditing `workflow.v1` JSON documents or demo catalogs in this repository.
+Use this skill when authoring, migrating, or auditing `workflow.v1` JSON documents or example catalogs in this repository.
 
 ## Rules
 

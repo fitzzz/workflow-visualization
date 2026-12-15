@@ -1,0 +1,255 @@
+{
+  "schema_version": "workflow.v1",
+  "id": "streaming-topology-routines",
+  "eyebrow": "StreamPulse · Platform Architecture",
+  "title": "Media Streaming Topology & Scheduled Routines",
+  "subtitle": "Three-column architecture connecting edge transcode workers, direct services, focal control plane, and cron jobs.",
+  "status": {
+    "label": "MULTI-REGION LIVE",
+    "state": "live"
+  },
+  "cadence": "99.98% playback SLA · 1.2M concurrent viewers",
+  "actors": {
+    "edge-pool": { "label": "Edge Transcode Pool", "kind": "external", "tone": "external" },
+    "direct-svc": { "label": "Connected Services", "kind": "internal", "tone": "internal" },
+    "control-plane": { "label": "24/7 Playback Core", "kind": "internal", "tone": "anchor" },
+    "cron": { "label": "Scheduled Routines", "kind": "schedule", "tone": "neutral" }
+  },
+  "root_view": "streaming-topology",
+  "views": {
+    "streaming-topology": {
+      "id": "streaming-topology",
+      "title": "Topology & Routines",
+      "summary": "Three-column system architecture pairing edge workers and direct APIs with a focal core stack and scheduled jobs.",
+      "layout": "topology",
+      "zones": [
+        {
+          "id": "z-edge-pool",
+          "kind": "boundary",
+          "label": "Edge Media Workers (GPU Pool)",
+          "actor": "edge-pool",
+          "tone": "external",
+          "border": "dashed",
+          "column": "left",
+          "order": 0
+        },
+        {
+          "id": "z-direct-apis",
+          "kind": "stage",
+          "label": "Connected Platform Services (Direct)",
+          "actor": "direct-svc",
+          "tone": "internal",
+          "border": "solid",
+          "column": "left",
+          "order": 1
+        },
+        {
+          "id": "z-playback-core",
+          "kind": "stage",
+          "label": "24/7 Playback Control Plane",
+          "actor": "control-plane",
+          "tone": "anchor",
+          "surface": "focal",
+          "border": "solid",
+          "column": "center",
+          "order": 2
+        },
+        {
+          "id": "z-routines",
+          "kind": "stage",
+          "label": "Automatic Daily & Nightly Routines",
+          "actor": "cron",
+          "tone": "neutral",
+          "border": "solid",
+          "column": "right",
+          "order": 3
+        }
+      ],
+      "nodes": [
+        {
+          "id": "edge-ingest",
+          "kind": "unit",
+          "zone_id": "z-edge-pool",
+          "actor": "edge-pool",
+          "tone": "external",
+          "label": "1. Live RTMP/SRT Ingest",
+          "summary": "Validates stream keys -> emits mezzanine frames"
+        },
+        {
+          "id": "edge-transcode",
+          "kind": "unit",
+          "zone_id": "z-edge-pool",
+          "actor": "edge-pool",
+          "tone": "external",
+          "label": "2. Adaptive HLS / DASH Ladder",
+          "summary": "Encodes 4K to 360p segments at 2s latency"
+        },
+        {
+          "id": "edge-drm",
+          "kind": "unit",
+          "zone_id": "z-edge-pool",
+          "actor": "edge-pool",
+          "tone": "external",
+          "label": "3. Multi-DRM Key Signer",
+          "summary": "Rotates per-session playback keys on request"
+        },
+        {
+          "id": "svc-cdn",
+          "kind": "unit",
+          "zone_id": "z-direct-apis",
+          "actor": "direct-svc",
+          "tone": "internal",
+          "label": "Multi-CDN Origin Shield",
+          "summary": "38 global PoPs with automatic failover"
+        },
+        {
+          "id": "svc-entitlements",
+          "kind": "unit",
+          "zone_id": "z-direct-apis",
+          "actor": "direct-svc",
+          "tone": "positive",
+          "label": "Subscriptions & Entitlements",
+          "summary": "Sub-10ms token checks and geo-rights lookup"
+        },
+        {
+          "id": "svc-qoe",
+          "kind": "unit",
+          "zone_id": "z-direct-apis",
+          "actor": "direct-svc",
+          "tone": "judgment",
+          "label": "QoE Telemetry Collectors",
+          "summary": "Tracks startup time, rebuffer ratio & bitrate"
+        },
+        {
+          "id": "svc-alerts",
+          "kind": "unit",
+          "zone_id": "z-direct-apis",
+          "actor": "direct-svc",
+          "tone": "fast",
+          "label": "Pager & Incident Webhooks",
+          "summary": "Real-time stream degradation & PoP routing alerts"
+        },
+        {
+          "id": "core-orchestrator",
+          "kind": "unit",
+          "zone_id": "z-playback-core",
+          "actor": "control-plane",
+          "tone": "internal",
+          "label": "Live Stream Orchestrator",
+          "summary": "Provisions GPU pools · 5s heartbeat · Auto-heal"
+        },
+        {
+          "id": "core-manifest",
+          "kind": "unit",
+          "zone_id": "z-playback-core",
+          "actor": "control-plane",
+          "tone": "positive",
+          "label": "Dynamic Manifest Router",
+          "summary": "Steers viewers across healthy CDN edges in real time"
+        },
+        {
+          "id": "core-webhook-rx",
+          "kind": "unit",
+          "zone_id": "z-playback-core",
+          "actor": "control-plane",
+          "tone": "external",
+          "label": "Edge Pool Receiver (Always Listening)",
+          "summary": "Ingests segment completions & encoder alerts"
+        },
+        {
+          "id": "core-state-db",
+          "kind": "unit",
+          "zone_id": "z-playback-core",
+          "actor": "control-plane",
+          "tone": "neutral",
+          "label": "Session & Catalog Store (Postgres)",
+          "summary": "Active streams · Entitlements · Rights · Audits"
+        },
+        {
+          "id": "core-noc",
+          "kind": "unit",
+          "zone_id": "z-playback-core",
+          "actor": "control-plane",
+          "tone": "neutral",
+          "label": "Broadcast NOC Console (Live Web)",
+          "summary": "Real-time PoP map, bitrate curves & kill switches"
+        },
+        {
+          "id": "core-shadow-rec",
+          "kind": "unit",
+          "zone_id": "z-playback-core",
+          "actor": "control-plane",
+          "tone": "neutral",
+          "border": "dashed",
+          "standby": true,
+          "label": "Shadow Recommendations v3",
+          "summary": "Watching live sessions only, not serving traffic yet"
+        },
+        {
+          "id": "cron-archive",
+          "kind": "routine",
+          "zone_id": "z-routines",
+          "actor": "cron",
+          "tone": "internal",
+          "label": "Nightly VOD Cold Archive",
+          "schedule": "Daily 02:00 UTC",
+          "summary": "Moves finished streams older than 30d to glacier"
+        },
+        {
+          "id": "cron-cdn-health",
+          "kind": "routine",
+          "zone_id": "z-routines",
+          "actor": "cron",
+          "tone": "positive",
+          "label": "Regional PoP Latency Rebalance",
+          "schedule": "Hourly :05",
+          "summary": "Updates traffic weights from trailing 60m QoE"
+        },
+        {
+          "id": "cron-rights-sync",
+          "kind": "routine",
+          "zone_id": "z-routines",
+          "actor": "cron",
+          "tone": "internal",
+          "label": "Catalog Geo-Rights Refresh",
+          "schedule": "Daily 05:30 UTC",
+          "summary": "Syncs licensing windows across 64 territories"
+        },
+        {
+          "id": "cron-royalty",
+          "kind": "routine",
+          "zone_id": "z-routines",
+          "actor": "cron",
+          "tone": "internal",
+          "label": "Creator Payout Rollup",
+          "schedule": "Mon-Fri 18:00 UTC",
+          "summary": "Aggregates verified watch minutes for billing"
+        },
+        {
+          "id": "cron-qoe-audit",
+          "kind": "routine",
+          "zone_id": "z-routines",
+          "actor": "cron",
+          "tone": "judgment",
+          "label": "Daily Rebuffer & Codec Drift Audit",
+          "schedule": "Daily 23:30 UTC",
+          "summary": "Flags encoder regressions & anomalous stall spikes"
+        }
+      ],
+      "edges": [
+        { "id": "e-sp-1", "from": "z-edge-pool", "to": "z-playback-core", "kind": "handoff", "label": "Web Hooks", "tone": "external", "bidirectional": true },
+        { "id": "e-sp-2", "from": "z-direct-apis", "to": "z-playback-core", "kind": "relation", "label": "Direct APIs", "tone": "internal", "bidirectional": true },
+        { "id": "e-sp-3", "from": "z-playback-core", "to": "z-routines", "kind": "flow", "label": "Cron Triggers", "tone": "neutral" }
+      ],
+      "strips": [
+        {
+          "id": "strip-edge-proto",
+          "kind": "notice",
+          "zone_id": "z-edge-pool",
+          "label": "Signed Media Control Channel",
+          "summary": "Mutual TLS webhooks + dead-letter queue retry"
+        }
+      ]
+    }
+  }
+}

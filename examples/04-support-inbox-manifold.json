@@ -1,0 +1,298 @@
+{
+  "schema_version": "workflow.v1",
+  "id": "support-inbox-manifold",
+  "eyebrow": "Northstar Commerce · Support Automation",
+  "title": "Support Inbox & Carrier Portal Manifold",
+  "subtitle": "Multi-band swimlane workflow with 1-to-4 vertical labeled fan-out, read-only carrier portal lookup, and Inbox Zero.",
+  "status": {
+    "label": "LIVE + INBOX ZERO",
+    "state": "live"
+  },
+  "cadence": "Polls support@northstar.example every 10s",
+  "actors": {
+    "support-srv": { "label": "24/7 Support Server", "kind": "internal", "tone": "internal" },
+    "carrier-pool": { "label": "Carrier Portal Pool", "kind": "external", "tone": "external" }
+  },
+  "root_view": "support-manifold-flow",
+  "views": {
+    "support-manifold-flow": {
+      "id": "support-manifold-flow",
+      "title": "Support Manifold",
+      "summary": "Stacked swimlanes with 4-track vertical fan-out manifold, Inbox Zero collector, and read-only carrier sidecar.",
+      "layout": "flow",
+      "direction": "TB",
+      "zones": [
+        {
+          "id": "z-sup-s1",
+          "kind": "stage",
+          "label": "Step 1: Read Support Inbox & Match Order",
+          "actor": "support-srv",
+          "tone": "internal",
+          "border": "solid",
+          "arrange": "flow",
+          "placement": "stack",
+          "order": 0
+        },
+        {
+          "id": "z-sup-s2",
+          "kind": "stage",
+          "label": "Step 2: Classify Ticket, Verify Claim & Close",
+          "actor": "support-srv",
+          "tone": "internal",
+          "border": "solid",
+          "arrange": "tracks",
+          "placement": "stack",
+          "order": 1
+        },
+        {
+          "id": "z-carrier-pool",
+          "kind": "boundary",
+          "label": "Carrier Portal Pool (Read-Only)",
+          "note": "Never submits carrier disputes",
+          "actor": "carrier-pool",
+          "tone": "external",
+          "border": "dashed",
+          "arrange": "flow",
+          "placement": "stack",
+          "order": 2
+        },
+        {
+          "id": "z-sup-return",
+          "kind": "stage",
+          "label": "Back to Support Server",
+          "actor": "support-srv",
+          "tone": "positive",
+          "border": "solid",
+          "arrange": "column",
+          "placement": "beside",
+          "beside_zone_id": "z-carrier-pool",
+          "order": 3
+        }
+      ],
+      "nodes": [
+        {
+          "id": "sup-new-ticket",
+          "kind": "trigger",
+          "zone_id": "z-sup-s1",
+          "actor": "support-srv",
+          "tone": "anchor",
+          "label": "New Customer Email",
+          "summary": "support@northstar.example every 10s"
+        },
+        {
+          "id": "sup-parse-media",
+          "kind": "step",
+          "zone_id": "z-sup-s1",
+          "actor": "support-srv",
+          "tone": "positive",
+          "label": "Read Text & Photos",
+          "summary": "Extracts order #, SKU & damage photos"
+        },
+        {
+          "id": "sup-match-order",
+          "kind": "step",
+          "zone_id": "z-sup-s1",
+          "actor": "support-srv",
+          "tone": "internal",
+          "label": "Match Order & Warranty",
+          "summary": "Checks return window & customer history"
+        },
+        {
+          "id": "sup-order-found",
+          "kind": "decision",
+          "zone_id": "z-sup-s1",
+          "actor": "support-srv",
+          "tone": "decision",
+          "label": "Matched order record?"
+        },
+        {
+          "id": "sup-escalate-agent",
+          "kind": "outcome",
+          "zone_id": "z-sup-s1",
+          "actor": "support-srv",
+          "tone": "negative",
+          "notify": "alert",
+          "label": "Route to Human Agent",
+          "summary": "Leaves ticket UNREAD · never guesses"
+        },
+        {
+          "id": "sup-classify",
+          "kind": "step",
+          "zone_id": "z-sup-s2",
+          "actor": "support-srv",
+          "tone": "judgment",
+          "label": "Classify Ticket Intent",
+          "summary": "Refund · Address Fix · FAQ · Lost Parcel"
+        },
+        {
+          "id": "sup-damage-refund",
+          "kind": "step",
+          "zone_id": "z-sup-s2",
+          "actor": "support-srv",
+          "tone": "negative",
+          "label": "Issue Damaged-Item Refund",
+          "summary": "Verifies photo claim under $150 & refunds card"
+        },
+        {
+          "id": "sup-address-fix",
+          "kind": "step",
+          "zone_id": "z-sup-s2",
+          "actor": "support-srv",
+          "tone": "internal",
+          "label": "Update Pre-Ship Address",
+          "summary": "Patches warehouse label before carrier pickup"
+        },
+        {
+          "id": "sup-faq-reply",
+          "kind": "step",
+          "zone_id": "z-sup-s2",
+          "actor": "support-srv",
+          "tone": "fast",
+          "label": "Send Verified Help Answer",
+          "summary": "Replies with grounded manual & warranty link"
+        },
+        {
+          "id": "sup-tracking-api",
+          "kind": "decision",
+          "zone_id": "z-sup-s2",
+          "actor": "support-srv",
+          "tone": "decision",
+          "label": "Proof of delivery in API?"
+        },
+        {
+          "id": "sup-dual-claim",
+          "kind": "ensemble",
+          "zone_id": "z-sup-s2",
+          "actor": "support-srv",
+          "tone": "judgment",
+          "label": "Dual-Model Claim Check",
+          "members": ["Policy Model", "Vision Audit"],
+          "quorum": "all"
+        },
+        {
+          "id": "sup-instant-reship",
+          "kind": "step",
+          "zone_id": "z-sup-s2",
+          "actor": "support-srv",
+          "tone": "positive",
+          "label": "Trigger Instant Reship",
+          "summary": "Creates replacement order + tracking email"
+        },
+        {
+          "id": "sup-inbox-zero",
+          "kind": "terminal",
+          "zone_id": "z-sup-s2",
+          "actor": "support-srv",
+          "tone": "positive",
+          "label": "Inbox Zero",
+          "summary": "Resolved · Auto/Handled"
+        },
+        {
+          "id": "car-open-portal",
+          "kind": "step",
+          "zone_id": "z-carrier-pool",
+          "actor": "carrier-pool",
+          "tone": "external",
+          "label": "1. Open Carrier Portal",
+          "summary": "Loads live tracking page (5 carriers)"
+        },
+        {
+          "id": "car-blocked",
+          "kind": "decision",
+          "zone_id": "z-carrier-pool",
+          "actor": "carrier-pool",
+          "tone": "decision",
+          "label": "Captcha / Login / Timeout?"
+        },
+        {
+          "id": "car-snap-pod",
+          "kind": "step",
+          "zone_id": "z-carrier-pool",
+          "actor": "carrier-pool",
+          "tone": "external",
+          "label": "2. Capture Delivery Photo",
+          "summary": "Saves proof-of-delivery screenshot read-only"
+        },
+        {
+          "id": "car-stopped",
+          "kind": "outcome",
+          "zone_id": "z-carrier-pool",
+          "actor": "carrier-pool",
+          "tone": "negative",
+          "notify": "alert",
+          "label": "Portal Worker Stops",
+          "summary": "Flags block reason · ticket stays UNREAD"
+        },
+        {
+          "id": "car-worker-ends",
+          "kind": "step",
+          "zone_id": "z-carrier-pool",
+          "actor": "carrier-pool",
+          "tone": "external",
+          "label": "3. Portal Worker Ends",
+          "summary": "Posts delivery image to server webhook"
+        },
+        {
+          "id": "sup-return-verify",
+          "kind": "step",
+          "zone_id": "z-sup-return",
+          "actor": "support-srv",
+          "tone": "positive",
+          "label": "4. Verify Photo & Resolve",
+          "summary": "Vision + Policy -> Reship or Reply -> Closed"
+        }
+      ],
+      "edges": [
+        { "id": "es-1", "from": "sup-new-ticket", "to": "sup-parse-media", "kind": "flow" },
+        { "id": "es-2", "from": "sup-parse-media", "to": "sup-match-order", "kind": "flow" },
+        { "id": "es-3", "from": "sup-match-order", "to": "sup-order-found", "kind": "flow" },
+        { "id": "es-4", "from": "sup-order-found", "to": "sup-escalate-agent", "kind": "branch", "label": "NO", "tone": "negative", "port_hint": "east" },
+        { "id": "es-5", "from": "sup-order-found", "to": "sup-classify", "kind": "branch", "label": "YES", "tone": "positive", "port_hint": "south" },
+        { "id": "es-6", "from": "sup-tracking-api", "to": "sup-dual-claim", "kind": "branch", "label": "YES", "tone": "positive", "port_hint": "east" },
+        { "id": "es-7", "from": "sup-tracking-api", "to": "car-open-portal", "kind": "handoff", "label": "NO (Carrier Portal)", "tone": "external", "port_hint": "south" },
+        { "id": "es-8", "from": "sup-dual-claim", "to": "sup-instant-reship", "kind": "flow", "tone": "positive" },
+        { "id": "es-9", "from": "car-open-portal", "to": "car-blocked", "kind": "flow", "tone": "external" },
+        { "id": "es-10", "from": "car-blocked", "to": "car-stopped", "kind": "branch", "label": "YES (Blocked)", "tone": "negative", "port_hint": "south" },
+        { "id": "es-11", "from": "car-blocked", "to": "car-snap-pod", "kind": "branch", "label": "CLEAR", "tone": "positive", "port_hint": "east" },
+        { "id": "es-12", "from": "car-snap-pod", "to": "car-worker-ends", "kind": "flow", "tone": "external" },
+        { "id": "es-13", "from": "car-worker-ends", "to": "sup-return-verify", "kind": "return", "tone": "positive" },
+        { "id": "es-14", "from": "sup-return-verify", "to": "sup-inbox-zero", "kind": "flow", "tone": "positive", "style": "dashed" },
+        { "id": "es-15", "from": "sup-return-verify", "to": "sup-escalate-agent", "kind": "fallback", "label": "Unclear", "tone": "negative", "style": "dashed" }
+      ],
+      "buses": [
+        {
+          "id": "bus-sup-manifold",
+          "kind": "manifold",
+          "sources": ["sup-classify"],
+          "targets": [
+            { "id": "sup-damage-refund", "label": "DAMAGE / REFUND", "tone": "negative" },
+            { "id": "sup-address-fix", "label": "ADDRESS CHANGE", "tone": "internal" },
+            { "id": "sup-faq-reply", "label": "PRODUCT FAQ", "tone": "fast" },
+            { "id": "sup-tracking-api", "label": "LOST PARCEL", "tone": "positive" }
+          ],
+          "tone": "neutral"
+        },
+        {
+          "id": "bus-sup-collector",
+          "kind": "collector",
+          "sources": ["sup-damage-refund", "sup-address-fix", "sup-faq-reply", "sup-instant-reship"],
+          "targets": [{ "id": "sup-inbox-zero", "tone": "positive" }],
+          "tone": "positive"
+        }
+      ],
+      "strips": [
+        {
+          "id": "sup-watchdogs",
+          "kind": "safety",
+          "label": "Support Quality Checks & Daily Watchdogs",
+          "items": [
+            { "id": "sw-cap", "label": "Hard $150 Auto-Refund Cap", "trigger": "Claim exceeds $150", "recovery": "Routes to Senior Support Agent", "targets": ["sup-damage-refund"] },
+            { "id": "sw-dual", "label": "Dual-Model Claim Verification", "trigger": "Models disagree on delivery photo", "recovery": "Holds reship for human review", "targets": ["sup-dual-claim"] },
+            { "id": "sw-sla", "label": "Unread >15m SLA Alert", "trigger": "Ticket sits unread > 15m", "recovery": "Pings support lead on-call", "targets": ["sup-new-ticket"] },
+            { "id": "sw-portal", "label": "Carrier Captcha Isolation", "trigger": "Carrier blocks automated lookup", "recovery": "Stops cleanly; preserves unread thread", "targets": ["car-blocked", "car-stopped"] }
+          ]
+        }
+      ]
+    }
+  }
+}

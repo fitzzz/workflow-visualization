@@ -41,7 +41,7 @@ function startStaticServer(rootDir) {
   return new Promise((resolvePromise) => {
     const server = createServer((req, res) => {
       const urlPath = (req.url || '/').split('?')[0];
-      const safeRel = urlPath === '/' ? 'demo/index.html' : urlPath.replace(/^\/+/, '');
+      const safeRel = urlPath === '/' ? 'examples/index.html' : urlPath.replace(/^\/+/, '');
       const fullPath = resolve(rootDir, safeRel);
       if (!fullPath.startsWith(rootDir) || !existsSync(fullPath)) {
         res.writeHead(404);
@@ -54,7 +54,7 @@ function startStaticServer(rootDir) {
     });
     server.listen(0, '127.0.0.1', () => {
       const addr = server.address();
-      resolvePromise({ server, url: `http://127.0.0.1:${addr.port}/demo/index.html` });
+      resolvePromise({ server, url: `http://127.0.0.1:${addr.port}/examples/index.html` });
     });
   });
 }
@@ -71,9 +71,8 @@ async function runViewportChecks(browser, url, viewport, label) {
   page.on('pageerror', (err) => pageErrors.push(String(err)));
 
   await page.goto(url, { waitUntil: 'networkidle' });
-  await page.waitForSelector('[data-wv-node="core-platform"]');
+  await page.waitForSelector('[data-wv-node="flight-control-core"]');
 
-  // 1. Zero horizontal overflow on Overview
   const checkOverflow = async (stage) => {
     const metrics = await page.evaluate(() => ({
       scrollW: document.documentElement.scrollWidth,
@@ -84,17 +83,17 @@ async function runViewportChecks(browser, url, viewport, label) {
       `[${label}/${stage}] Horizontal overflow: scrollWidth=${metrics.scrollW} > clientWidth=${metrics.clientW}`
     );
   };
-  await checkOverflow('overview');
+  await checkOverflow('robotics-fleet-hub');
 
-  // 2. Drill from Overview -> Growth (clicking Growth node on canvas)
-  await page.click('[data-wv-node="team-growth"]');
-  await page.waitForSelector('[data-wv-node="growth-hub"]');
-  await checkOverflow('growth');
+  // 1. Drill from Robotics Fleet Hub -> Path Planner Subsystem Hub (clicking canvas node)
+  await page.click('[data-wv-node="sub-navigation"]');
+  await page.waitForSelector('[data-wv-node="nav-hub"]');
+  await checkOverflow('robotics-navigation-hub');
 
-  // Verify Growth is visually centered (<= 1px error) AND intersection portals visible
-  const growthCheck = await page.evaluate(() => {
+  // Verify focal hub is visually centered (<= 1.0px error) AND intersection portals visible
+  const hubCheck = await page.evaluate(() => {
     const vp = document.querySelector('.wv-viewport').getBoundingClientRect();
-    const hub = document.querySelector('[data-wv-node="growth-hub"]').getBoundingClientRect();
+    const hub = document.querySelector('[data-wv-node="nav-hub"]').getBoundingClientRect();
     const hubCx = hub.left + hub.width / 2;
     const hubCy = hub.top + hub.height / 2;
     const vpCx = vp.left + vp.width / 2;
@@ -108,22 +107,21 @@ async function runViewportChecks(browser, url, viewport, label) {
     };
   });
   assert.ok(
-    growthCheck.err <= 1.0,
-    `[${label}] Growth hub center error expected <= 1.0px (measured ${growthCheck.err.toFixed(2)}px, dx=${growthCheck.dx.toFixed(2)}, dy=${growthCheck.dy.toFixed(2)})`
+    hubCheck.err <= 1.0,
+    `[${label}] Path Planner hub center error expected <= 1.0px (measured ${hubCheck.err.toFixed(2)}px)`
   );
-  assert.ok(growthCheck.portals >= 4, `[${label}] Expected >= 4 intersection portals on Growth, got ${growthCheck.portals}`);
+  assert.ok(hubCheck.portals >= 4, `[${label}] Expected >= 4 intersection portals on Path Planner, got ${hubCheck.portals}`);
 
-  // 3. Navigate into Verification Stage 1 (Split View)
-  await page.click('[data-demo-target="verification-stage1-review"]');
-  await page.waitForSelector('[data-wv-node="auto-rule-hit"]');
-  await page.waitForSelector('[data-wv-kpi="active-rules"]');
-  await checkOverflow('verification-stage1');
+  // 2. Navigate into CI/CD Release Pipeline (Split View + KPIs + Safety Nets + Trace)
+  await page.click('[data-example-target="cicd-release-pipeline"]');
+  await page.waitForSelector('[data-wv-node="policy-gate"]');
+  await page.waitForSelector('[data-wv-kpi="policy-pass"]');
+  await checkOverflow('cicd-release-pipeline');
 
-  // Verify Split View has canvas on top half + KPI dashboard & Stop control on bottom half
   const splitCheck = await page.evaluate(() => {
     const canvas = document.querySelector('.wv-canvas-pane').getBoundingClientRect();
     const panel = document.querySelector('.wv-panel-pane').getBoundingClientRect();
-    const stopCtrl = !!document.querySelector('[data-wv-control="stop-s1-worker"]');
+    const stopCtrl = !!document.querySelector('[data-wv-control="freeze-deploys"]');
     const safetyChips = document.querySelectorAll('[data-wv-safety-item]').length;
     return {
       canvasBottom: canvas.bottom,
@@ -135,30 +133,27 @@ async function runViewportChecks(browser, url, viewport, label) {
   });
   assert.ok(splitCheck.panelHeight > 80, `[${label}] Split panel should be visible with height > 80px`);
   assert.ok(splitCheck.panelTop >= splitCheck.canvasBottom - 2, `[${label}] Panel must sit below canvas`);
-  assert.equal(splitCheck.stopCtrl, true, `[${label}] Stop Stage 1 Worker control must be present`);
-  assert.equal(splitCheck.safetyChips, 5, `[${label}] Expected 5 safety net chips`);
+  assert.equal(splitCheck.stopCtrl, true, `[${label}] Pause Production Deploys control must be present`);
+  assert.equal(splitCheck.safetyChips, 4, `[${label}] Expected 4 deployment safety net chips`);
 
-  // 4. Click decision diamond -> Inspector opens
-  await page.click('[data-wv-node="auto-rule-hit"]');
+  // 3. Click decision diamond -> Inspector opens
+  await page.click('[data-wv-node="policy-gate"]');
   await page.waitForSelector('.wv-inspector');
   const inspectorText = await page.locator('.wv-inspector').textContent();
-  assert.ok(inspectorText && inspectorText.includes('Automatic rule hit?'), `[${label}] Inspector must display decision title`);
-  assert.ok(inspectorText.includes('Monthly revenue under $20K'), `[${label}] Inspector must display rule predicates`);
-
-  // Close Inspector
+  assert.ok(inspectorText && inspectorText.includes('Hard policy violation?'), `[${label}] Inspector must display decision title`);
+  assert.ok(inspectorText.includes('Zero critical CVEs in image'), `[${label}] Inspector must display rule predicates`);
   await page.click('.wv-inspector-close');
 
-  // 5. Click KPI -> highlights linked nodes on canvas
-  await page.click('[data-wv-kpi="active-rules"]');
+  // 4. Click KPI -> highlights linked nodes on canvas
+  await page.click('[data-wv-kpi="policy-pass"]');
   const highlighted = await page.evaluate(() => {
-    const el = document.querySelector('[data-wv-node="auto-rule-hit"]');
+    const el = document.querySelector('[data-wv-node="policy-gate"]');
     return el?.getAttribute('data-highlighted');
   });
-  assert.equal(highlighted, 'true', `[${label}] Clicking active-rules KPI must highlight auto-rule-hit node`);
-  // Clear KPI selection
-  await page.click('[data-wv-kpi="active-rules"]');
+  assert.equal(highlighted, 'true', `[${label}] Clicking policy-pass KPI must highlight policy-gate node`);
+  await page.click('[data-wv-kpi="policy-pass"]');
 
-  // 6. Click "Show example" -> steps through synthetic trace
+  // 5. Click "Show example" -> steps through synthetic trace
   await page.click('[data-wv-example-btn]');
   await page.waitForSelector('.wv-example-bar');
   const barText1 = await page.locator('.wv-example-bar').textContent();
@@ -168,7 +163,7 @@ async function runViewportChecks(browser, url, viewport, label) {
   assert.ok(barText2 && barText2.includes('Step 2/'), `[${label}] Example bar should advance to Step 2`);
   await page.click('.wv-example-bar button:has-text("Done")');
 
-  // 7. Wheel zoom smoothly changes scale
+  // 6. Wheel zoom smoothly changes scale
   const scaleBefore = await page.evaluate(() => window.__WV_CONTROLLER.getState().camera.scale);
   const vpBox = await page.locator('.wv-viewport').boundingBox();
   await page.mouse.move(vpBox.x + vpBox.width / 2, vpBox.y + vpBox.height / 2);
@@ -176,39 +171,46 @@ async function runViewportChecks(browser, url, viewport, label) {
   const scaleAfter = await page.evaluate(() => window.__WV_CONTROLLER.getState().camera.scale);
   assert.ok(scaleAfter > scaleBefore, `[${label}] Wheel zoom in should increase scale (${scaleBefore} -> ${scaleAfter})`);
 
-  // 8. Switch to Topology & Routines (3-column architecture + focal stack + scheduled routines)
-  await page.click('[data-demo-target="acme-platform-topology"]');
-  await page.waitForSelector('[data-wv-node="core-stage1-worker"][data-surface="focal"]');
-  await page.waitForSelector('[data-wv-node="core-shadow-stages"][data-standby="true"]');
-  await page.waitForSelector('[data-wv-node="routine-db-backup"] .wv-node-schedule');
-  await checkOverflow('acme-platform-topology');
+  // 7. Streaming Topology (3-column architecture + focal stack + scheduled routines)
+  await page.click('[data-example-target="streaming-topology-routines"]');
+  await page.waitForSelector('[data-wv-node="core-orchestrator"][data-surface="focal"]');
+  await page.waitForSelector('[data-wv-node="core-shadow-rec"][data-standby="true"]');
+  await page.waitForSelector('[data-wv-node="cron-archive"] .wv-node-schedule');
+  await checkOverflow('streaming-topology-routines');
 
-  const topoCheck = await page.evaluate(() => {
-    const focalCount = document.querySelectorAll('[data-surface="focal"]').length;
-    const schedCount = document.querySelectorAll('.wv-node-schedule').length;
-    return { focalCount, schedCount };
-  });
-  assert.ok(topoCheck.focalCount >= 6, `[${label}] Expected >= 6 focal core cards, got ${topoCheck.focalCount}`);
-  assert.ok(topoCheck.schedCount >= 5, `[${label}] Expected >= 5 scheduled routine badges, got ${topoCheck.schedCount}`);
+  const topoCheck = await page.evaluate(() => ({
+    focalCount: document.querySelectorAll('[data-surface="focal"]').length,
+    schedCount: document.querySelectorAll('.wv-node-schedule').length,
+  }));
+  assert.ok(topoCheck.focalCount >= 6, `[${label}] Expected >= 6 focal core cards`);
+  assert.ok(topoCheck.schedCount >= 5, `[${label}] Expected >= 5 scheduled routine badges`);
 
-  // 9. Switch to Billing Invoice Manifold (multi-band swimlane + 1-to-4 vertical fan-out + dashed portal + sidecar)
-  await page.click('[data-demo-target="acme-billing-manifold"]');
-  await page.waitForSelector('[data-wv-node="bm-sort-type"]');
-  await page.waitForSelector('[data-wv-node="bm-inbox-zero"]');
-  await page.waitForSelector('[data-wv-node="bm-return-verify"]');
-  await checkOverflow('acme-billing-manifold');
+  // 8. Support Inbox Manifold (multi-band swimlane + 1-to-4 vertical fan-out + dashed portal + sidecar)
+  await page.click('[data-example-target="support-inbox-manifold"]');
+  await page.waitForSelector('[data-wv-node="sup-classify"]');
+  await page.waitForSelector('[data-wv-node="sup-inbox-zero"]');
+  await page.waitForSelector('[data-wv-node="sup-return-verify"]');
+  await checkOverflow('support-inbox-manifold');
 
-  const manifoldCheck = await page.evaluate(() => {
-    const watchdogs = document.querySelectorAll('[data-wv-safety-item]').length;
-    const pills = Array.from(document.querySelectorAll('.wv-edge-pill')).map((el) => el.textContent || '');
-    return { watchdogs, pills };
-  });
-  assert.equal(manifoldCheck.watchdogs, 4, `[${label}] Expected 4 billing watchdog chips`);
-  assert.ok(manifoldCheck.pills.includes('DISPUTE'), `[${label}] Expected DISPUTE manifold label`);
-  assert.ok(manifoldCheck.pills.includes('INVOICE'), `[${label}] Expected INVOICE manifold label`);
+  const manifoldCheck = await page.evaluate(() => ({
+    watchdogs: document.querySelectorAll('[data-wv-safety-item]').length,
+    pills: Array.from(document.querySelectorAll('.wv-edge-pill')).map((el) => el.textContent || ''),
+  }));
+  assert.equal(manifoldCheck.watchdogs, 4, `[${label}] Expected 4 support watchdog chips`);
+  assert.ok(manifoldCheck.pills.includes('DAMAGE / REFUND'), `[${label}] Expected DAMAGE / REFUND manifold label`);
+  assert.ok(manifoldCheck.pills.includes('LOST PARCEL'), `[${label}] Expected LOST PARCEL manifold label`);
 
-  // 10. Switch to Legacy Plan v1 (Guarded mode) and verify data-note-anchor parity
-  await page.click('[data-demo-target="legacy-plan-v1"]');
+  // 9. Clinical Triage & Payments Tiers
+  await page.click('[data-example-target="clinical-triage-flow"]');
+  await page.waitForSelector('[data-wv-node="med-red-flag"]');
+  await checkOverflow('clinical-triage-flow');
+
+  await page.click('[data-example-target="payments-architecture-tiers"]');
+  await page.waitForSelector('[data-wv-node="double-entry-ledger"]');
+  await checkOverflow('payments-architecture-tiers');
+
+  // 10. Legacy Plan v1 (Guarded mode) and data-note-anchor parity
+  await page.click('[data-example-target="legacy-plan-v1"]');
   await page.waitForSelector('[data-note-anchor="diagram:plan-validator"]');
   await checkOverflow('legacy-plan-v1');
 
@@ -217,7 +219,7 @@ async function runViewportChecks(browser, url, viewport, label) {
 
   await context.close();
   console.log(
-    `[chromium ${label}] PASSED (0 console errors, 0 page errors, 0 overflow, Growth center err=${growthCheck.err.toFixed(2)}px, wheel zoom ${scaleBefore.toFixed(2)} -> ${scaleAfter.toFixed(2)})`
+    `[chromium ${label}] PASSED (0 console errors, 0 page errors, 0 overflow, Hub center err=${hubCheck.err.toFixed(2)}px, wheel zoom ${scaleBefore.toFixed(2)} -> ${scaleAfter.toFixed(2)})`
   );
 }
 

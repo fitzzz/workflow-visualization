@@ -32,7 +32,7 @@ schemas/workflow-graph.v1.schema.json
 ## Non-Negotiable Boundaries
 
 1. **Pure Core (`src/schema/`, `src/core/`):** Zero DOM access (`window`, `document`), zero network calls, zero external packages. Every layout and routing function is pure and deterministic given a `WorkflowViewV1` and viewport configuration (`regular` vs `compact`).
-2. **Domain Agnosticism:** Core directories (`src/schema`, `src/core`, `src/dom`, `src/react`, `src/embed`) must never reference host apps, demo brand names, or business-vertical nouns. Demo-specific content belongs exclusively under `demo/`.
+2. **Domain Agnosticism:** Core directories (`src/schema`, `src/core`, `src/dom`, `src/react`, `src/embed`) must never reference host apps, example brand names, or business-vertical nouns. Example workflows belong exclusively under `examples/`.
 3. **Offline-Safe Rendering:** `src/` and `styles/` must contain zero network requests, CDN URLs, or external font imports (only the standard `http://www.w3.org/2000/svg` namespace URI is allowed).
 4. **Routing and Centering Guarantees:**
    - `reportScene(scene).wiresThroughNodes === 0` across all supported layouts (`hub`, `flow`, `tiers`, `topology`) at both `1440px` (`regular`) and `390px` (`compact`).

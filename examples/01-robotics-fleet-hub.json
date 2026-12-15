@@ -1,0 +1,176 @@
+{
+  "schema_version": "workflow.v1",
+  "id": "robotics-fleet-hub",
+  "eyebrow": "Vector Robotics · Fleet Operations",
+  "title": "Autonomous Fulfillment Fleet Hub",
+  "subtitle": "Centered on Flight Control Core with 8 operating subsystems and real-time handoff pathways.",
+  "status": {
+    "label": "LIVE FLEET",
+    "state": "live"
+  },
+  "cadence": "2s telemetry · 420 active units",
+  "actors": {
+    "core": {
+      "label": "Flight Control Core",
+      "kind": "internal",
+      "tone": "anchor"
+    },
+    "subsystem": {
+      "label": "Fleet Subsystem",
+      "kind": "internal",
+      "tone": "internal"
+    }
+  },
+  "root_view": "fleet-overview",
+  "views": {
+    "fleet-overview": {
+      "id": "fleet-overview",
+      "title": "Fleet Hub",
+      "summary": "Hub-and-spoke fleet control topology centered on Flight Control Core with 8 subsystems.",
+      "layout": "hub",
+      "center_node_id": "flight-control-core",
+      "nodes": [
+        {
+          "id": "flight-control-core",
+          "entity_id": "vector:flight-control",
+          "kind": "hub",
+          "actor": "core",
+          "tone": "anchor",
+          "label": "Flight Control Core",
+          "summary": "Spatial map, task broker & safety interlocks",
+          "badges": ["8 domains", "420 bots"],
+          "detail": {
+            "summary": "Coordinates live aisle reservations, collision avoidance envelopes, and fleet health heartbeats across 4 fulfillment centers.",
+            "facts": [
+              { "label": "Sites", "value": "4 automated warehouses" },
+              { "label": "Control Loop", "value": "50 Hz local / 2s cloud" }
+            ]
+          }
+        },
+        {
+          "id": "sub-perception",
+          "entity_id": "vector:perception",
+          "kind": "group",
+          "actor": "subsystem",
+          "tone": "internal",
+          "label": "Perception & Lidar",
+          "summary": "3D occupancy maps & obstacle fusion",
+          "badges": ["Live"],
+          "detail": {
+            "summary": "Streams calibrated point clouds and dynamic obstacle tracks into the shared warehouse map."
+          }
+        },
+        {
+          "id": "sub-navigation",
+          "entity_id": "vector:navigation",
+          "kind": "group",
+          "actor": "subsystem",
+          "tone": "internal",
+          "label": "Path Planner",
+          "summary": "Conflict-free multi-agent routing",
+          "badges": ["Live"],
+          "drill_to": {
+            "target": "robotics-navigation-hub",
+            "presentation": "split"
+          },
+          "detail": {
+            "summary": "Computes deadlock-free trajectories and dynamic aisle reservations for 420 concurrent units."
+          }
+        },
+        {
+          "id": "sub-dispatch",
+          "entity_id": "vector:dispatch",
+          "kind": "group",
+          "actor": "subsystem",
+          "tone": "positive",
+          "label": "Order Dispatch",
+          "summary": "Wave batching & pick queue allocation",
+          "badges": ["Live"],
+          "detail": {
+            "summary": "Groups incoming customer orders into optimal pick waves and assigns nearest charged units."
+          }
+        },
+        {
+          "id": "sub-picking",
+          "entity_id": "vector:picking",
+          "kind": "group",
+          "actor": "subsystem",
+          "tone": "positive",
+          "label": "Arm Manipulation",
+          "summary": "Vision-guided grasp & bin verification",
+          "badges": ["99.4% pick"],
+          "detail": {
+            "summary": "Executes suction and parallel-jaw picks with weight-scale verification at pack stations."
+          }
+        },
+        {
+          "id": "sub-charging",
+          "entity_id": "vector:charging",
+          "kind": "group",
+          "actor": "subsystem",
+          "tone": "fast",
+          "label": "Charging Grid",
+          "summary": "Opportunistic dock scheduling & load cap",
+          "badges": ["48 docks"],
+          "detail": {
+            "summary": "Balances battery state-of-charge across shifts while capping facility peak electrical draw."
+          }
+        },
+        {
+          "id": "sub-safety",
+          "entity_id": "vector:safety",
+          "kind": "group",
+          "actor": "subsystem",
+          "tone": "decision",
+          "label": "Safety Interlocks",
+          "summary": "E-stop zones, human vest proximity & audit",
+          "badges": ["SIL-2"],
+          "detail": {
+            "summary": "Enforces hardware-backed speed limits and instant stops whenever technicians enter active aisles."
+          }
+        },
+        {
+          "id": "sub-telemetry",
+          "entity_id": "vector:telemetry",
+          "kind": "group",
+          "actor": "subsystem",
+          "tone": "judgment",
+          "label": "Telemetry Lake",
+          "summary": "Black-box replay & anomaly detection",
+          "badges": ["Read only"],
+          "detail": {
+            "summary": "Retains 30 days of synchronized sensor frames and motor currents for root-cause replay."
+          }
+        },
+        {
+          "id": "sub-maintenance",
+          "entity_id": "vector:maintenance",
+          "kind": "group",
+          "actor": "subsystem",
+          "tone": "neutral",
+          "label": "Field Maintenance",
+          "summary": "Predictive wheel wear & spare part dispatch",
+          "badges": ["Pilot"],
+          "detail": {
+            "summary": "Flags actuator drift before failure and routes units autonomously to service bays."
+          }
+        }
+      ],
+      "edges": [
+        { "id": "e-hub-1", "from": "flight-control-core", "to": "sub-perception", "kind": "relation", "tone": "neutral" },
+        { "id": "e-hub-2", "from": "flight-control-core", "to": "sub-navigation", "kind": "relation", "tone": "neutral" },
+        { "id": "e-hub-3", "from": "flight-control-core", "to": "sub-dispatch", "kind": "relation", "tone": "neutral" },
+        { "id": "e-hub-4", "from": "flight-control-core", "to": "sub-picking", "kind": "relation", "tone": "neutral" },
+        { "id": "e-hub-5", "from": "flight-control-core", "to": "sub-charging", "kind": "relation", "tone": "neutral" },
+        { "id": "e-hub-6", "from": "flight-control-core", "to": "sub-safety", "kind": "relation", "tone": "neutral" },
+        { "id": "e-hub-7", "from": "flight-control-core", "to": "sub-telemetry", "kind": "relation", "tone": "neutral" },
+        { "id": "e-hub-8", "from": "flight-control-core", "to": "sub-maintenance", "kind": "relation", "tone": "neutral" },
+        { "id": "e-f-1", "from": "sub-perception", "to": "sub-navigation", "kind": "flow", "label": "Occupancy", "tone": "internal" },
+        { "id": "e-f-2", "from": "sub-navigation", "to": "sub-dispatch", "kind": "flow", "label": "Routes", "tone": "internal" },
+        { "id": "e-f-3", "from": "sub-dispatch", "to": "sub-picking", "kind": "flow", "label": "Waves", "tone": "positive" },
+        { "id": "e-f-4", "from": "sub-picking", "to": "sub-charging", "kind": "flow", "label": "Docking", "tone": "fast" },
+        { "id": "e-f-5", "from": "sub-telemetry", "to": "sub-maintenance", "kind": "flow", "label": "Wear Alerts", "tone": "judgment" }
+      ]
+    }
+  }
+}

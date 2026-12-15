@@ -1,0 +1,256 @@
+{
+  "schema_version": "workflow.v1",
+  "id": "clinical-triage-flow",
+  "eyebrow": "MedPath Telehealth · Clinical Safety",
+  "title": "Clinical Intake & Acuity Triage Flow",
+  "subtitle": "Parallel patient vitals screening, red-flag emergency bypass, dual triage scoring, and 4 care pathways.",
+  "status": {
+    "label": "CLINICAL PILOT",
+    "state": "pilot"
+  },
+  "cadence": "Real-time intake · Median 18s triage",
+  "actors": {
+    "triage-srv": { "label": "Clinical Triage Engine", "kind": "internal", "tone": "internal" },
+    "clinician": { "label": "Attending Clinician", "kind": "human", "tone": "decision" }
+  },
+  "root_view": "triage-flow",
+  "views": {
+    "triage-flow": {
+      "id": "triage-flow",
+      "title": "Clinical Triage",
+      "summary": "Patient symptom and vitals triage flow routing into 4 explicit care pathways with emergency bypass.",
+      "layout": "flow",
+      "direction": "TB",
+      "zones": [
+        {
+          "id": "z-med-intake",
+          "kind": "stage",
+          "label": "Step 1: Patient Intake & Parallel Checks",
+          "actor": "triage-srv",
+          "tone": "internal",
+          "border": "solid",
+          "arrange": "flow",
+          "placement": "stack",
+          "order": 0
+        },
+        {
+          "id": "z-med-scoring",
+          "kind": "stage",
+          "label": "Step 2: Red-Flag Screen & Dual Acuity Scoring",
+          "actor": "triage-srv",
+          "tone": "internal",
+          "border": "solid",
+          "arrange": "flow",
+          "placement": "stack",
+          "order": 1
+        },
+        {
+          "id": "z-med-care",
+          "kind": "stage",
+          "label": "Step 3: Care Pathway Assignment",
+          "actor": "triage-srv",
+          "tone": "fast",
+          "border": "solid",
+          "arrange": "row",
+          "placement": "stack",
+          "order": 2
+        }
+      ],
+      "nodes": [
+        {
+          "id": "med-checkin",
+          "kind": "trigger",
+          "zone_id": "z-med-intake",
+          "actor": "triage-srv",
+          "tone": "anchor",
+          "label": "Patient Check-In",
+          "summary": "Mobile app or clinic kiosk intake",
+          "guards": {
+            "label": "Immediate 911 Prompt",
+            "items": [
+              "Chest pain or severe dyspnea",
+              "Active uncontrolled bleeding",
+              "Sudden neurological deficit"
+            ]
+          }
+        },
+        {
+          "id": "med-normalize",
+          "kind": "step",
+          "zone_id": "z-med-intake",
+          "actor": "triage-srv",
+          "tone": "internal",
+          "label": "Normalize Vitals & Notes",
+          "summary": "Structures chief complaint & onset timeline"
+        },
+        {
+          "id": "med-allergies",
+          "kind": "step",
+          "zone_id": "z-med-intake",
+          "actor": "triage-srv",
+          "tone": "internal",
+          "label": "Allergy & Med Check",
+          "summary": "Screens active prescriptions & interactions"
+        },
+        {
+          "id": "med-wearables",
+          "kind": "step",
+          "zone_id": "z-med-intake",
+          "actor": "triage-srv",
+          "tone": "fast",
+          "label": "Wearable Vitals Sync",
+          "summary": "SpO2, heart rate trend & temperature"
+        },
+        {
+          "id": "med-history",
+          "kind": "step",
+          "zone_id": "z-med-intake",
+          "actor": "triage-srv",
+          "tone": "positive",
+          "label": "EHR Prior Visits",
+          "summary": "Loads recent labs & chronic conditions",
+          "badges": ["FHIR R4"]
+        },
+        {
+          "id": "med-red-flag",
+          "kind": "decision",
+          "zone_id": "z-med-scoring",
+          "actor": "triage-srv",
+          "tone": "decision",
+          "label": "Red-flag vitals hit?",
+          "badges": ["ESI-1/2"]
+        },
+        {
+          "id": "med-dual-triage",
+          "kind": "ensemble",
+          "zone_id": "z-med-scoring",
+          "actor": "triage-srv",
+          "tone": "judgment",
+          "label": "Dual Acuity Assessment",
+          "members": ["ESI Protocol", "Clinical Assist"],
+          "quorum": "all"
+        },
+        {
+          "id": "med-agree",
+          "kind": "decision",
+          "zone_id": "z-med-scoring",
+          "actor": "triage-srv",
+          "tone": "decision",
+          "label": "Do acuity scores agree?"
+        },
+        {
+          "id": "med-md-review",
+          "kind": "step",
+          "zone_id": "z-med-scoring",
+          "actor": "clinician",
+          "tone": "decision",
+          "label": "Charge Nurse Escalation",
+          "summary": "Reviews chart splits within 3 minutes"
+        },
+        {
+          "id": "med-assign-track",
+          "kind": "step",
+          "zone_id": "z-med-scoring",
+          "actor": "triage-srv",
+          "tone": "positive",
+          "label": "Assign Care Pathway",
+          "summary": "Matches acuity, specialty & language"
+        },
+        {
+          "id": "out-er",
+          "kind": "outcome",
+          "zone_id": "z-med-care",
+          "actor": "clinician",
+          "tone": "negative",
+          "notify": "alert",
+          "label": "Emergency Dispatch",
+          "summary": "Immediate ER handoff + live nurse call"
+        },
+        {
+          "id": "out-self-care",
+          "kind": "outcome",
+          "zone_id": "z-med-care",
+          "actor": "triage-srv",
+          "tone": "internal",
+          "notify": "silent",
+          "label": "Self-Care & Follow-Up",
+          "summary": "Care instructions + 24h symptom check"
+        },
+        {
+          "id": "out-video",
+          "kind": "outcome",
+          "zone_id": "z-med-care",
+          "actor": "triage-srv",
+          "tone": "positive",
+          "notify": "summary",
+          "label": "Same-Day Video Visit",
+          "summary": "Books clinician with pre-filled chart"
+        },
+        {
+          "id": "out-urgent",
+          "kind": "outcome",
+          "zone_id": "z-med-care",
+          "actor": "clinician",
+          "tone": "fast",
+          "notify": "brief",
+          "label": "In-Person Urgent Clinic",
+          "summary": "Reserves rapid lab & exam room slot"
+        }
+      ],
+      "edges": [
+        { "id": "em-1", "from": "med-checkin", "to": "med-normalize", "kind": "flow" },
+        { "id": "em-2", "from": "med-red-flag", "to": "out-er", "kind": "branch", "label": "YES (ER)", "tone": "negative", "port_hint": "south" },
+        { "id": "em-3", "from": "med-red-flag", "to": "med-dual-triage", "kind": "branch", "label": "CLEAR", "tone": "positive", "port_hint": "east" },
+        { "id": "em-4", "from": "med-dual-triage", "to": "med-agree", "kind": "flow", "tone": "judgment" },
+        { "id": "em-5", "from": "med-agree", "to": "med-md-review", "kind": "branch", "label": "NO (Split)", "tone": "decision", "port_hint": "north" },
+        { "id": "em-6", "from": "med-agree", "to": "med-assign-track", "kind": "branch", "label": "YES", "tone": "positive", "port_hint": "east" },
+        { "id": "em-7", "from": "med-md-review", "to": "med-assign-track", "kind": "flow", "tone": "decision" },
+        { "id": "em-8", "from": "out-self-care", "to": "med-checkin", "kind": "loop", "label": "Symptoms worsen", "tone": "internal", "style": "dashed" }
+      ],
+      "buses": [
+        {
+          "id": "bus-med-split",
+          "kind": "splitter",
+          "sources": ["med-normalize"],
+          "targets": [
+            { "id": "med-allergies", "tone": "internal" },
+            { "id": "med-wearables", "tone": "fast" },
+            { "id": "med-history", "tone": "positive" }
+          ],
+          "tone": "neutral"
+        },
+        {
+          "id": "bus-med-join",
+          "kind": "collector",
+          "sources": ["z-med-intake"],
+          "targets": [{ "id": "med-red-flag", "tone": "anchor" }],
+          "trunk_label": "Intake complete -> Red-Flag Screen",
+          "tone": "anchor"
+        },
+        {
+          "id": "bus-med-out",
+          "kind": "outcome-bar",
+          "sources": ["med-assign-track"],
+          "targets": [
+            { "id": "out-self-care", "tone": "internal" },
+            { "id": "out-video", "tone": "positive" },
+            { "id": "out-urgent", "tone": "fast" }
+          ],
+          "tone": "anchor"
+        }
+      ],
+      "strips": [
+        {
+          "id": "med-safety",
+          "kind": "safety",
+          "label": "Clinical Safety Guardrails",
+          "items": [
+            { "id": "ms-conservative", "label": "Always Bias Higher Acuity", "trigger": "Any score disagreement", "recovery": "Escalates to higher urgency + nurse review", "targets": ["med-agree", "med-md-review"] },
+            { "id": "ms-no-rx", "label": "Zero Autonomous Prescribing", "trigger": "Medication request detected", "recovery": "Requires licensed clinician sign-off", "targets": ["out-video", "out-urgent"] },
+            { "id": "ms-peds", "label": "Pediatric Age Escalation", "trigger": "Patient under 2 years with fever", "recovery": "Forces clinician review immediately", "targets": ["med-red-flag", "out-er"] }
+          ]
+        }
+      ]
+    }
+  }
+}
