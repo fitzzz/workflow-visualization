@@ -1,0 +1,45 @@
+{
+  "name": "workflow-visualization",
+  "version": "1.0.0",
+  "description": "Application-agnostic, offline-safe, zoomable workflow and hierarchy viewer package.",
+  "type": "module",
+  "main": "./dist/index.js",
+  "module": "./dist/index.js",
+  "exports": {
+    ".": "./dist/index.js",
+    "./schema": "./dist/schema.js",
+    "./core": "./dist/core.js",
+    "./dom": "./dist/dom.js",
+    "./react": "./dist/react.js",
+    "./adapters/plan-v1": "./dist/adapters-plan-v1.js",
+    "./embed": "./dist/embed.iife.js",
+    "./styles/tokens.css": "./styles/tokens.css",
+    "./schemas/workflow-graph.v1.schema.json": "./schemas/workflow-graph.v1.schema.json"
+  },
+  "files": [
+    "dist",
+    "styles",
+    "schemas",
+    "src",
+    "LICENSE",
+    "README.md"
+  ],
+  "peerDependencies": {
+    "react": ">=18"
+  },
+  "peerDependenciesMeta": {
+    "react": {
+      "optional": true
+    }
+  },
+  "scripts": {
+    "build": "node ./scripts/build.mjs",
+    "test": "node --test ./tests/*.test.ts",
+    "docs:build": "node ./scripts/docs.mjs build",
+    "docs:check": "node ./scripts/docs.mjs check",
+    "verify:agnosticism": "node ./scripts/verify-agnosticism.mjs",
+    "verify:chromium": "node ./scripts/verify-chromium.mjs",
+    "verify": "npm run docs:check && npm run build && npm run verify:agnosticism && npm test && npm run verify:chromium"
+  },
+  "license": "MIT"
+}

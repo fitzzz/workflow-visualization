@@ -1,0 +1,11 @@
+{
+  "classes": {
+    "docs/operations/human-in-the-loop.md": "guide",
+    "docs/product/vision-and-preferences.md": "guide",
+    "docs/rules/architecture.md": "guide",
+    "docs/rules/naming.md": "guide",
+    "docs/capabilities/matrix.md": "guide"
+  },
+  "prefixes": {},
+  "allowed_claude_md": []
+}

@@ -1,0 +1,496 @@
+import type {
+  PlacedGuard,
+  PlacedNode,
+  PlacedStrip,
+  PlacedZone,
+  SizeClass,
+  WorkflowIntersectionV1,
+  WorkflowNodeV1,
+  WorkflowStripV1,
+  WorkflowViewV1,
+  WorkflowZoneV1,
+} from '../schema/types.ts';
+import { estimateGuardSize, estimateNodeSize, snap8 } from './metrics.ts';
+
+export interface FlowLayoutResult {
+  zones: PlacedZone[];
+  nodes: PlacedNode[];
+  guards: PlacedGuard[];
+  strips: PlacedStrip[];
+  globalStrips: WorkflowStripV1[];
+  intersectionBindings: Array<{
+    portalNodeId: string;
+    localNodeId: string;
+    intersection: WorkflowIntersectionV1;
+  }>;
+}
+
+interface InternalZoneBlock {
+  zone: WorkflowZoneV1;
+  width: number;
+  height: number;
+  headerHeight: number;
+  localNodes: Array<{ node: WorkflowNodeV1; x: number; y: number; w: number; h: number }>;
+  localGuards: Array<{ hostNodeId: string; label: string; items: string[]; x: number; y: number; w: number; h: number }>;
+  localStrips: Array<{ strip: WorkflowStripV1; x: number; y: number; w: number; h: number }>;
+}
+
+function layoutZoneContents(
+  zone: WorkflowZoneV1,
+  nodes: WorkflowNodeV1[],
+  view: WorkflowViewV1,
+  zoneStrips: WorkflowStripV1[],
+  compact: boolean
+): InternalZoneBlock {
+  const padX = 24;
+  const headerHeight = 36;
+  const padTop = headerHeight + 16;
+  const padBottom = 24;
+  const gapX = compact ? 32 : 56;
+  const gapY = 32;
+
+  const nodeSet = new Set(nodes.map((n) => n.id));
+  const authoredIndex = new Map(nodes.map((n, i) => [n.id, i]));
+  const sizes = new Map<string, { w: number; h: number }>();
+  const guardSizes = new Map<string, { w: number; h: number }>();
+
+  for (const n of nodes) {
+    const sz = estimateNodeSize(n, { compact });
+    sizes.set(n.id, sz);
+    if (n.guards && n.guards.items.length > 0) {
+      guardSizes.set(n.id, estimateGuardSize(n.guards.label, n.guards.items, sz.w));
+    }
+  }
+
+  const localNodes: InternalZoneBlock['localNodes'] = [];
+  const localGuards: InternalZoneBlock['localGuards'] = [];
+  const localStrips: InternalZoneBlock['localStrips'] = [];
+
+  const arrange = zone.arrange ?? 'flow';
+
+  if (arrange === 'row') {
+    const maxCols = compact ? 2 : Math.max(1, nodes.length);
+    let curY = padTop;
+    let maxRowW = 0;
+
+    for (let i = 0; i < nodes.length; i += maxCols) {
+      const slice = nodes.slice(i, i + maxCols);
+      let curX = padX;
+      let rowH = 0;
+      for (const n of slice) {
+        const sz = sizes.get(n.id)!;
+        const gSz = guardSizes.get(n.id);
+        localNodes.push({ node: n, x: curX, y: curY, w: sz.w, h: sz.h });
+        let slotH = sz.h;
+        if (gSz && n.guards) {
+          localGuards.push({
+            hostNodeId: n.id,
+            label: n.guards.label,
+            items: n.guards.items,
+            x: curX,
+            y: curY + sz.h + 12,
+            w: gSz.w,
+            h: gSz.h,
+          });
+          slotH += 12 + gSz.h;
+        }
+        curX += sz.w + gapX;
+        if (slotH > rowH) rowH = slotH;
+      }
+      const rowW = curX - gapX + padX;
+      if (rowW > maxRowW) maxRowW = rowW;
+      curY += rowH + gapY;
+    }
+
+    let contentW = Math.max(280, maxRowW);
+    let contentH = curY - gapY + padBottom;
+    for (const st of zoneStrips) {
+      const stripH = st.summary ? 56 : 40;
+      localStrips.push({ strip: st, x: padX, y: contentH - padBottom + 16, w: contentW - padX * 2, h: stripH });
+      contentH += stripH + 16;
+    }
+    return { zone, width: snap8(contentW), height: snap8(contentH), headerHeight, localNodes, localGuards, localStrips };
+  }
+
+  if (arrange === 'column') {
+    let curY = padTop;
+    let maxColW = 240;
+    for (const n of nodes) {
+      const sz = sizes.get(n.id)!;
+      if (sz.w > maxColW) maxColW = sz.w;
+    }
+    for (const n of nodes) {
+      const sz = sizes.get(n.id)!;
+      const x = snap8(padX + (maxColW - sz.w) / 2);
+      localNodes.push({ node: n, x, y: curY, w: sz.w, h: sz.h });
+      curY += sz.h;
+      const gSz = guardSizes.get(n.id);
+      if (gSz && n.guards) {
+        localGuards.push({
+          hostNodeId: n.id,
+          label: n.guards.label,
+          items: n.guards.items,
+          x,
+          y: curY + 12,
+          w: gSz.w,
+          h: gSz.h,
+        });
+        curY += 12 + gSz.h;
+      }
+      curY += gapY;
+    }
+    const contentW = Math.max(260, maxColW + padX * 2);
+    let contentH = curY - gapY + padBottom;
+    for (const st of zoneStrips) {
+      const stripH = st.summary ? 56 : 40;
+      localStrips.push({ strip: st, x: padX, y: contentH - padBottom + 16, w: contentW - padX * 2, h: stripH });
+      contentH += stripH + 16;
+    }
+    return { zone, width: snap8(contentW), height: snap8(contentH), headerHeight, localNodes, localGuards, localStrips };
+  }
+
+  // arrange === 'flow': longest-path rank assignment + 4 barycenter sweeps
+  const fwd = new Map<string, string[]>();
+  const rev = new Map<string, string[]>();
+  for (const n of nodes) {
+    fwd.set(n.id, []);
+    rev.set(n.id, []);
+  }
+  const addLink = (u: string, v: string) => {
+    if (u === v || !nodeSet.has(u) || !nodeSet.has(v)) return;
+    if (!fwd.get(u)!.includes(v)) fwd.get(u)!.push(v);
+    if (!rev.get(v)!.includes(u)) rev.get(v)!.push(u);
+  };
+
+  for (const e of view.edges) {
+    if (e.kind === 'loop') continue;
+    addLink(e.from, e.to);
+  }
+  for (const b of view.buses ?? []) {
+    for (const s of b.sources) {
+      for (const t of b.targets) {
+        addLink(s, t.id);
+      }
+    }
+  }
+
+  // Topological longest-path ranks (cycle-safe fallback)
+  const indeg = new Map<string, number>();
+  for (const n of nodes) indeg.set(n.id, rev.get(n.id)!.length);
+  const rank = new Map<string, number>();
+  for (const n of nodes) rank.set(n.id, 0);
+
+  const queue: string[] = [];
+  for (const n of nodes) {
+    if (indeg.get(n.id) === 0) queue.push(n.id);
+  }
+  const processed = new Set<string>();
+  while (queue.length > 0) {
+    const u = queue.shift()!;
+    processed.add(u);
+    const ru = rank.get(u) ?? 0;
+    for (const v of fwd.get(u) ?? []) {
+      if ((rank.get(v) ?? 0) < ru + 1) rank.set(v, ru + 1);
+      const nextDeg = (indeg.get(v) ?? 1) - 1;
+      indeg.set(v, nextDeg);
+      if (nextDeg === 0) queue.push(v);
+    }
+  }
+
+  // Group into rank columns
+  let maxRank = 0;
+  for (const r of rank.values()) if (r > maxRank) maxRank = r;
+  const cols: string[][] = Array.from({ length: maxRank + 1 }, () => []);
+  for (const n of nodes) {
+    cols[rank.get(n.id) ?? 0].push(n.id);
+  }
+
+  // 4 barycenter sweeps with authored-order tie breaking
+  const posInCol = new Map<string, number>();
+  const syncPositions = () => {
+    cols.forEach((col) => col.forEach((id, idx) => posInCol.set(id, idx)));
+  };
+  syncPositions();
+
+  for (let sweep = 0; sweep < 4; sweep++) {
+    const forward = sweep % 2 === 0;
+    const start = forward ? 1 : cols.length - 2;
+    const end = forward ? cols.length : -1;
+    const step = forward ? 1 : -1;
+    for (let c = start; c !== end; c += step) {
+      const col = cols[c];
+      col.sort((a, b) => {
+        const nbrsA = (forward ? rev.get(a) : fwd.get(a)) ?? [];
+        const nbrsB = (forward ? rev.get(b) : fwd.get(b)) ?? [];
+        const avgA =
+          nbrsA.length > 0
+            ? nbrsA.reduce((sum, x) => sum + (posInCol.get(x) ?? 0), 0) / nbrsA.length
+            : (posInCol.get(a) ?? 0);
+        const avgB =
+          nbrsB.length > 0
+            ? nbrsB.reduce((sum, x) => sum + (posInCol.get(x) ?? 0), 0) / nbrsB.length
+            : (posInCol.get(b) ?? 0);
+        if (Math.abs(avgA - avgB) > 0.01) return avgA - avgB;
+        return (authoredIndex.get(a) ?? 0) - (authoredIndex.get(b) ?? 0);
+      });
+      syncPositions();
+    }
+  }
+
+  // Compute column widths and heights
+  const colWidths = cols.map((col) =>
+    col.reduce((max, id) => Math.max(max, sizes.get(id)!.w), 160)
+  );
+  const colHeights = cols.map((col) => {
+    let h = 0;
+    col.forEach((id, idx) => {
+      const sz = sizes.get(id)!;
+      const gSz = guardSizes.get(id);
+      h += sz.h + (gSz ? 12 + gSz.h : 0) + (idx > 0 ? gapY : 0);
+    });
+    return h;
+  });
+
+  const maxColH = Math.max(88, ...colHeights);
+  const nodeMap = new Map(nodes.map((n) => [n.id, n]));
+  let curX = padX;
+
+  cols.forEach((col, cIdx) => {
+    const cw = colWidths[cIdx];
+    const ch = colHeights[cIdx];
+    // Vertically center single-node columns cleanly with multi-node columns
+    let curY = snap8(padTop + (maxColH - ch) / 2);
+    for (const id of col) {
+      const n = nodeMap.get(id)!;
+      const sz = sizes.get(id)!;
+      const x = snap8(curX + (cw - sz.w) / 2);
+      localNodes.push({ node: n, x, y: curY, w: sz.w, h: sz.h });
+      curY += sz.h;
+      const gSz = guardSizes.get(id);
+      if (gSz && n.guards) {
+        localGuards.push({
+          hostNodeId: id,
+          label: n.guards.label,
+          items: n.guards.items,
+          x,
+          y: curY + 12,
+          w: gSz.w,
+          h: gSz.h,
+        });
+        curY += 12 + gSz.h;
+      }
+      curY += gapY;
+    }
+    curX += cw + gapX;
+  });
+
+  const contentW = Math.max(300, curX - gapX + padX);
+  let contentH = padTop + maxColH + padBottom;
+  for (const st of zoneStrips) {
+    const stripH = st.summary ? 56 : 40;
+    localStrips.push({ strip: st, x: padX, y: contentH - padBottom + 16, w: contentW - padX * 2, h: stripH });
+    contentH += stripH + 16;
+  }
+
+  return {
+    zone,
+    width: snap8(contentW),
+    height: snap8(contentH),
+    headerHeight,
+    localNodes,
+    localGuards,
+    localStrips,
+  };
+}
+
+export function buildFlowLayout(
+  view: WorkflowViewV1,
+  sizeClass: SizeClass,
+  showIntersections = true
+): FlowLayoutResult {
+  const compact = sizeClass === 'compact';
+  const rawZones = [...(view.zones ?? [])].sort((a, b) => (a.order ?? 0) - (b.order ?? 0));
+  const strips = view.strips ?? [];
+  const globalStrips = strips.filter((s) => !s.zone_id);
+
+  // If no zones declared, create one synthetic stage zone so layout stays unified
+  const zonesToPlace: WorkflowZoneV1[] =
+    rawZones.length > 0
+      ? rawZones
+      : [
+          {
+            id: '__default_stage',
+            kind: 'stage',
+            label: view.title,
+            border: 'none',
+            arrange: 'flow',
+          },
+        ];
+
+  const nodesByZone = new Map<string, WorkflowNodeV1[]>();
+  for (const z of zonesToPlace) nodesByZone.set(z.id, []);
+  for (const n of view.nodes) {
+    const zId = n.zone_id && nodesByZone.has(n.zone_id) ? n.zone_id : zonesToPlace[0].id;
+    nodesByZone.get(zId)!.push(n);
+  }
+
+  const blocks = new Map<string, InternalZoneBlock>();
+  for (const z of zonesToPlace) {
+    const zNodes = nodesByZone.get(z.id) ?? [];
+    const zStrips = strips.filter((s) => s.zone_id === z.id);
+    blocks.set(z.id, layoutZoneContents(z, zNodes, view, zStrips, compact));
+  }
+
+  // Group into macro rows: stack zones vertically; beside zones dock right across 72px bridge channel
+  const besideByHost = new Map<string, WorkflowZoneV1[]>();
+  const primaryZones: WorkflowZoneV1[] = [];
+  for (const z of zonesToPlace) {
+    if (!compact && z.placement === 'beside' && z.beside_zone_id && blocks.has(z.beside_zone_id)) {
+      const list = besideByHost.get(z.beside_zone_id) ?? [];
+      list.push(z);
+      besideByHost.set(z.beside_zone_id, list);
+    } else {
+      primaryZones.push(z);
+    }
+  }
+
+  const macroRows: WorkflowZoneV1[][] = primaryZones.map((pz) => [pz, ...(besideByHost.get(pz.id) ?? [])]);
+  const bridgeGap = 72;
+  const stageGapY = 44;
+
+  // Compute maximum macro row width so single-stage rows stretch cleanly to align visually
+  const rowNaturalWidths = macroRows.map((row) =>
+    row.reduce((sum, z, idx) => sum + blocks.get(z.id)!.width + (idx > 0 ? bridgeGap : 0), 0)
+  );
+  const fullWidth = snap8(Math.max(320, ...rowNaturalWidths));
+
+  const placedZones: PlacedZone[] = [];
+  const placedNodes: PlacedNode[] = [];
+  const placedGuards: PlacedGuard[] = [];
+  const placedStrips: PlacedStrip[] = [];
+
+  let curY = 24;
+  macroRows.forEach((row, rIdx) => {
+    const rowMaxH = Math.max(...row.map((z) => blocks.get(z.id)!.height));
+    const extraW = row.length === 1 ? Math.max(0, fullWidth - rowNaturalWidths[rIdx]) : 0;
+    let curX = 24;
+
+    row.forEach((z) => {
+      const blk = blocks.get(z.id)!;
+      const finalW = row.length === 1 ? fullWidth : blk.width;
+      const finalH = rowMaxH;
+
+      // Center nodes horizontally inside stretched single-zone rows if extraW > 0
+      const shiftX = row.length === 1 ? snap8(extraW / 2) : 0;
+
+      if (z.id !== '__default_stage') {
+        placedZones.push({
+          id: z.id,
+          zone: z,
+          rect: { x: curX, y: curY, w: finalW, h: finalH },
+          headerHeight: blk.headerHeight,
+        });
+      }
+
+      for (const ln of blk.localNodes) {
+        const rect = { x: curX + ln.x + shiftX, y: curY + ln.y, w: ln.w, h: ln.h };
+        placedNodes.push({
+          id: ln.node.id,
+          node: ln.node,
+          rect,
+          cx: rect.x + rect.w / 2,
+          cy: rect.y + rect.h / 2,
+        });
+      }
+      for (const lg of blk.localGuards) {
+        placedGuards.push({
+          hostNodeId: lg.hostNodeId,
+          label: lg.label,
+          items: lg.items,
+          rect: { x: curX + lg.x + shiftX, y: curY + lg.y, w: lg.w, h: lg.h },
+        });
+      }
+      for (const ls of blk.localStrips) {
+        placedStrips.push({
+          id: ls.strip.id,
+          strip: ls.strip,
+          rect: { x: curX + ls.x, y: curY + ls.y, w: finalW - 48, h: ls.h },
+        });
+      }
+
+      curX += finalW + bridgeGap;
+    });
+
+    curY += rowMaxH + stageGapY;
+  });
+
+  // Optional intersection portals on flow views: dock cleanly on right perimeter rail
+  const intersectionBindings: FlowLayoutResult['intersectionBindings'] = [];
+  if (showIntersections && view.intersections && view.intersections.length > 0) {
+    const byId = new Map(placedNodes.map((n) => [n.id, n]));
+    const rightX = 24 + fullWidth + 64;
+    const leftX = -220;
+    let leftIdx = 0;
+    let rightIdx = 0;
+
+    for (const ix of view.intersections) {
+      const local = byId.get(ix.local_node_id);
+      const isLeft = !compact && ix.direction === 'inbound';
+      const pNode: WorkflowNodeV1 = {
+        id: `portal-${ix.id}`,
+        kind: 'portal',
+        label: `${ix.remote_group_label}: ${ix.remote_unit_label}`,
+        summary: ix.label,
+        tone: ix.tone ?? 'neutral',
+        drill_to: { target: ix.remote_ref },
+        detail: ix.detail,
+      };
+      const sz = estimateNodeSize(pNode, { compact });
+      let px: number;
+      let py: number;
+      if (compact) {
+        px = 24;
+        py = curY + (leftIdx + rightIdx) * 64;
+        rightIdx++;
+      } else if (isLeft) {
+        px = snap8(leftX);
+        py = snap8((local?.cy ?? 80) - sz.h / 2 + leftIdx * 64);
+        leftIdx++;
+      } else {
+        px = snap8(rightX);
+        py = snap8((local?.cy ?? 80) - sz.h / 2 + rightIdx * 64);
+        rightIdx++;
+      }
+      const rect = { x: px, y: py, w: sz.w, h: sz.h };
+      placedNodes.push({
+        id: pNode.id,
+        node: pNode,
+        rect,
+        cx: rect.x + rect.w / 2,
+        cy: rect.y + rect.h / 2,
+        isPortal: true,
+        portalMeta: {
+          direction: ix.direction,
+          remoteRef: ix.remote_ref,
+          remoteGroupLabel: ix.remote_group_label,
+          remoteUnitLabel: ix.remote_unit_label,
+          intersections: [ix],
+        },
+      });
+      intersectionBindings.push({
+        portalNodeId: pNode.id,
+        localNodeId: ix.local_node_id,
+        intersection: ix,
+      });
+    }
+  }
+
+  return {
+    zones: placedZones,
+    nodes: placedNodes,
+    guards: placedGuards,
+    strips: placedStrips,
+    globalStrips,
+    intersectionBindings,
+  };
+}

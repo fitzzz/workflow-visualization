@@ -1,0 +1,45 @@
+---
+read_when: changing module boundaries, layout algorithms, rendering pipelines, bundling, or package exports
+paths:
+  - "src/**"
+  - "styles/**"
+  - "schemas/**"
+  - "scripts/build.mjs"
+  - "package.json"
+checks:
+  - "tests/layout-router.test.ts"
+  - "tests/adapter-plan-v1.test.ts"
+  - "tests/diff-and-trace.test.ts"
+  - "scripts/verify-agnosticism.mjs"
+---
+
+# Architecture and Invariants
+
+`workflow-visualization` separates semantic graph contracts, pure deterministic layout math, DOM painting, and thin embed/framework wrappers so any host application can embed rich interactive workflows without pulling in runtime dependencies or domain lock-in.
+
+## Module Dependency Flow
+
+```text
+schemas/workflow-graph.v1.schema.json
+  -> src/schema/   (types, strict/legacy validator, semantic diff)
+  -> src/core/     (metrics, hub/flow/tiers layout, orthogonal router, camera, trace)
+  -> src/dom/      (dot grid, SVG/DOM painter, pan/zoom gestures, split-view KPI panel, export-html)
+  -> src/react/    (optional React 18+ wrapper)
+  -> src/embed/    (<workflow-viewer> custom element, WKWebView bridge, global IIFE bundle)
+  -> src/adapters/ (lossless LegacyPlanDiagramV1 <-> WorkflowDocumentV1 converter)
+```
+
+## Non-Negotiable Boundaries
+
+1. **Pure Core (`src/schema/`, `src/core/`):** Zero DOM access (`window`, `document`), zero network calls, zero external packages. Every layout and routing function is pure and deterministic given a `WorkflowViewV1` and viewport configuration (`regular` vs `compact`).
+2. **Domain Agnosticism:** Core directories (`src/schema`, `src/core`, `src/dom`, `src/react`, `src/embed`) must never reference host apps, demo brand names, or business-vertical nouns. Demo-specific content belongs exclusively under `demo/`.
+3. **Offline-Safe Rendering:** `src/` and `styles/` must contain zero network requests, CDN URLs, or external font imports (only the standard `http://www.w3.org/2000/svg` namespace URI is allowed).
+4. **Routing and Centering Guarantees:**
+   - `reportScene(scene).wiresThroughNodes === 0` across all supported layouts (`hub`, `flow`, `tiers`) at both `1440px` (`regular`) and `390px` (`compact`).
+   - `hub` layouts place `center_node_id` at `(0, 0)` and `computeCameraFit` centers it within `<= 1.0px` even with asymmetric viewport insets.
+   - `zoomAboutPoint` preserves the world point directly under the pointer cursor.
+5. **Bundle and Packaging Contract:**
+   - `scripts/build.mjs` compiles ESM subpaths (`dist/index.js`, `schema.js`, `core.js`, `dom.js`, `adapters-plan-v1.js`, `react.js`), a minified zero-CDN IIFE (`dist/embed.iife.js`), and a self-contained offline `dist/viewer.html`.
+   - `dist/embed.iife.js` must remain `<= 45 KB` gzipped.
+   - `react` is an optional `peerDependency` (`>=18`) and stays externalized in `dist/react.js`.
+   - Every subpath in `package.json` `exports` must match a built file or shipped asset and stay documented in `README.md`.

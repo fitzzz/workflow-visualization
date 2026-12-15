@@ -1,0 +1,19 @@
+---
+name: workflow-authoring
+description: Author and validate coordinate-free workflow.v1 JSON documents, multi-altitude hub views, flowcharts, and KPI split panels.
+---
+
+# Workflow Authoring (`workflow.v1`)
+
+Use this skill when authoring, migrating, or auditing `workflow.v1` JSON documents or demo catalogs in this repository.
+
+## Rules
+
+1. **Author semantics, never coordinates:** Declare `layout` (`hub`, `flow`, or `tiers`), `zones`, `nodes`, `edges`, `buses`, `intersections`, `strips`, and `panel`. Never embed pixel positions.
+2. **Center hubs explicitly:** Every `layout: "hub"` view must set `center_node_id` to the focal hub node so the camera centers that group with `<= 1.0px` error.
+3. **Satisfy strict semantic rules:**
+   - Every `decision` node needs at least two outgoing edges.
+   - Every `ensemble` node needs at least two `members`.
+   - Flow graphs cannot contain non-`loop` cycles.
+   - Never include Unicode `U+2014` em dashes or secret prefixes (`sk-`, `ghp_`, etc.).
+4. **Validate before shipping:** Run `npm test` and `npm run verify:agnosticism` after any schema or fixture update.

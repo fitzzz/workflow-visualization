@@ -1,0 +1,4510 @@
+// src/core/camera.ts
+function getFitScaleCap(sizeClass) {
+  if (sizeClass === "compact")
+    return 1;
+  if (sizeClass === "wide")
+    return 1.35;
+  return 1.25;
+}
+function getZoomBounds(fitScale) {
+  return {
+    minScale: Math.min(fitScale * 0.65, 0.25),
+    maxScale: 3
+  };
+}
+function clampScale(scale, bounds) {
+  return Math.max(bounds.minScale, Math.min(bounds.maxScale, scale));
+}
+function computeCameraFit(scene, viewport, sizeClass) {
+  const topInset = viewport.topInset ?? 0;
+  const bottomInset = viewport.bottomInset ?? 0;
+  const padX = sizeClass === "compact" ? 16 : 32;
+  const padY = sizeClass === "compact" ? 16 : 28;
+  const usableW = Math.max(120, viewport.width - padX * 2);
+  const usableH = Math.max(120, viewport.height - topInset - bottomInset - padY * 2);
+  const centerScreenX = viewport.width / 2;
+  const centerScreenY = topInset + (viewport.height - topInset - bottomInset) / 2;
+  const fitCap = getFitScaleCap(sizeClass);
+  if (scene.centerOrigin) {
+    const ox = scene.centerOrigin.x;
+    const oy = scene.centerOrigin.y;
+    const halfW = Math.max(Math.abs(scene.bounds.minX - ox), Math.abs(scene.bounds.maxX - ox), 80);
+    const halfH = Math.max(Math.abs(scene.bounds.minY - oy), Math.abs(scene.bounds.maxY - oy), 60);
+    const rawScale = Math.min(usableW / (halfW * 2), usableH / (halfH * 2));
+    const scale = Math.max(0.2, Math.min(fitCap, rawScale));
+    return {
+      tx: centerScreenX - ox * scale,
+      ty: centerScreenY - oy * scale,
+      scale
+    };
+  }
+  const sceneW = Math.max(160, scene.bounds.width);
+  const sceneH = Math.max(120, scene.bounds.height);
+  const rawScale = Math.min(usableW / sceneW, usableH / sceneH);
+  const scale = Math.max(0.2, Math.min(fitCap, rawScale));
+  const worldCenterX = scene.bounds.minX + sceneW / 2;
+  const worldCenterY = scene.bounds.minY + sceneH / 2;
+  return {
+    tx: centerScreenX - worldCenterX * scale,
+    ty: centerScreenY - worldCenterY * scale,
+    scale
+  };
+}
+function zoomAboutPoint(camera, screenPoint, wheelDeltaPx, bounds) {
+  const nextScale = clampScale(camera.scale * Math.exp(-0.0015 * wheelDeltaPx), bounds);
+  const ratio = nextScale / camera.scale;
+  return {
+    tx: screenPoint.x - (screenPoint.x - camera.tx) * ratio,
+    ty: screenPoint.y - (screenPoint.y - camera.ty) * ratio,
+    scale: nextScale
+  };
+}
+function centerCameraOnPoint(worldPoint, scale, viewport) {
+  const topInset = viewport.topInset ?? 0;
+  const bottomInset = viewport.bottomInset ?? 0;
+  const cx = viewport.width / 2;
+  const cy = topInset + (viewport.height - topInset - bottomInset) / 2;
+  return {
+    tx: cx - worldPoint.x * scale,
+    ty: cy - worldPoint.y * scale,
+    scale
+  };
+}
+
+// src/core/metrics.ts
+var NARROW = new Set(["i", "l", "I", "!", ".", ",", ":", ";", "|", "'", "`", "1", "j", "t", "f", "r"]);
+var WIDE = new Set(["m", "w", "M", "W", "@", "%", "&", "Q", "O", "G", "D", "H", "N", "U"]);
+function snap8(value) {
+  return Math.round(value / 8) * 8;
+}
+function measureTextWidth(text, fontSize = 13, mono = false) {
+  if (!text)
+    return 0;
+  if (mono) {
+    return Math.ceil(text.length * fontSize * 0.62);
+  }
+  let units = 0;
+  for (let i = 0;i < text.length; i++) {
+    const ch = text[i];
+    if (ch === " ")
+      units += 0.3;
+    else if (NARROW.has(ch))
+      units += 0.36;
+    else if (WIDE.has(ch))
+      units += 0.78;
+    else if (ch >= "A" && ch <= "Z")
+      units += 0.66;
+    else
+      units += 0.54;
+  }
+  return Math.ceil(units * fontSize);
+}
+function wrapTextLines(text, maxWidth, fontSize = 13, mono = false) {
+  const words = text.trim().split(/\s+/).filter(Boolean);
+  if (words.length === 0)
+    return [];
+  const lines = [];
+  let current = words[0];
+  for (let i = 1;i < words.length; i++) {
+    const candidate = `${current} ${words[i]}`;
+    if (measureTextWidth(candidate, fontSize, mono) <= maxWidth) {
+      current = candidate;
+    } else {
+      lines.push(current);
+      current = words[i];
+    }
+  }
+  lines.push(current);
+  return lines;
+}
+function estimateNodeSize(node, opts) {
+  const compact = !!opts?.compact;
+  if (node.kind === "decision") {
+    const labelW = measureTextWidth(node.label, 12);
+    const w = snap8(Math.max(152, Math.min(208, labelW + 76)));
+    const lines = wrapTextLines(node.label, w - 64, 12);
+    const badgeExtra = node.badges && node.badges.length > 0 ? 22 : 0;
+    const h = snap8(Math.max(96, 56 + lines.length * 16 + badgeExtra));
+    return { w, h };
+  }
+  if (node.kind === "hub" || opts?.isHubCenter) {
+    const w = compact ? 184 : 208;
+    const labelLines = wrapTextLines(node.label, w - 28, 13);
+    const sumLines = node.summary ? wrapTextLines(node.summary, w - 28, 11.5) : [];
+    const badgeH = node.badges && node.badges.length > 0 ? 24 : 0;
+    const visualH = node.visual_key ? 52 : 0;
+    const h = snap8(Math.max(88, 28 + visualH + labelLines.length * 17 + sumLines.length * 15 + badgeH));
+    return { w, h };
+  }
+  if (node.kind === "portal") {
+    const w = snap8(Math.max(152, Math.min(224, measureTextWidth(node.label, 11.5) + 40)));
+    const h = node.summary ? 48 : 36;
+    return { w, h: snap8(h) };
+  }
+  if (node.kind === "trigger") {
+    const w = compact ? 176 : 192;
+    const labelLines = wrapTextLines(node.label, w - 32, 13);
+    const sumLines = node.summary ? wrapTextLines(node.summary, w - 32, 11.5) : [];
+    const badgeH = node.badges && node.badges.length > 0 ? 22 : 0;
+    const h = snap8(Math.max(64, 24 + labelLines.length * 17 + sumLines.length * 15 + badgeH));
+    return { w, h };
+  }
+  if (node.kind === "terminal") {
+    const w = compact ? 152 : 160;
+    const labelLines = wrapTextLines(node.label, w - 28, 13);
+    const sumLines = node.summary ? wrapTextLines(node.summary, w - 28, 11.5) : [];
+    const h = snap8(Math.max(64, 24 + labelLines.length * 17 + sumLines.length * 15));
+    return { w, h };
+  }
+  if (node.kind === "ensemble") {
+    const w = compact ? 200 : 224;
+    const labelLines = wrapTextLines(node.label, w - 24, 13);
+    const sumLines = node.summary ? wrapTextLines(node.summary, w - 24, 11.5) : [];
+    const membersH = node.members && node.members.length > 0 ? 32 : 0;
+    const badgeH = node.badges && node.badges.length > 0 ? 22 : 0;
+    const h = snap8(Math.max(88, 26 + labelLines.length * 17 + sumLines.length * 15 + membersH + badgeH));
+    return { w, h };
+  }
+  const baseW = node.kind === "group" || node.kind === "unit" ? compact ? 160 : 192 : compact ? 176 : 200;
+  const labelW = measureTextWidth(node.label, 13) + (node.visual_key ? 52 : 28);
+  const maxW = compact ? 184 : 232;
+  const w = snap8(Math.max(baseW, Math.min(maxW, labelW)));
+  const innerW = w - 24 - (node.visual_key ? 48 : 0);
+  const labelLines = wrapTextLines(node.label, Math.max(88, innerW), 13);
+  const sumLines = node.summary ? wrapTextLines(node.summary, Math.max(88, innerW), 11.5) : [];
+  const badgeCount = (node.badges?.length ?? 0) + (node.inline_fallback ? 1 : 0) + (node.notify ? 1 : 0) + (node.standby ? 1 : 0);
+  const badgeRows = badgeCount > 0 ? badgeCount > 2 ? 2 : 1 : 0;
+  const h = snap8(Math.max(node.visual_key ? 64 : 56, 24 + labelLines.length * 17 + sumLines.length * 15 + badgeRows * 22));
+  return { w, h };
+}
+function estimateGuardSize(label, items, width) {
+  const innerW = Math.max(100, width - 24);
+  let totalLines = 0;
+  for (const item of items) {
+    totalLines += wrapTextLines(item, innerW, 10.5).length;
+  }
+  const h = snap8(28 + totalLines * 14);
+  return { w: snap8(width), h };
+}
+
+// src/core/layout-flow.ts
+function layoutZoneContents(zone, nodes, view, zoneStrips, compact) {
+  const padX = 24;
+  const headerHeight = 36;
+  const padTop = headerHeight + 16;
+  const padBottom = 24;
+  const gapX = compact ? 32 : 56;
+  const gapY = 32;
+  const nodeSet = new Set(nodes.map((n) => n.id));
+  const authoredIndex = new Map(nodes.map((n, i) => [n.id, i]));
+  const sizes = new Map;
+  const guardSizes = new Map;
+  for (const n of nodes) {
+    const sz = estimateNodeSize(n, { compact });
+    sizes.set(n.id, sz);
+    if (n.guards && n.guards.items.length > 0) {
+      guardSizes.set(n.id, estimateGuardSize(n.guards.label, n.guards.items, sz.w));
+    }
+  }
+  const localNodes = [];
+  const localGuards = [];
+  const localStrips = [];
+  const arrange = zone.arrange ?? "flow";
+  if (arrange === "row") {
+    const maxCols = compact ? 2 : Math.max(1, nodes.length);
+    let curY = padTop;
+    let maxRowW = 0;
+    for (let i = 0;i < nodes.length; i += maxCols) {
+      const slice = nodes.slice(i, i + maxCols);
+      let curX = padX;
+      let rowH = 0;
+      for (const n of slice) {
+        const sz = sizes.get(n.id);
+        const gSz = guardSizes.get(n.id);
+        localNodes.push({ node: n, x: curX, y: curY, w: sz.w, h: sz.h });
+        let slotH = sz.h;
+        if (gSz && n.guards) {
+          localGuards.push({
+            hostNodeId: n.id,
+            label: n.guards.label,
+            items: n.guards.items,
+            x: curX,
+            y: curY + sz.h + 12,
+            w: gSz.w,
+            h: gSz.h
+          });
+          slotH += 12 + gSz.h;
+        }
+        curX += sz.w + gapX;
+        if (slotH > rowH)
+          rowH = slotH;
+      }
+      const rowW = curX - gapX + padX;
+      if (rowW > maxRowW)
+        maxRowW = rowW;
+      curY += rowH + gapY;
+    }
+    let contentW = Math.max(280, maxRowW);
+    let contentH = curY - gapY + padBottom;
+    for (const st of zoneStrips) {
+      const stripH = st.summary ? 56 : 40;
+      localStrips.push({ strip: st, x: padX, y: contentH - padBottom + 16, w: contentW - padX * 2, h: stripH });
+      contentH += stripH + 16;
+    }
+    return { zone, width: snap8(contentW), height: snap8(contentH), headerHeight, localNodes, localGuards, localStrips };
+  }
+  if (arrange === "column") {
+    let curY = padTop;
+    let maxColW = 240;
+    for (const n of nodes) {
+      const sz = sizes.get(n.id);
+      if (sz.w > maxColW)
+        maxColW = sz.w;
+    }
+    for (const n of nodes) {
+      const sz = sizes.get(n.id);
+      const x = snap8(padX + (maxColW - sz.w) / 2);
+      localNodes.push({ node: n, x, y: curY, w: sz.w, h: sz.h });
+      curY += sz.h;
+      const gSz = guardSizes.get(n.id);
+      if (gSz && n.guards) {
+        localGuards.push({
+          hostNodeId: n.id,
+          label: n.guards.label,
+          items: n.guards.items,
+          x,
+          y: curY + 12,
+          w: gSz.w,
+          h: gSz.h
+        });
+        curY += 12 + gSz.h;
+      }
+      curY += gapY;
+    }
+    const contentW = Math.max(260, maxColW + padX * 2);
+    let contentH = curY - gapY + padBottom;
+    for (const st of zoneStrips) {
+      const stripH = st.summary ? 56 : 40;
+      localStrips.push({ strip: st, x: padX, y: contentH - padBottom + 16, w: contentW - padX * 2, h: stripH });
+      contentH += stripH + 16;
+    }
+    return { zone, width: snap8(contentW), height: snap8(contentH), headerHeight, localNodes, localGuards, localStrips };
+  }
+  const fwd = new Map;
+  const rev = new Map;
+  for (const n of nodes) {
+    fwd.set(n.id, []);
+    rev.set(n.id, []);
+  }
+  const addLink = (u, v) => {
+    if (u === v || !nodeSet.has(u) || !nodeSet.has(v))
+      return;
+    if (!fwd.get(u).includes(v))
+      fwd.get(u).push(v);
+    if (!rev.get(v).includes(u))
+      rev.get(v).push(u);
+  };
+  for (const e of view.edges) {
+    if (e.kind === "loop")
+      continue;
+    addLink(e.from, e.to);
+  }
+  for (const b of view.buses ?? []) {
+    for (const s of b.sources) {
+      for (const t of b.targets) {
+        addLink(s, t.id);
+      }
+    }
+  }
+  const indeg = new Map;
+  for (const n of nodes)
+    indeg.set(n.id, rev.get(n.id).length);
+  const rank = new Map;
+  for (const n of nodes)
+    rank.set(n.id, 0);
+  const queue = [];
+  for (const n of nodes) {
+    if (indeg.get(n.id) === 0)
+      queue.push(n.id);
+  }
+  const processed = new Set;
+  while (queue.length > 0) {
+    const u = queue.shift();
+    processed.add(u);
+    const ru = rank.get(u) ?? 0;
+    for (const v of fwd.get(u) ?? []) {
+      if ((rank.get(v) ?? 0) < ru + 1)
+        rank.set(v, ru + 1);
+      const nextDeg = (indeg.get(v) ?? 1) - 1;
+      indeg.set(v, nextDeg);
+      if (nextDeg === 0)
+        queue.push(v);
+    }
+  }
+  let maxRank = 0;
+  for (const r of rank.values())
+    if (r > maxRank)
+      maxRank = r;
+  const cols = Array.from({ length: maxRank + 1 }, () => []);
+  for (const n of nodes) {
+    cols[rank.get(n.id) ?? 0].push(n.id);
+  }
+  const posInCol = new Map;
+  const syncPositions = () => {
+    cols.forEach((col) => col.forEach((id, idx) => posInCol.set(id, idx)));
+  };
+  syncPositions();
+  for (let sweep = 0;sweep < 4; sweep++) {
+    const forward = sweep % 2 === 0;
+    const start = forward ? 1 : cols.length - 2;
+    const end = forward ? cols.length : -1;
+    const step = forward ? 1 : -1;
+    for (let c = start;c !== end; c += step) {
+      const col = cols[c];
+      col.sort((a, b) => {
+        const nbrsA = (forward ? rev.get(a) : fwd.get(a)) ?? [];
+        const nbrsB = (forward ? rev.get(b) : fwd.get(b)) ?? [];
+        const avgA = nbrsA.length > 0 ? nbrsA.reduce((sum, x) => sum + (posInCol.get(x) ?? 0), 0) / nbrsA.length : posInCol.get(a) ?? 0;
+        const avgB = nbrsB.length > 0 ? nbrsB.reduce((sum, x) => sum + (posInCol.get(x) ?? 0), 0) / nbrsB.length : posInCol.get(b) ?? 0;
+        if (Math.abs(avgA - avgB) > 0.01)
+          return avgA - avgB;
+        return (authoredIndex.get(a) ?? 0) - (authoredIndex.get(b) ?? 0);
+      });
+      syncPositions();
+    }
+  }
+  const colWidths = cols.map((col) => col.reduce((max, id) => Math.max(max, sizes.get(id).w), 160));
+  const colHeights = cols.map((col) => {
+    let h = 0;
+    col.forEach((id, idx) => {
+      const sz = sizes.get(id);
+      const gSz = guardSizes.get(id);
+      h += sz.h + (gSz ? 12 + gSz.h : 0) + (idx > 0 ? gapY : 0);
+    });
+    return h;
+  });
+  const maxColH = Math.max(88, ...colHeights);
+  const nodeMap = new Map(nodes.map((n) => [n.id, n]));
+  let curX = padX;
+  cols.forEach((col, cIdx) => {
+    const cw = colWidths[cIdx];
+    const ch = colHeights[cIdx];
+    let curY = snap8(padTop + (maxColH - ch) / 2);
+    for (const id of col) {
+      const n = nodeMap.get(id);
+      const sz = sizes.get(id);
+      const x = snap8(curX + (cw - sz.w) / 2);
+      localNodes.push({ node: n, x, y: curY, w: sz.w, h: sz.h });
+      curY += sz.h;
+      const gSz = guardSizes.get(id);
+      if (gSz && n.guards) {
+        localGuards.push({
+          hostNodeId: id,
+          label: n.guards.label,
+          items: n.guards.items,
+          x,
+          y: curY + 12,
+          w: gSz.w,
+          h: gSz.h
+        });
+        curY += 12 + gSz.h;
+      }
+      curY += gapY;
+    }
+    curX += cw + gapX;
+  });
+  const contentW = Math.max(300, curX - gapX + padX);
+  let contentH = padTop + maxColH + padBottom;
+  for (const st of zoneStrips) {
+    const stripH = st.summary ? 56 : 40;
+    localStrips.push({ strip: st, x: padX, y: contentH - padBottom + 16, w: contentW - padX * 2, h: stripH });
+    contentH += stripH + 16;
+  }
+  return {
+    zone,
+    width: snap8(contentW),
+    height: snap8(contentH),
+    headerHeight,
+    localNodes,
+    localGuards,
+    localStrips
+  };
+}
+function buildFlowLayout(view, sizeClass, showIntersections = true) {
+  const compact = sizeClass === "compact";
+  const rawZones = [...view.zones ?? []].sort((a, b) => (a.order ?? 0) - (b.order ?? 0));
+  const strips = view.strips ?? [];
+  const globalStrips = strips.filter((s) => !s.zone_id);
+  const zonesToPlace = rawZones.length > 0 ? rawZones : [
+    {
+      id: "__default_stage",
+      kind: "stage",
+      label: view.title,
+      border: "none",
+      arrange: "flow"
+    }
+  ];
+  const nodesByZone = new Map;
+  for (const z of zonesToPlace)
+    nodesByZone.set(z.id, []);
+  for (const n of view.nodes) {
+    const zId = n.zone_id && nodesByZone.has(n.zone_id) ? n.zone_id : zonesToPlace[0].id;
+    nodesByZone.get(zId).push(n);
+  }
+  const blocks = new Map;
+  for (const z of zonesToPlace) {
+    const zNodes = nodesByZone.get(z.id) ?? [];
+    const zStrips = strips.filter((s) => s.zone_id === z.id);
+    blocks.set(z.id, layoutZoneContents(z, zNodes, view, zStrips, compact));
+  }
+  const besideByHost = new Map;
+  const primaryZones = [];
+  for (const z of zonesToPlace) {
+    if (!compact && z.placement === "beside" && z.beside_zone_id && blocks.has(z.beside_zone_id)) {
+      const list = besideByHost.get(z.beside_zone_id) ?? [];
+      list.push(z);
+      besideByHost.set(z.beside_zone_id, list);
+    } else {
+      primaryZones.push(z);
+    }
+  }
+  const macroRows = primaryZones.map((pz) => [pz, ...besideByHost.get(pz.id) ?? []]);
+  const bridgeGap = 72;
+  const stageGapY = 44;
+  const rowNaturalWidths = macroRows.map((row) => row.reduce((sum, z, idx) => sum + blocks.get(z.id).width + (idx > 0 ? bridgeGap : 0), 0));
+  const fullWidth = snap8(Math.max(320, ...rowNaturalWidths));
+  const placedZones = [];
+  const placedNodes = [];
+  const placedGuards = [];
+  const placedStrips = [];
+  let curY = 24;
+  macroRows.forEach((row, rIdx) => {
+    const rowMaxH = Math.max(...row.map((z) => blocks.get(z.id).height));
+    const extraW = row.length === 1 ? Math.max(0, fullWidth - rowNaturalWidths[rIdx]) : 0;
+    let curX = 24;
+    row.forEach((z) => {
+      const blk = blocks.get(z.id);
+      const finalW = row.length === 1 ? fullWidth : blk.width;
+      const finalH = rowMaxH;
+      const shiftX = row.length === 1 ? snap8(extraW / 2) : 0;
+      if (z.id !== "__default_stage") {
+        placedZones.push({
+          id: z.id,
+          zone: z,
+          rect: { x: curX, y: curY, w: finalW, h: finalH },
+          headerHeight: blk.headerHeight
+        });
+      }
+      for (const ln of blk.localNodes) {
+        const rect = { x: curX + ln.x + shiftX, y: curY + ln.y, w: ln.w, h: ln.h };
+        placedNodes.push({
+          id: ln.node.id,
+          node: ln.node,
+          rect,
+          cx: rect.x + rect.w / 2,
+          cy: rect.y + rect.h / 2
+        });
+      }
+      for (const lg of blk.localGuards) {
+        placedGuards.push({
+          hostNodeId: lg.hostNodeId,
+          label: lg.label,
+          items: lg.items,
+          rect: { x: curX + lg.x + shiftX, y: curY + lg.y, w: lg.w, h: lg.h }
+        });
+      }
+      for (const ls of blk.localStrips) {
+        placedStrips.push({
+          id: ls.strip.id,
+          strip: ls.strip,
+          rect: { x: curX + ls.x, y: curY + ls.y, w: finalW - 48, h: ls.h }
+        });
+      }
+      curX += finalW + bridgeGap;
+    });
+    curY += rowMaxH + stageGapY;
+  });
+  const intersectionBindings = [];
+  if (showIntersections && view.intersections && view.intersections.length > 0) {
+    const byId = new Map(placedNodes.map((n) => [n.id, n]));
+    const rightX = 24 + fullWidth + 64;
+    const leftX = -220;
+    let leftIdx = 0;
+    let rightIdx = 0;
+    for (const ix of view.intersections) {
+      const local = byId.get(ix.local_node_id);
+      const isLeft = !compact && ix.direction === "inbound";
+      const pNode = {
+        id: `portal-${ix.id}`,
+        kind: "portal",
+        label: `${ix.remote_group_label}: ${ix.remote_unit_label}`,
+        summary: ix.label,
+        tone: ix.tone ?? "neutral",
+        drill_to: { target: ix.remote_ref },
+        detail: ix.detail
+      };
+      const sz = estimateNodeSize(pNode, { compact });
+      let px;
+      let py;
+      if (compact) {
+        px = 24;
+        py = curY + (leftIdx + rightIdx) * 64;
+        rightIdx++;
+      } else if (isLeft) {
+        px = snap8(leftX);
+        py = snap8((local?.cy ?? 80) - sz.h / 2 + leftIdx * 64);
+        leftIdx++;
+      } else {
+        px = snap8(rightX);
+        py = snap8((local?.cy ?? 80) - sz.h / 2 + rightIdx * 64);
+        rightIdx++;
+      }
+      const rect = { x: px, y: py, w: sz.w, h: sz.h };
+      placedNodes.push({
+        id: pNode.id,
+        node: pNode,
+        rect,
+        cx: rect.x + rect.w / 2,
+        cy: rect.y + rect.h / 2,
+        isPortal: true,
+        portalMeta: {
+          direction: ix.direction,
+          remoteRef: ix.remote_ref,
+          remoteGroupLabel: ix.remote_group_label,
+          remoteUnitLabel: ix.remote_unit_label,
+          intersections: [ix]
+        }
+      });
+      intersectionBindings.push({
+        portalNodeId: pNode.id,
+        localNodeId: ix.local_node_id,
+        intersection: ix
+      });
+    }
+  }
+  return {
+    zones: placedZones,
+    nodes: placedNodes,
+    guards: placedGuards,
+    strips: placedStrips,
+    globalStrips,
+    intersectionBindings
+  };
+}
+
+// src/core/layout-hub.ts
+function buildHubLayout(view, sizeClass, showIntersections = true) {
+  const compact = sizeClass === "compact";
+  const centerId = view.center_node_id ?? view.nodes[0].id;
+  const centerNode = view.nodes.find((n) => n.id === centerId) ?? view.nodes[0];
+  const satellites = view.nodes.filter((n) => n.id !== centerNode.id);
+  const placed = [];
+  const byId = new Map;
+  const cSize = estimateNodeSize(centerNode, { compact, isHubCenter: true });
+  const centerPlaced = {
+    id: centerNode.id,
+    node: centerNode,
+    rect: {
+      x: -cSize.w / 2,
+      y: -cSize.h / 2,
+      w: cSize.w,
+      h: cSize.h
+    },
+    cx: 0,
+    cy: 0
+  };
+  placed.push(centerPlaced);
+  byId.set(centerPlaced.id, centerPlaced);
+  const placeAtCenter = (node, cx, cy) => {
+    const sz = estimateNodeSize(node, { compact });
+    const pn = {
+      id: node.id,
+      node,
+      rect: {
+        x: snap8(cx - sz.w / 2),
+        y: snap8(cy - sz.h / 2),
+        w: sz.w,
+        h: sz.h
+      },
+      cx: 0,
+      cy: 0
+    };
+    pn.cx = pn.rect.x + pn.rect.w / 2;
+    pn.cy = pn.rect.y + pn.rect.h / 2;
+    placed.push(pn);
+    byId.set(pn.id, pn);
+  };
+  if (compact) {
+    const colOffset = 104;
+    const startY = cSize.h / 2 + 88;
+    const rowStep = 112;
+    satellites.forEach((sat, idx) => {
+      const col = idx % 2;
+      const row = Math.floor(idx / 2);
+      const isLastSingle = idx === satellites.length - 1 && satellites.length % 2 === 1;
+      const cx = isLastSingle ? 0 : col === 0 ? -colOffset : colOffset;
+      const cy = startY + row * rowStep;
+      placeAtCenter(sat, cx, cy);
+    });
+  } else {
+    const n = satellites.length;
+    const colGap = 232;
+    const rowGapY = 176;
+    const flankX = 336;
+    if (n <= 4) {
+      const leftCount = Math.ceil(n / 2);
+      const rightCount = n - leftCount;
+      for (let i = 0;i < leftCount; i++) {
+        const y = (i - (leftCount - 1) / 2) * 120;
+        placeAtCenter(satellites[i], -flankX, y);
+      }
+      for (let i = 0;i < rightCount; i++) {
+        const y = (i - (rightCount - 1) / 2) * 120;
+        placeAtCenter(satellites[leftCount + i], flankX, y);
+      }
+    } else if (n <= 8) {
+      const topCount = Math.ceil(n / 2);
+      const botCount = n - topCount;
+      for (let i = 0;i < topCount; i++) {
+        const x = (i - (topCount - 1) / 2) * colGap;
+        placeAtCenter(satellites[i], x, -rowGapY);
+      }
+      for (let i = 0;i < botCount; i++) {
+        const x = (i - (botCount - 1) / 2) * colGap;
+        placeAtCenter(satellites[topCount + i], x, rowGapY);
+      }
+    } else {
+      const topRow = satellites.slice(0, 4);
+      const botRow = satellites.slice(4, 8);
+      const midFlanks = satellites.slice(8, 12);
+      const overflow = satellites.slice(12);
+      topRow.forEach((sat, i) => {
+        const x = (i - (topRow.length - 1) / 2) * colGap;
+        placeAtCenter(sat, x, -rowGapY);
+      });
+      botRow.forEach((sat, i) => {
+        const x = (i - (botRow.length - 1) / 2) * colGap;
+        placeAtCenter(sat, x, rowGapY);
+      });
+      const leftFlank = [];
+      const rightFlank = [];
+      midFlanks.forEach((sat, i) => {
+        if (i % 2 === 0)
+          leftFlank.push(sat);
+        else
+          rightFlank.push(sat);
+      });
+      const outerFlankX = Math.max(flankX, 1.5 * colGap + 128);
+      leftFlank.forEach((sat, i) => {
+        const y = (i - (leftFlank.length - 1) / 2) * 116;
+        placeAtCenter(sat, -outerFlankX, y);
+      });
+      rightFlank.forEach((sat, i) => {
+        const y = (i - (rightFlank.length - 1) / 2) * 116;
+        placeAtCenter(sat, outerFlankX, y);
+      });
+      overflow.forEach((sat, i) => {
+        const rowSign = i % 2 === 0 ? -1 : 1;
+        const idxInRow = Math.floor(i / 2);
+        const x = (idxInRow - Math.floor((overflow.length - 1) / 4)) * colGap;
+        placeAtCenter(sat, x, rowSign * (rowGapY + 128));
+      });
+    }
+  }
+  const intersectionBindings = [];
+  const rawIntersections = showIntersections ? view.intersections ?? [] : [];
+  if (rawIntersections.length > 0) {
+    const groupedByRemote = new Map;
+    for (const ix of rawIntersections) {
+      const list = groupedByRemote.get(ix.remote_ref) ?? [];
+      list.push(ix);
+      groupedByRemote.set(ix.remote_ref, list);
+    }
+    const leftItems = [];
+    const rightItems = [];
+    const satThreshold = Math.max(2, Math.ceil(satellites.length * 0.6));
+    for (const [remoteRef, list] of groupedByRemote) {
+      const distinctLocals = new Set(list.map((x) => x.local_node_id));
+      const isSharedCore = list.length > 1 && distinctLocals.size >= satThreshold;
+      if (isSharedCore) {
+        const rep = list[0];
+        const meanY = list.reduce((acc, x) => acc + (byId.get(x.local_node_id)?.cy ?? 0), 0) / list.length;
+        const entry = {
+          id: `portal-bundle-${rep.id}`,
+          label: `${rep.remote_group_label} (${distinctLocals.size})`,
+          summary: rep.remote_unit_label,
+          intersections: list,
+          meanY,
+          bundledCount: distinctLocals.size
+        };
+        if (rep.direction === "inbound")
+          leftItems.push(entry);
+        else
+          rightItems.push(entry);
+      } else {
+        for (const ix of list) {
+          const local = byId.get(ix.local_node_id);
+          const entry = {
+            id: `portal-${ix.id}`,
+            label: `${ix.remote_group_label}: ${ix.remote_unit_label}`,
+            summary: ix.label,
+            intersections: [ix],
+            meanY: local?.cy ?? 0
+          };
+          if (ix.direction === "inbound")
+            leftItems.push(entry);
+          else
+            rightItems.push(entry);
+        }
+      }
+    }
+    leftItems.sort((a, b) => a.meanY - b.meanY);
+    rightItems.sort((a, b) => a.meanY - b.meanY);
+    const collapseSide = (items, side) => {
+      if (items.length <= 6)
+        return items;
+      const kept = items.slice(0, 5);
+      const extra = items.slice(5);
+      const extraIxs = extra.flatMap((e) => e.intersections);
+      kept.push({
+        id: `portal-more-${side}`,
+        label: `+${extra.length} more intersections`,
+        summary: extra.map((e) => e.intersections[0].remote_group_label).slice(0, 3).join(", "),
+        intersections: extraIxs,
+        meanY: extra.reduce((a, b) => a + b.meanY, 0) / extra.length,
+        bundledCount: extra.length
+      });
+      return kept;
+    };
+    const finalLeft = collapseSide(leftItems, "left");
+    const finalRight = collapseSide(rightItems, "right");
+    let minX = Infinity;
+    let maxX = -Infinity;
+    let maxY = -Infinity;
+    for (const p of placed) {
+      if (p.rect.x < minX)
+        minX = p.rect.x;
+      if (p.rect.x + p.rect.w > maxX)
+        maxX = p.rect.x + p.rect.w;
+      if (p.rect.y + p.rect.h > maxY)
+        maxY = p.rect.y + p.rect.h;
+    }
+    const placeRail = (items, side) => {
+      if (items.length === 0)
+        return;
+      if (compact) {
+        const baseY = maxY + 64 + (side === "right" && finalLeft.length > 0 ? finalLeft.length * 64 + 16 : 0);
+        items.forEach((item, idx) => {
+          const rep = item.intersections[0];
+          const pNode = {
+            id: item.id,
+            kind: "portal",
+            label: item.label,
+            summary: item.summary,
+            tone: rep.tone ?? "neutral",
+            drill_to: { target: rep.remote_ref },
+            detail: rep.detail
+          };
+          const sz = estimateNodeSize(pNode, { compact: true });
+          const rect = {
+            x: snap8(-sz.w / 2),
+            y: snap8(baseY + idx * 64),
+            w: sz.w,
+            h: sz.h
+          };
+          placed.push({
+            id: pNode.id,
+            node: pNode,
+            rect,
+            cx: rect.x + rect.w / 2,
+            cy: rect.y + rect.h / 2,
+            isPortal: true,
+            portalMeta: {
+              direction: rep.direction,
+              remoteRef: rep.remote_ref,
+              remoteGroupLabel: rep.remote_group_label,
+              remoteUnitLabel: rep.remote_unit_label,
+              intersections: item.intersections,
+              bundledCount: item.bundledCount
+            }
+          });
+          const targetLocal = item.bundledCount ? centerNode.id : rep.local_node_id;
+          intersectionBindings.push({
+            portalNodeId: pNode.id,
+            localNodeId: targetLocal,
+            intersection: rep,
+            bundledCount: item.bundledCount
+          });
+        });
+        return;
+      }
+      const railX = side === "left" ? minX - 184 : maxX + 184;
+      const stepY = 76;
+      items.forEach((item, idx) => {
+        const rep = item.intersections[0];
+        const pNode = {
+          id: item.id,
+          kind: "portal",
+          label: item.label,
+          summary: item.summary,
+          tone: rep.tone ?? "neutral",
+          drill_to: { target: rep.remote_ref },
+          detail: rep.detail
+        };
+        const sz = estimateNodeSize(pNode, { compact: false });
+        const cy = (idx - (items.length - 1) / 2) * stepY;
+        const rect = {
+          x: snap8(railX - sz.w / 2),
+          y: snap8(cy - sz.h / 2),
+          w: sz.w,
+          h: sz.h
+        };
+        placed.push({
+          id: pNode.id,
+          node: pNode,
+          rect,
+          cx: rect.x + rect.w / 2,
+          cy: rect.y + rect.h / 2,
+          isPortal: true,
+          portalMeta: {
+            direction: rep.direction,
+            remoteRef: rep.remote_ref,
+            remoteGroupLabel: rep.remote_group_label,
+            remoteUnitLabel: rep.remote_unit_label,
+            intersections: item.intersections,
+            bundledCount: item.bundledCount
+          }
+        });
+        const targetLocal = item.bundledCount ? centerNode.id : rep.local_node_id;
+        intersectionBindings.push({
+          portalNodeId: pNode.id,
+          localNodeId: targetLocal,
+          intersection: rep,
+          bundledCount: item.bundledCount
+        });
+      });
+    };
+    placeRail(finalLeft, "left");
+    placeRail(finalRight, "right");
+  }
+  return {
+    nodes: placed,
+    centerOrigin: { x: 0, y: 0 },
+    intersectionBindings
+  };
+}
+
+// src/core/layout-tiers.ts
+function buildTiersLayout(view, sizeClass) {
+  const compact = sizeClass === "compact";
+  const rawZones = [...view.zones ?? []].sort((a, b) => (a.order ?? 0) - (b.order ?? 0));
+  const lanes = rawZones.length > 0 ? rawZones : [{ id: "__lane_0", kind: "lane", label: view.title, arrange: "column" }];
+  const nodesByLane = new Map;
+  for (const lane of lanes)
+    nodesByLane.set(lane.id, []);
+  for (const n of view.nodes) {
+    const zId = n.zone_id && nodesByLane.has(n.zone_id) ? n.zone_id : lanes[0].id;
+    nodesByLane.get(zId).push(n);
+  }
+  const lanePadX = 16;
+  const headerH = 30;
+  const lanePadTop = headerH + 12;
+  const lanePadBottom = 16;
+  const nodeGapY = 20;
+  const nodeGapX = 28;
+  const laneGutterX = 56;
+  const laneBlocks = lanes.map((lane) => {
+    const lNodes = nodesByLane.get(lane.id) ?? [];
+    const arrange = lane.arrange ?? "column";
+    const sizes = lNodes.map((n) => estimateNodeSize(n, { compact: false }));
+    const local = [];
+    if (arrange === "row") {
+      let cx = lanePadX;
+      let maxH = 64;
+      lNodes.forEach((n, i) => {
+        const sz = sizes[i];
+        local.push({ node: n, x: cx, y: lanePadTop, w: sz.w, h: sz.h });
+        cx += sz.w + nodeGapX;
+        if (sz.h > maxH)
+          maxH = sz.h;
+      });
+      for (const item of local) {
+        item.y = snap8(lanePadTop + (maxH - item.h) / 2);
+      }
+      const w = snap8(Math.max(200, cx - nodeGapX + lanePadX));
+      const h = snap8(lanePadTop + maxH + lanePadBottom);
+      return { lane, w, h, local };
+    }
+    const maxW = Math.max(184, ...sizes.map((s) => s.w));
+    let cy = lanePadTop;
+    lNodes.forEach((n, i) => {
+      const sz = sizes[i];
+      local.push({ node: n, x: snap8(lanePadX + (maxW - sz.w) / 2), y: cy, w: sz.w, h: sz.h });
+      cy += sz.h + nodeGapY;
+    });
+    const w = snap8(maxW + lanePadX * 2);
+    const h = snap8(Math.max(96, cy - nodeGapY + lanePadBottom));
+    return { lane, w, h, local };
+  });
+  const placedZones = [];
+  const placedNodes = [];
+  if (view.direction === "TB" && compact) {
+    let curY = 24;
+    const maxW = Math.max(...laneBlocks.map((b) => b.w));
+    for (const blk of laneBlocks) {
+      const x = snap8(24 + (maxW - blk.w) / 2);
+      if (blk.lane.id !== "__lane_0") {
+        placedZones.push({
+          id: blk.lane.id,
+          zone: blk.lane,
+          rect: { x, y: curY, w: blk.w, h: blk.h },
+          headerHeight: headerH
+        });
+      }
+      for (const item of blk.local) {
+        const rect = { x: x + item.x, y: curY + item.y, w: item.w, h: item.h };
+        placedNodes.push({
+          id: item.node.id,
+          node: item.node,
+          rect,
+          cx: rect.x + rect.w / 2,
+          cy: rect.y + rect.h / 2
+        });
+      }
+      curY += blk.h + 44;
+    }
+  } else {
+    const maxH = Math.max(...laneBlocks.map((b) => b.h));
+    let curX = 24;
+    for (const blk of laneBlocks) {
+      const y = snap8(24 + (maxH - blk.h) / 2);
+      if (blk.lane.id !== "__lane_0") {
+        placedZones.push({
+          id: blk.lane.id,
+          zone: blk.lane,
+          rect: { x: curX, y, w: blk.w, h: blk.h },
+          headerHeight: headerH
+        });
+      }
+      for (const item of blk.local) {
+        const rect = { x: curX + item.x, y: y + item.y, w: item.w, h: item.h };
+        placedNodes.push({
+          id: item.node.id,
+          node: item.node,
+          rect,
+          cx: rect.x + rect.w / 2,
+          cy: rect.y + rect.h / 2
+        });
+      }
+      curX += blk.w + laneGutterX;
+    }
+  }
+  return {
+    zones: placedZones,
+    nodes: placedNodes,
+    globalStrips: (view.strips ?? []).filter((s) => !s.zone_id)
+  };
+}
+
+// src/core/router.ts
+function dedupeSorted(vals, eps = 1.5) {
+  const sorted = [...vals].sort((a, b) => a - b);
+  const out = [];
+  for (const v of sorted) {
+    if (out.length === 0 || v - out[out.length - 1] > eps) {
+      out.push(v);
+    }
+  }
+  return out;
+}
+function rectContainsPoint(r, x, y, pad = 0) {
+  return x > r.x - pad && x < r.x + r.w + pad && y > r.y - pad && y < r.y + r.h + pad;
+}
+function segmentIntersectsRect(a, b, r, pad = 0) {
+  const rx1 = r.x - pad;
+  const ry1 = r.y - pad;
+  const rx2 = r.x + r.w + pad;
+  const ry2 = r.y + r.h + pad;
+  if (Math.abs(a.y - b.y) < 0.01) {
+    const y = a.y;
+    if (y <= ry1 || y >= ry2)
+      return false;
+    const minX = Math.min(a.x, b.x);
+    const maxX = Math.max(a.x, b.x);
+    return maxX > rx1 && minX < rx2;
+  }
+  if (Math.abs(a.x - b.x) < 0.01) {
+    const x = a.x;
+    if (x <= rx1 || x >= rx2)
+      return false;
+    const minY = Math.min(a.y, b.y);
+    const maxY = Math.max(a.y, b.y);
+    return maxY > ry1 && minY < ry2;
+  }
+  const minX = Math.min(a.x, b.x);
+  const maxX = Math.max(a.x, b.x);
+  const minY = Math.min(a.y, b.y);
+  const maxY = Math.max(a.y, b.y);
+  return maxX > rx1 && minX < rx2 && maxY > ry1 && minY < ry2;
+}
+function segmentBlocked(a, b, obstacles, pad, ignoreIds) {
+  for (const obs of obstacles) {
+    if (ignoreIds && ignoreIds.has(obs.id))
+      continue;
+    if (segmentIntersectsRect(a, b, obs.rect, pad))
+      return true;
+  }
+  return false;
+}
+function simplifyOrthogonal(pts) {
+  if (pts.length <= 2)
+    return pts;
+  const deduped = [pts[0]];
+  for (let i = 1;i < pts.length; i++) {
+    const prev = deduped[deduped.length - 1];
+    if (Math.hypot(pts[i].x - prev.x, pts[i].y - prev.y) > 0.5) {
+      deduped.push(pts[i]);
+    }
+  }
+  if (deduped.length <= 2)
+    return deduped;
+  const out = [deduped[0]];
+  for (let i = 1;i < deduped.length - 1; i++) {
+    const p0 = out[out.length - 1];
+    const p1 = deduped[i];
+    const p2 = deduped[i + 1];
+    const colX = Math.abs(p0.x - p1.x) < 0.5 && Math.abs(p1.x - p2.x) < 0.5;
+    const colY = Math.abs(p0.y - p1.y) < 0.5 && Math.abs(p1.y - p2.y) < 0.5;
+    if (!colX && !colY) {
+      out.push(p1);
+    }
+  }
+  out.push(deduped[deduped.length - 1]);
+  return out;
+}
+function pointsToRoundedSvgPath(pts, radius = 10) {
+  if (pts.length === 0)
+    return "";
+  if (pts.length === 1)
+    return `M ${pts[0].x.toFixed(1)} ${pts[0].y.toFixed(1)}`;
+  if (pts.length === 2) {
+    return `M ${pts[0].x.toFixed(1)} ${pts[0].y.toFixed(1)} L ${pts[1].x.toFixed(1)} ${pts[1].y.toFixed(1)}`;
+  }
+  let d = `M ${pts[0].x.toFixed(1)} ${pts[0].y.toFixed(1)}`;
+  for (let i = 1;i < pts.length - 1; i++) {
+    const prev = pts[i - 1];
+    const cur = pts[i];
+    const next = pts[i + 1];
+    const d1 = Math.hypot(cur.x - prev.x, cur.y - prev.y);
+    const d2 = Math.hypot(next.x - cur.x, next.y - cur.y);
+    const r = Math.min(radius, d1 / 2, d2 / 2);
+    if (r < 1) {
+      d += ` L ${cur.x.toFixed(1)} ${cur.y.toFixed(1)}`;
+      continue;
+    }
+    const pInX = cur.x - (cur.x - prev.x) / d1 * r;
+    const pInY = cur.y - (cur.y - prev.y) / d1 * r;
+    const pOutX = cur.x + (next.x - cur.x) / d2 * r;
+    const pOutY = cur.y + (next.y - cur.y) / d2 * r;
+    d += ` L ${pInX.toFixed(1)} ${pInY.toFixed(1)} Q ${cur.x.toFixed(1)} ${cur.y.toFixed(1)} ${pOutX.toFixed(1)} ${pOutY.toFixed(1)}`;
+  }
+  const last = pts[pts.length - 1];
+  d += ` L ${last.x.toFixed(1)} ${last.y.toFixed(1)}`;
+  return d;
+}
+function pickSides(src, dst, edge) {
+  const sCx = src.rect.x + src.rect.w / 2;
+  const sCy = src.rect.y + src.rect.h / 2;
+  const dCx = dst.rect.x + dst.rect.w / 2;
+  const dCy = dst.rect.y + dst.rect.h / 2;
+  const dx = dCx - sCx;
+  const dy = dCy - sCy;
+  let fromSide;
+  if (edge.port_hint && edge.port_hint !== "auto") {
+    fromSide = edge.port_hint;
+  } else if (src.isDecision) {
+    if (edge.kind === "loop") {
+      fromSide = "west";
+    } else if (dy > src.rect.h * 0.65 && Math.abs(dy) >= Math.abs(dx) * 0.55) {
+      fromSide = "south";
+    } else if (dy < -src.rect.h * 0.55 && Math.abs(dy) >= Math.abs(dx) * 0.45) {
+      fromSide = "north";
+    } else if (edge.tone === "negative" && dy >= 0) {
+      fromSide = "south";
+    } else if (edge.tone === "decision" && dx > 0 && dy <= 0) {
+      fromSide = "north";
+    } else if (dx < -40) {
+      fromSide = "west";
+    } else {
+      fromSide = "east";
+    }
+  } else if (src.isZone) {
+    fromSide = Math.abs(dy) >= Math.abs(dx) ? dy >= 0 ? "south" : "north" : dx >= 0 ? "east" : "west";
+  } else if (edge.kind === "loop") {
+    fromSide = dy <= 0 ? "north" : "south";
+  } else if (Math.abs(dx) >= Math.abs(dy) * 0.85) {
+    fromSide = dx >= 0 ? "east" : "west";
+  } else {
+    fromSide = dy >= 0 ? "south" : "north";
+  }
+  let toSide;
+  if (edge.kind === "loop") {
+    toSide = "west";
+  } else if (Math.abs(dx) >= Math.abs(dy) * 0.85) {
+    toSide = dx >= 0 ? "west" : "east";
+  } else {
+    toSide = dy >= 0 ? "north" : "south";
+  }
+  return { fromSide, toSide };
+}
+function getPortPoint(target, side, slotIndex, slotCount) {
+  const { x, y, w, h } = target.rect;
+  const frac = target.isDecision || slotCount <= 1 ? 0.5 : 0.2 + 0.6 * slotIndex / Math.max(1, slotCount - 1);
+  if (side === "east")
+    return { x: x + w, y: y + h * frac };
+  if (side === "west")
+    return { x, y: y + h * frac };
+  if (side === "north")
+    return { x: x + w * frac, y };
+  return { x: x + w * frac, y: y + h };
+}
+function stepOut(pt, side, dist) {
+  if (side === "east")
+    return { x: pt.x + dist, y: pt.y };
+  if (side === "west")
+    return { x: pt.x - dist, y: pt.y };
+  if (side === "north")
+    return { x: pt.x, y: pt.y - dist };
+  return { x: pt.x, y: pt.y + dist };
+}
+function safeStub(port, side, obstacles, selfId) {
+  const ignore = new Set([selfId]);
+  for (const d of [14, 10, 6]) {
+    const cand = stepOut(port, side, d);
+    const hits = obstacles.some((o) => !ignore.has(o.id) && (rectContainsPoint(o.rect, cand.x, cand.y, 2) || segmentIntersectsRect(port, cand, o.rect, 1)));
+    if (!hits)
+      return cand;
+  }
+  return stepOut(port, side, 6);
+}
+
+class MinHeap {
+  items = [];
+  get size() {
+    return this.items.length;
+  }
+  push(key, val) {
+    this.items.push({ key, val });
+    let i = this.items.length - 1;
+    while (i > 0) {
+      const p = i - 1 >> 1;
+      if (this.items[p].key <= this.items[i].key)
+        break;
+      const tmp = this.items[p];
+      this.items[p] = this.items[i];
+      this.items[i] = tmp;
+      i = p;
+    }
+  }
+  pop() {
+    if (this.items.length === 0)
+      return;
+    const top = this.items[0];
+    const last = this.items.pop();
+    if (this.items.length > 0) {
+      this.items[0] = last;
+      let i = 0;
+      const n = this.items.length;
+      while (true) {
+        let smallest = i;
+        const l = i * 2 + 1;
+        const r = i * 2 + 2;
+        if (l < n && this.items[l].key < this.items[smallest].key)
+          smallest = l;
+        if (r < n && this.items[r].key < this.items[smallest].key)
+          smallest = r;
+        if (smallest === i)
+          break;
+        const tmp = this.items[i];
+        this.items[i] = this.items[smallest];
+        this.items[smallest] = tmp;
+        i = smallest;
+      }
+    }
+    return top;
+  }
+}
+function buildBaseGridCoords(obstacles, zones) {
+  const rawX = [];
+  const rawY = [];
+  let minX = Infinity;
+  let maxX = -Infinity;
+  let minY = Infinity;
+  let maxY = -Infinity;
+  for (const obs of obstacles) {
+    const r = obs.rect;
+    rawX.push(r.x - 14, r.x + r.w + 14);
+    rawY.push(r.y - 14, r.y + r.h + 14);
+    if (r.x < minX)
+      minX = r.x;
+    if (r.x + r.w > maxX)
+      maxX = r.x + r.w;
+    if (r.y < minY)
+      minY = r.y;
+    if (r.y + r.h > maxY)
+      maxY = r.y + r.h;
+  }
+  for (const z of zones) {
+    const r = z.rect;
+    rawX.push(r.x - 16, r.x + r.w + 16);
+    rawY.push(r.y - 16, r.y + r.h + 16);
+    if (r.x < minX)
+      minX = r.x;
+    if (r.x + r.w > maxX)
+      maxX = r.x + r.w;
+    if (r.y < minY)
+      minY = r.y;
+    if (r.y + r.h > maxY)
+      maxY = r.y + r.h;
+  }
+  if (!Number.isFinite(minX)) {
+    minX = 0;
+    maxX = 400;
+    minY = 0;
+    maxY = 300;
+  }
+  rawX.push(minX - 36, minX - 56, maxX + 36, maxX + 56);
+  rawY.push(minY - 36, minY - 56, maxY + 36, maxY + 56);
+  const xs1 = dedupeSorted(rawX, 4);
+  const ys1 = dedupeSorted(rawY, 4);
+  const midX = [];
+  const midY = [];
+  for (let i = 0;i < xs1.length - 1; i++) {
+    if (xs1[i + 1] - xs1[i] > 18)
+      midX.push((xs1[i] + xs1[i + 1]) / 2);
+  }
+  for (let i = 0;i < ys1.length - 1; i++) {
+    if (ys1[i + 1] - ys1[i] > 18)
+      midY.push((ys1[i] + ys1[i + 1]) / 2);
+  }
+  return {
+    xs: dedupeSorted([...xs1, ...midX], 3),
+    ys: dedupeSorted([...ys1, ...midY], 3)
+  };
+}
+function routeOrthogonalAStar(startPort, startStub, endStub, endPort, baseXs, baseYs, obstacles, usedSegments, srcId, dstId) {
+  const tryDirect = (pts) => {
+    const clean = simplifyOrthogonal(pts);
+    for (let i = 0;i < clean.length - 1; i++) {
+      const ignore = new Set;
+      if (i === 0)
+        ignore.add(srcId);
+      if (i === clean.length - 2)
+        ignore.add(dstId);
+      if (segmentBlocked(clean[i], clean[i + 1], obstacles, 4, ignore))
+        return null;
+      if (i === 0 && segmentBlocked(clean[i], clean[i + 1], obstacles.filter((o) => o.id === srcId), -1))
+        return null;
+      if (i === clean.length - 2 && segmentBlocked(clean[i], clean[i + 1], obstacles.filter((o) => o.id === dstId), -1))
+        return null;
+    }
+    return clean;
+  };
+  if (Math.abs(startStub.x - endStub.x) < 1 || Math.abs(startStub.y - endStub.y) < 1) {
+    const straight = tryDirect([startPort, startStub, endStub, endPort]);
+    if (straight)
+      return straight;
+  } else {
+    const midX = (startStub.x + endStub.x) / 2;
+    const midY = (startStub.y + endStub.y) / 2;
+    const zH = tryDirect([
+      startPort,
+      startStub,
+      { x: midX, y: startStub.y },
+      { x: midX, y: endStub.y },
+      endStub,
+      endPort
+    ]);
+    if (zH)
+      return zH;
+    const zV = tryDirect([
+      startPort,
+      startStub,
+      { x: startStub.x, y: midY },
+      { x: endStub.x, y: midY },
+      endStub,
+      endPort
+    ]);
+    if (zV)
+      return zV;
+  }
+  const xs = dedupeSorted([...baseXs, startStub.x, endStub.x], 1);
+  const ys = dedupeSorted([...baseYs, startStub.y, endStub.y], 1);
+  const nx = xs.length;
+  const ny = ys.length;
+  const findNearest = (arr, target) => {
+    let best = 0;
+    let bestD = Infinity;
+    for (let i = 0;i < arr.length; i++) {
+      const d = Math.abs(arr[i] - target);
+      if (d < bestD) {
+        bestD = d;
+        best = i;
+      }
+    }
+    return best;
+  };
+  const sxi = findNearest(xs, startStub.x);
+  const syi = findNearest(ys, startStub.y);
+  const exi = findNearest(xs, endStub.x);
+  const eyi = findNearest(ys, endStub.y);
+  const runSearch = (pad) => {
+    const total = nx * ny * 2;
+    const dist = new Float64Array(total);
+    dist.fill(Infinity);
+    const parent = new Int32Array(total);
+    parent.fill(-1);
+    const stateId = (xi, yi, dir) => (yi * nx + xi) * 2 + dir;
+    const heap = new MinHeap;
+    const h0 = Math.abs(xs[exi] - xs[sxi]) + Math.abs(ys[eyi] - ys[syi]);
+    for (const d of [0, 1]) {
+      const sid = stateId(sxi, syi, d);
+      dist[sid] = 0;
+      heap.push(h0, sid);
+    }
+    const dirs = [
+      [1, 0, 0],
+      [-1, 0, 0],
+      [0, 1, 1],
+      [0, -1, 1]
+    ];
+    let goalState = -1;
+    while (heap.size > 0) {
+      const cur = heap.pop();
+      const u = cur.val;
+      const uDir = u & 1;
+      const cell = u >> 1;
+      const uxi = cell % nx;
+      const uyi = Math.floor(cell / nx);
+      if (uxi === exi && uyi === eyi) {
+        goalState = u;
+        break;
+      }
+      const gU = dist[u];
+      if (cur.key > gU + Math.abs(xs[exi] - xs[uxi]) + Math.abs(ys[eyi] - ys[uyi]) + 0.000001) {
+        continue;
+      }
+      const pA = { x: xs[uxi], y: ys[uyi] };
+      for (const [dx, dy, nDir] of dirs) {
+        const vxi = uxi + dx;
+        const vyi = uyi + dy;
+        if (vxi < 0 || vxi >= nx || vyi < 0 || vyi >= ny)
+          continue;
+        const pB = { x: xs[vxi], y: ys[vyi] };
+        if (segmentBlocked(pA, pB, obstacles, pad))
+          continue;
+        const segLen = Math.abs(pB.x - pA.x) + Math.abs(pB.y - pA.y);
+        const bend = nDir !== uDir ? 42 : 0;
+        const segKey = `${Math.min(pA.x, pB.x).toFixed(0)},${Math.min(pA.y, pB.y).toFixed(0)}-${Math.max(pA.x, pB.x).toFixed(0)},${Math.max(pA.y, pB.y).toFixed(0)}`;
+        const reuse = (usedSegments.get(segKey) ?? 0) * 22;
+        const v = stateId(vxi, vyi, nDir);
+        const nd = gU + segLen + bend + reuse;
+        if (nd < dist[v]) {
+          dist[v] = nd;
+          parent[v] = u;
+          const h = Math.abs(xs[exi] - xs[vxi]) + Math.abs(ys[eyi] - ys[vyi]);
+          heap.push(nd + h, v);
+        }
+      }
+    }
+    if (goalState === -1)
+      return null;
+    const path = [];
+    let cur = goalState;
+    while (cur !== -1) {
+      const cell = cur >> 1;
+      const xi = cell % nx;
+      const yi = Math.floor(cell / nx);
+      path.push({ x: xs[xi], y: ys[yi] });
+      cur = parent[cur];
+    }
+    path.reverse();
+    return simplifyOrthogonal([startPort, startStub, ...path, endStub, endPort]);
+  };
+  return runSearch(6) ?? runSearch(2) ?? simplifyOrthogonal([
+    startPort,
+    startStub,
+    { x: xs[0], y: startStub.y },
+    { x: xs[0], y: ys[0] },
+    { x: endStub.x, y: ys[0] },
+    endStub,
+    endPort
+  ]);
+}
+function recordUsedSegments(pts, used) {
+  for (let i = 1;i < pts.length - 2; i++) {
+    const a = pts[i];
+    const b = pts[i + 1];
+    const k = `${Math.min(a.x, b.x).toFixed(0)},${Math.min(a.y, b.y).toFixed(0)}-${Math.max(a.x, b.x).toFixed(0)},${Math.max(a.y, b.y).toFixed(0)}`;
+    used.set(k, (used.get(k) ?? 0) + 1);
+  }
+}
+function placeEdgeLabel(text, tone, pts, placedLabels, obstacles) {
+  const w = Math.max(32, measureTextWidth(text, 10) + 14);
+  const h = 18;
+  const segs = [];
+  for (let i = 0;i < pts.length - 1; i++) {
+    const a = pts[i];
+    const b = pts[i + 1];
+    const len = Math.hypot(b.x - a.x, b.y - a.y);
+    if (len >= 20)
+      segs.push({ a, b, len });
+  }
+  segs.sort((x, y) => y.len - x.len);
+  const overlaps = (cx, cy) => {
+    const r = { x: cx - w / 2, y: cy - h / 2, w, h };
+    for (const pl of placedLabels) {
+      if (r.x < pl.x + pl.w + 4 && r.x + r.w + 4 > pl.x && r.y < pl.y + pl.h + 4 && r.y + r.h + 4 > pl.y) {
+        return true;
+      }
+    }
+    for (const obs of obstacles) {
+      const o = obs.rect;
+      if (r.x < o.x + o.w + 2 && r.x + r.w + 2 > o.x && r.y < o.y + o.h + 2 && r.y + r.h + 2 > o.y) {
+        return true;
+      }
+    }
+    return false;
+  };
+  for (const seg of segs) {
+    const fracs = [0.5, 0.35, 0.65, 0.25, 0.75];
+    for (const f of fracs) {
+      const mx = seg.a.x + (seg.b.x - seg.a.x) * f;
+      const my = seg.a.y + (seg.b.y - seg.a.y) * f;
+      if (!overlaps(mx, my)) {
+        placedLabels.push({ x: mx - w / 2, y: my - h / 2, w, h });
+        return { text, x: mx, y: my, w, h, tone };
+      }
+      const isHoriz = Math.abs(seg.a.y - seg.b.y) < 1;
+      for (const off of [-14, 14]) {
+        const ox = isHoriz ? mx : mx + off;
+        const oy = isHoriz ? my + off : my;
+        if (!overlaps(ox, oy)) {
+          placedLabels.push({ x: ox - w / 2, y: oy - h / 2, w, h });
+          return { text, x: ox, y: oy, w, h, tone };
+        }
+      }
+    }
+  }
+  const fallbackSeg = segs[0] ?? { a: pts[0], b: pts[pts.length - 1] };
+  const fx = (fallbackSeg.a.x + fallbackSeg.b.x) / 2;
+  const fy = (fallbackSeg.a.y + fallbackSeg.b.y) / 2;
+  placedLabels.push({ x: fx - w / 2, y: fy - h / 2, w, h });
+  return { text, x: fx, y: fy, w, h, tone };
+}
+function inferEdgeTone(edge, target) {
+  if (edge.tone)
+    return edge.tone;
+  if (edge.kind === "handoff")
+    return "external";
+  if (edge.kind === "return")
+    return "anchor";
+  if (edge.kind === "loop")
+    return "internal";
+  if (target?.tone && target.tone !== "neutral")
+    return target.tone;
+  return "neutral";
+}
+function inferEdgeStyle(edge) {
+  if (edge.style)
+    return edge.style;
+  if (edge.kind === "fallback" || edge.kind === "loop")
+    return "dashed";
+  if (edge.kind === "relation")
+    return "dotted";
+  return "solid";
+}
+function routeSceneEdges(params) {
+  const { view, zones, nodes, guards, strips, intersectionBindings } = params;
+  const endpoints = new Map;
+  for (const n of nodes) {
+    endpoints.set(n.id, {
+      id: n.id,
+      rect: n.rect,
+      isZone: false,
+      isDecision: n.node.kind === "decision",
+      tone: n.node.tone
+    });
+  }
+  for (const z of zones) {
+    endpoints.set(z.id, {
+      id: z.id,
+      rect: z.rect,
+      isZone: true,
+      isDecision: false,
+      tone: z.zone.tone
+    });
+  }
+  const obstacles = [
+    ...nodes.map((n) => ({ id: n.id, rect: n.rect })),
+    ...guards.map((g, i) => ({ id: `__guard_${i}`, rect: g.rect })),
+    ...strips.map((s) => ({ id: `__strip_${s.id}`, rect: s.rect }))
+  ];
+  const { xs: baseXs, ys: baseYs } = buildBaseGridCoords(obstacles, zones);
+  const usedSegments = new Map;
+  const placedLabels = [];
+  const routed = [];
+  const boundaryZones = zones.filter((z) => z.zone.kind === "boundary");
+  const nodeZoneMap = new Map(nodes.map((n) => [n.id, n.node.zone_id]));
+  const pending = [];
+  for (const e of view.edges) {
+    const src = endpoints.get(e.from);
+    const dst = endpoints.get(e.to);
+    if (!src || !dst)
+      continue;
+    const tone = inferEdgeTone(e, dst);
+    const style = inferEdgeStyle(e);
+    const { fromSide, toSide } = pickSides(src, dst, {
+      kind: e.kind,
+      port_hint: e.port_hint,
+      tone,
+      label: e.label
+    });
+    pending.push({
+      id: e.id,
+      from: e.from,
+      to: e.to,
+      kind: e.kind ?? "flow",
+      tone,
+      style,
+      label: e.label,
+      bidirectional: e.bidirectional,
+      fromSide,
+      toSide,
+      sourceEdge: e
+    });
+  }
+  for (const binding of intersectionBindings) {
+    const ix = binding.intersection;
+    const fromId = ix.direction === "inbound" ? binding.portalNodeId : binding.localNodeId;
+    const toId = ix.direction === "inbound" ? binding.localNodeId : binding.portalNodeId;
+    const src = endpoints.get(fromId);
+    const dst = endpoints.get(toId);
+    if (!src || !dst)
+      continue;
+    const { fromSide, toSide } = pickSides(src, dst, { kind: "relation" });
+    pending.push({
+      id: `ix-wire-${ix.id}`,
+      from: fromId,
+      to: toId,
+      kind: "relation",
+      tone: ix.tone ?? "neutral",
+      style: "dashed",
+      label: binding.bundledCount ? `x${binding.bundledCount}` : undefined,
+      bidirectional: ix.direction === "bidirectional",
+      fromSide,
+      toSide,
+      intersectionId: ix.id
+    });
+  }
+  const outCounts = new Map;
+  const inCounts = new Map;
+  const outIndex = new Map;
+  const inIndex = new Map;
+  for (const w of pending) {
+    const ok = `${w.from}:${w.fromSide}`;
+    const ik = `${w.to}:${w.toSide}`;
+    outCounts.set(ok, (outCounts.get(ok) ?? 0) + 1);
+    inCounts.set(ik, (inCounts.get(ik) ?? 0) + 1);
+  }
+  for (const w of pending) {
+    const src = endpoints.get(w.from);
+    const dst = endpoints.get(w.to);
+    const ok = `${w.from}:${w.fromSide}`;
+    const ik = `${w.to}:${w.toSide}`;
+    const oi = outIndex.get(ok) ?? 0;
+    const ii = inIndex.get(ik) ?? 0;
+    outIndex.set(ok, oi + 1);
+    inIndex.set(ik, ii + 1);
+    const startPort = getPortPoint(src, w.fromSide, oi, outCounts.get(ok) ?? 1);
+    const endPort = getPortPoint(dst, w.toSide, ii, inCounts.get(ik) ?? 1);
+    const startStub = safeStub(startPort, w.fromSide, obstacles, src.isZone ? "__none__" : src.id);
+    const endStub = safeStub(endPort, w.toSide, obstacles, dst.isZone ? "__none__" : dst.id);
+    const pts = routeOrthogonalAStar(startPort, startStub, endStub, endPort, baseXs, baseYs, obstacles, usedSegments, src.isZone ? "__none__" : src.id, dst.isZone ? "__none__" : dst.id);
+    recordUsedSegments(pts, usedSegments);
+    const fromZ = nodeZoneMap.get(w.from);
+    const toZ = nodeZoneMap.get(w.to);
+    const crossesBoundary = w.kind === "handoff" || w.kind === "return" || boundaryZones.some((bz) => fromZ === bz.id !== (toZ === bz.id));
+    let labelObj;
+    if (w.label) {
+      labelObj = placeEdgeLabel(w.label, w.tone, pts, placedLabels, obstacles);
+    }
+    routed.push({
+      id: w.id,
+      from: w.from,
+      to: w.to,
+      kind: w.kind,
+      tone: w.tone,
+      style: w.style,
+      bidirectional: w.bidirectional,
+      points: pts,
+      svgPath: pointsToRoundedSvgPath(pts, 10),
+      label: labelObj,
+      sourceEdge: w.sourceEdge,
+      intersectionId: w.intersectionId,
+      crossesBoundary
+    });
+  }
+  for (const bus of view.buses ?? []) {
+    routeBus(bus, endpoints, obstacles, baseXs, baseYs, usedSegments, placedLabels, routed);
+  }
+  return routed;
+}
+function routeBus(bus, endpoints, obstacles, baseXs, baseYs, usedSegments, placedLabels, out) {
+  const srcs = bus.sources.map((id) => endpoints.get(id)).filter((x) => !!x);
+  const tgts = bus.targets.map((t) => ({ spec: t, ep: endpoints.get(t.id) })).filter((x) => !!x.ep);
+  if (srcs.length === 0 || tgts.length === 0)
+    return;
+  const busTone = bus.tone ?? (bus.kind === "outcome-bar" || bus.kind === "collector" ? "anchor" : "neutral");
+  if (bus.kind === "outcome-bar" && srcs.length === 1) {
+    const src = srcs[0];
+    const srcBottom = src.rect.y + src.rect.h;
+    const minTgtTop = Math.min(...tgts.map((t) => t.ep.rect.y));
+    const railY = srcBottom + (minTgtTop - srcBottom) * 0.55;
+    const allBelow = minTgtTop > srcBottom + 24;
+    if (allBelow) {
+      const trunkStart = { x: src.rect.x + src.rect.w / 2, y: srcBottom };
+      const trunkEnd = { x: trunkStart.x, y: railY };
+      const trunkClean = !segmentBlocked(trunkStart, trunkEnd, obstacles, 4, new Set([src.id]));
+      let allDropsClean = trunkClean;
+      const dropPaths = [];
+      for (const t of tgts) {
+        const tx = t.ep.rect.x + t.ep.rect.w / 2;
+        const ty = t.ep.rect.y;
+        const pts = simplifyOrthogonal([trunkStart, trunkEnd, { x: tx, y: railY }, { x: tx, y: ty }]);
+        const ignore = new Set([src.id, t.ep.id]);
+        let clean = true;
+        for (let i = 0;i < pts.length - 1; i++) {
+          if (segmentBlocked(pts[i], pts[i + 1], obstacles, 4, ignore)) {
+            clean = false;
+            break;
+          }
+        }
+        if (!clean)
+          allDropsClean = false;
+        dropPaths.push({ pts, target: t });
+      }
+      if (allDropsClean) {
+        dropPaths.forEach(({ pts, target }, idx) => {
+          const legTone = target.spec.tone ?? target.ep.tone ?? busTone;
+          const label = idx === 0 && bus.trunk_label ? placeEdgeLabel(bus.trunk_label, busTone, pts, placedLabels, obstacles) : target.spec.label ? placeEdgeLabel(target.spec.label, legTone, pts, placedLabels, obstacles) : undefined;
+          out.push({
+            id: `${bus.id}-leg-${idx}`,
+            from: src.id,
+            to: target.ep.id,
+            kind: "flow",
+            tone: legTone,
+            style: "solid",
+            points: pts,
+            svgPath: pointsToRoundedSvgPath(pts, 8),
+            label,
+            busId: bus.id
+          });
+        });
+        return;
+      }
+    }
+  }
+  if (bus.kind === "splitter" && srcs.length === 1) {
+    const src = srcs[0];
+    const srcRight = src.rect.x + src.rect.w;
+    const minTgtLeft = Math.min(...tgts.map((t) => t.ep.rect.x));
+    if (minTgtLeft > srcRight + 24) {
+      const railX = srcRight + (minTgtLeft - srcRight) / 2;
+      const startPt = { x: srcRight, y: src.rect.y + src.rect.h / 2 };
+      const dropPaths = [];
+      let allClean = true;
+      for (const t of tgts) {
+        const ty = t.ep.rect.y + t.ep.rect.h / 2;
+        const pts = simplifyOrthogonal([startPt, { x: railX, y: startPt.y }, { x: railX, y: ty }, { x: t.ep.rect.x, y: ty }]);
+        const ignore = new Set([src.id, t.ep.id]);
+        for (let i = 0;i < pts.length - 1; i++) {
+          if (segmentBlocked(pts[i], pts[i + 1], obstacles, 4, ignore)) {
+            allClean = false;
+            break;
+          }
+        }
+        dropPaths.push({ pts, target: t });
+      }
+      if (allClean) {
+        dropPaths.forEach(({ pts, target }, idx) => {
+          const legTone = target.spec.tone ?? target.ep.tone ?? busTone;
+          const label = idx === 0 && bus.trunk_label ? placeEdgeLabel(bus.trunk_label, busTone, pts, placedLabels, obstacles) : target.spec.label ? placeEdgeLabel(target.spec.label, legTone, pts, placedLabels, obstacles) : undefined;
+          out.push({
+            id: `${bus.id}-leg-${idx}`,
+            from: src.id,
+            to: target.ep.id,
+            kind: "flow",
+            tone: legTone,
+            style: "solid",
+            points: pts,
+            svgPath: pointsToRoundedSvgPath(pts, 8),
+            label,
+            busId: bus.id
+          });
+        });
+        return;
+      }
+    }
+  }
+  let trunkLabelPlaced = false;
+  let legIdx = 0;
+  for (const src of srcs) {
+    for (const t of tgts) {
+      const legTone = t.spec.tone ?? (bus.kind === "collector" ? busTone : t.ep.tone ?? busTone);
+      const { fromSide, toSide } = pickSides(src, t.ep, { kind: "flow", tone: legTone });
+      const startPort = getPortPoint(src, fromSide, 0, 1);
+      const endPort = getPortPoint(t.ep, toSide, 0, 1);
+      const startStub = safeStub(startPort, fromSide, obstacles, src.isZone ? "__none__" : src.id);
+      const endStub = safeStub(endPort, toSide, obstacles, t.ep.isZone ? "__none__" : t.ep.id);
+      const pts = routeOrthogonalAStar(startPort, startStub, endStub, endPort, baseXs, baseYs, obstacles, usedSegments, src.isZone ? "__none__" : src.id, t.ep.isZone ? "__none__" : t.ep.id);
+      recordUsedSegments(pts, usedSegments);
+      let label;
+      if (!trunkLabelPlaced && bus.trunk_label) {
+        label = placeEdgeLabel(bus.trunk_label, busTone, pts, placedLabels, obstacles);
+        trunkLabelPlaced = true;
+      } else if (t.spec.label) {
+        label = placeEdgeLabel(t.spec.label, legTone, pts, placedLabels, obstacles);
+      }
+      out.push({
+        id: `${bus.id}-leg-${legIdx++}`,
+        from: src.id,
+        to: t.ep.id,
+        kind: bus.kind === "collector" ? "return" : "flow",
+        tone: legTone,
+        style: "solid",
+        points: pts,
+        svgPath: pointsToRoundedSvgPath(pts, 10),
+        label,
+        busId: bus.id
+      });
+    }
+  }
+}
+function reportScene(scene) {
+  let wiresThroughNodes = 0;
+  let bends = 0;
+  let crossings = 0;
+  const segments = [];
+  for (const edge of scene.edges) {
+    const pts = edge.points;
+    if (pts.length > 2)
+      bends += pts.length - 2;
+    for (let i = 0;i < pts.length - 1; i++) {
+      const a = pts[i];
+      const b = pts[i + 1];
+      segments.push({ edgeId: edge.id, from: edge.from, to: edge.to, a, b });
+      for (const n of scene.nodes) {
+        const inset = n.id === edge.from || n.id === edge.to ? -1.5 : -0.5;
+        if (segmentIntersectsRect(a, b, n.rect, inset)) {
+          wiresThroughNodes++;
+        }
+      }
+    }
+  }
+  for (let i = 0;i < segments.length; i++) {
+    const s1 = segments[i];
+    const s1H = Math.abs(s1.a.y - s1.b.y) < 0.5;
+    const s1V = Math.abs(s1.a.x - s1.b.x) < 0.5;
+    for (let j = i + 1;j < segments.length; j++) {
+      const s2 = segments[j];
+      if (s1.edgeId === s2.edgeId)
+        continue;
+      if (s1.from === s2.from && s1.to === s2.to)
+        continue;
+      const s2H = Math.abs(s2.a.y - s2.b.y) < 0.5;
+      const s2V = Math.abs(s2.a.x - s2.b.x) < 0.5;
+      if (s1H && s2V) {
+        const y = s1.a.y;
+        const x = s2.a.x;
+        const minX = Math.min(s1.a.x, s1.b.x);
+        const maxX = Math.max(s1.a.x, s1.b.x);
+        const minY = Math.min(s2.a.y, s2.b.y);
+        const maxY = Math.max(s2.a.y, s2.b.y);
+        if (x > minX + 1 && x < maxX - 1 && y > minY + 1 && y < maxY - 1)
+          crossings++;
+      } else if (s1V && s2H) {
+        const x = s1.a.x;
+        const y = s2.a.y;
+        const minY = Math.min(s1.a.y, s1.b.y);
+        const maxY = Math.max(s1.a.y, s1.b.y);
+        const minX = Math.min(s2.a.x, s2.b.x);
+        const maxX = Math.max(s2.a.x, s2.b.x);
+        if (x > minX + 1 && x < maxX - 1 && y > minY + 1 && y < maxY - 1)
+          crossings++;
+      }
+    }
+  }
+  let centerErrorPx = 0;
+  if (scene.centerOrigin) {
+    const vp = { width: 1440, height: 900, topInset: 44, bottomInset: 0 };
+    const cam = computeCameraFit(scene, vp, scene.sizeClass);
+    const sx = scene.centerOrigin.x * cam.scale + cam.tx;
+    const sy = scene.centerOrigin.y * cam.scale + cam.ty;
+    const targetX = vp.width / 2;
+    const targetY = vp.topInset + (vp.height - vp.topInset - vp.bottomInset) / 2;
+    centerErrorPx = Math.hypot(sx - targetX, sy - targetY);
+  }
+  return {
+    width: Math.round(scene.bounds.width),
+    height: Math.round(scene.bounds.height),
+    nodeCount: scene.nodes.length,
+    edgeCount: scene.edges.length,
+    crossings,
+    wiresThroughNodes,
+    bends,
+    centerErrorPx: Number(centerErrorPx.toFixed(4))
+  };
+}
+
+// src/core/layout.ts
+function composeCatalog(docs) {
+  const map = new Map;
+  const order = [];
+  const entityIndex = new Map;
+  for (const doc of docs) {
+    map.set(doc.id, doc);
+    order.push(doc.id);
+    for (const [viewId, view] of Object.entries(doc.views)) {
+      for (const node of view.nodes) {
+        if (node.entity_id) {
+          const list = entityIndex.get(node.entity_id) ?? [];
+          list.push({ docId: doc.id, viewId, nodeId: node.id });
+          entityIndex.set(node.entity_id, list);
+        }
+      }
+    }
+  }
+  const resolveTarget = (target, fallbackDocId) => {
+    const [rawDocPart, hashPart] = target.split("#");
+    const docPart = rawDocPart.trim();
+    if (map.has(docPart)) {
+      const doc = map.get(docPart);
+      if (hashPart && doc.views[hashPart]) {
+        return { docId: doc.id, viewId: hashPart };
+      }
+      if (hashPart) {
+        for (const [vId, v] of Object.entries(doc.views)) {
+          if (v.nodes.some((n) => n.id === hashPart)) {
+            return { docId: doc.id, viewId: vId, focusNodeId: hashPart };
+          }
+        }
+      }
+      return { docId: doc.id, viewId: doc.root_view };
+    }
+    if (fallbackDocId && map.has(fallbackDocId)) {
+      const curDoc = map.get(fallbackDocId);
+      if (curDoc.views[docPart]) {
+        return { docId: curDoc.id, viewId: docPart, focusNodeId: hashPart };
+      }
+    }
+    const normalized = docPart.replace(/\//g, "-");
+    for (const doc of map.values()) {
+      if (doc.id === normalized || doc.id.includes(normalized)) {
+        return { docId: doc.id, viewId: doc.root_view, focusNodeId: hashPart };
+      }
+    }
+    return null;
+  };
+  return { docs: map, order, entityIndex, resolveTarget };
+}
+function layoutView(view, opts) {
+  const showIntersections = opts.showIntersections !== false;
+  let zones = [];
+  let nodes = [];
+  let guards = [];
+  let strips = [];
+  let globalStrips = [];
+  let centerOrigin = null;
+  let intersectionBindings = [];
+  if (view.layout === "hub") {
+    const res = buildHubLayout(view, opts.sizeClass, showIntersections);
+    nodes = res.nodes;
+    centerOrigin = res.centerOrigin;
+    intersectionBindings = res.intersectionBindings;
+    globalStrips = (view.strips ?? []).filter((s) => !s.zone_id);
+  } else if (view.layout === "tiers") {
+    const res = buildTiersLayout(view, opts.sizeClass);
+    zones = res.zones;
+    nodes = res.nodes;
+    globalStrips = res.globalStrips;
+  } else {
+    const res = buildFlowLayout(view, opts.sizeClass, showIntersections);
+    zones = res.zones;
+    nodes = res.nodes;
+    guards = res.guards;
+    strips = res.strips;
+    globalStrips = res.globalStrips;
+    intersectionBindings = res.intersectionBindings;
+  }
+  const edges = routeSceneEdges({
+    view,
+    zones,
+    nodes,
+    guards,
+    strips,
+    intersectionBindings
+  });
+  let minX = Infinity;
+  let minY = Infinity;
+  let maxX = -Infinity;
+  let maxY = -Infinity;
+  const includeRect = (r) => {
+    if (r.x < minX)
+      minX = r.x;
+    if (r.y < minY)
+      minY = r.y;
+    if (r.x + r.w > maxX)
+      maxX = r.x + r.w;
+    if (r.y + r.h > maxY)
+      maxY = r.y + r.h;
+  };
+  const includePt = (p) => {
+    if (p.x < minX)
+      minX = p.x;
+    if (p.y < minY)
+      minY = p.y;
+    if (p.x > maxX)
+      maxX = p.x;
+    if (p.y > maxY)
+      maxY = p.y;
+  };
+  for (const z of zones)
+    includeRect(z.rect);
+  for (const n of nodes)
+    includeRect(n.rect);
+  for (const g of guards)
+    includeRect(g.rect);
+  for (const s of strips)
+    includeRect(s.rect);
+  for (const e of edges) {
+    for (const p of e.points)
+      includePt(p);
+    if (e.label) {
+      includeRect({
+        x: e.label.x - e.label.w / 2,
+        y: e.label.y - e.label.h / 2,
+        w: e.label.w,
+        h: e.label.h
+      });
+    }
+  }
+  if (!Number.isFinite(minX)) {
+    minX = 0;
+    minY = 0;
+    maxX = 320;
+    maxY = 200;
+  }
+  const pad = 24;
+  minX -= pad;
+  minY -= pad;
+  maxX += pad;
+  maxY += pad;
+  return {
+    view,
+    sizeClass: opts.sizeClass,
+    bounds: {
+      minX,
+      minY,
+      maxX,
+      maxY,
+      width: maxX - minX,
+      height: maxY - minY
+    },
+    centerOrigin,
+    zones,
+    nodes,
+    guards,
+    strips,
+    edges,
+    globalStrips
+  };
+}
+function computeTraceHighlight(view, targetNodeId, direction = "backward") {
+  const nodeIds = new Set([targetNodeId]);
+  const edgeIds = new Set;
+  const nodesByZone = new Map;
+  for (const n of view.nodes) {
+    if (n.zone_id) {
+      const list = nodesByZone.get(n.zone_id) ?? [];
+      list.push(n.id);
+      nodesByZone.set(n.zone_id, list);
+    }
+  }
+  const expandEndpoint = (id) => nodesByZone.get(id) ?? [id];
+  const links = [];
+  for (const e of view.edges) {
+    for (const f of expandEndpoint(e.from)) {
+      for (const t of expandEndpoint(e.to)) {
+        links.push({ edgeId: e.id, from: f, to: t });
+      }
+    }
+  }
+  for (const b of view.buses ?? []) {
+    let idx = 0;
+    for (const s of b.sources) {
+      for (const t of b.targets) {
+        const legId = `${b.id}-leg-${idx++}`;
+        for (const f of expandEndpoint(s)) {
+          for (const dst of expandEndpoint(t.id)) {
+            links.push({ edgeId: legId, from: f, to: dst });
+          }
+        }
+      }
+    }
+  }
+  const walk = (mode) => {
+    const queue = [targetNodeId];
+    const seen = new Set([targetNodeId]);
+    while (queue.length > 0) {
+      const cur = queue.shift();
+      for (const link of links) {
+        if (mode === "backward" && link.to === cur) {
+          edgeIds.add(link.edgeId);
+          nodeIds.add(link.from);
+          if (!seen.has(link.from)) {
+            seen.add(link.from);
+            queue.push(link.from);
+          }
+        } else if (mode === "forward" && link.from === cur) {
+          edgeIds.add(link.edgeId);
+          nodeIds.add(link.to);
+          if (!seen.has(link.to)) {
+            seen.add(link.to);
+            queue.push(link.to);
+          }
+        }
+      }
+    }
+  };
+  if (direction === "backward" || direction === "both")
+    walk("backward");
+  if (direction === "forward" || direction === "both")
+    walk("forward");
+  return { nodeIds, edgeIds };
+}
+
+// src/dom/dot-grid.ts
+function createDotGrid() {
+  const wrap = document.createElement("div");
+  wrap.className = "wv-dot-grid";
+  wrap.setAttribute("aria-hidden", "true");
+  const minor = document.createElement("div");
+  minor.className = "wv-dot-layer";
+  const major = document.createElement("div");
+  major.className = "wv-dot-layer";
+  wrap.appendChild(minor);
+  wrap.appendChild(major);
+  const update = (camera) => {
+    const s = Math.max(0.1, camera.scale);
+    const minorStep = 16 * s;
+    const majorStep = 64 * s;
+    let minorAlpha = 1;
+    let majorAlpha = 0.25;
+    if (minorStep < 12) {
+      minorAlpha = Math.max(0, (minorStep - 6) / 6);
+      majorAlpha = Math.min(1, 0.35 + (1 - minorAlpha) * 0.65);
+    } else if (minorStep > 28) {
+      minorAlpha = Math.max(0.35, 1 - (minorStep - 28) / 48);
+      majorAlpha = 0.45;
+    }
+    const oxMinor = (camera.tx % minorStep + minorStep) % minorStep;
+    const oyMinor = (camera.ty % minorStep + minorStep) % minorStep;
+    minor.style.backgroundImage = "radial-gradient(circle, var(--wv-dot-color) 0.9px, transparent 1.1px)";
+    minor.style.backgroundSize = `${minorStep.toFixed(2)}px ${minorStep.toFixed(2)}px`;
+    minor.style.backgroundPosition = `${oxMinor.toFixed(2)}px ${oyMinor.toFixed(2)}px`;
+    minor.style.opacity = minorAlpha.toFixed(3);
+    const oxMajor = (camera.tx % majorStep + majorStep) % majorStep;
+    const oyMajor = (camera.ty % majorStep + majorStep) % majorStep;
+    major.style.backgroundImage = "radial-gradient(circle, var(--wv-dot-major) 1.15px, transparent 1.35px)";
+    major.style.backgroundSize = `${majorStep.toFixed(2)}px ${majorStep.toFixed(2)}px`;
+    major.style.backgroundPosition = `${oxMajor.toFixed(2)}px ${oyMajor.toFixed(2)}px`;
+    major.style.opacity = majorAlpha.toFixed(3);
+  };
+  return { el: wrap, update };
+}
+
+// src/dom/gestures.ts
+function attachGestures(opts) {
+  const { viewport, stage } = opts;
+  let guardedActive = opts.mode === "full";
+  let settleTimer = null;
+  const markGesturing = () => {
+    stage.setAttribute("data-gesturing", "true");
+    if (settleTimer !== null)
+      window.clearTimeout(settleTimer);
+    settleTimer = window.setTimeout(() => {
+      stage.removeAttribute("data-gesturing");
+      settleTimer = null;
+    }, 120);
+  };
+  const syncGuardedAttr = () => {
+    if (opts.mode === "guarded") {
+      viewport.setAttribute("data-guarded", "true");
+      viewport.setAttribute("data-active", guardedActive ? "true" : "false");
+    } else {
+      viewport.removeAttribute("data-guarded");
+      viewport.removeAttribute("data-active");
+    }
+  };
+  syncGuardedAttr();
+  const isInteractive = () => opts.mode === "full" || opts.mode === "guarded" && guardedActive;
+  const onWheel = (e) => {
+    if (opts.mode === "static")
+      return;
+    if (opts.mode === "guarded" && !guardedActive && !e.ctrlKey && !e.metaKey) {
+      return;
+    }
+    e.preventDefault();
+    const rect = viewport.getBoundingClientRect();
+    const pt = { x: e.clientX - rect.left, y: e.clientY - rect.top };
+    let dy = e.deltaY;
+    if (e.deltaMode === 1)
+      dy *= 16;
+    else if (e.deltaMode === 2)
+      dy *= 400;
+    const next = zoomAboutPoint(opts.getCamera(), pt, dy, opts.getBounds());
+    markGesturing();
+    opts.onCameraChange(next);
+  };
+  const activePointers = new Map;
+  let dragStart = null;
+  let pinchStart = null;
+  let longPressTimer = null;
+  let longPressNodeId = null;
+  const clearLongPress = () => {
+    if (longPressTimer !== null) {
+      window.clearTimeout(longPressTimer);
+      longPressTimer = null;
+    }
+    longPressNodeId = null;
+  };
+  const onPointerDown = (e) => {
+    if (opts.mode === "static")
+      return;
+    if (e.pointerType === "mouse" && e.button !== 0)
+      return;
+    const target = e.target;
+    if (target?.closest(".wv-inspector, .wv-example-bar, .wv-guard-badge"))
+      return;
+    const nodeEl = target?.closest("[data-wv-node]");
+    if (nodeEl && opts.onLongPress) {
+      const nId = nodeEl.getAttribute("data-wv-node");
+      if (nId) {
+        longPressNodeId = nId;
+        longPressTimer = window.setTimeout(() => {
+          if (longPressNodeId)
+            opts.onLongPress?.(longPressNodeId);
+          longPressTimer = null;
+        }, 520);
+      }
+    }
+    if (opts.mode === "guarded" && !guardedActive) {
+      if (e.pointerType === "mouse") {
+        guardedActive = true;
+        syncGuardedAttr();
+      } else if (activePointers.size === 0) {
+        activePointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+        return;
+      }
+    }
+    activePointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+    if (activePointers.size === 2) {
+      clearLongPress();
+      guardedActive = true;
+      syncGuardedAttr();
+      const [p1, p2] = Array.from(activePointers.values());
+      const rect = viewport.getBoundingClientRect();
+      pinchStart = {
+        dist: Math.max(10, Math.hypot(p2.x - p1.x, p2.y - p1.y)),
+        midX: (p1.x + p2.x) / 2 - rect.left,
+        midY: (p1.y + p2.y) / 2 - rect.top,
+        cam: { ...opts.getCamera() }
+      };
+      dragStart = null;
+      return;
+    }
+    if (activePointers.size === 1 && isInteractive()) {
+      const cam = opts.getCamera();
+      dragStart = { x: e.clientX, y: e.clientY, tx: cam.tx, ty: cam.ty, moved: false };
+    }
+  };
+  const onPointerMove = (e) => {
+    if (!activePointers.has(e.pointerId))
+      return;
+    activePointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+    if (activePointers.size === 2 && pinchStart) {
+      e.preventDefault();
+      const [p1, p2] = Array.from(activePointers.values());
+      const rect = viewport.getBoundingClientRect();
+      const dist = Math.max(10, Math.hypot(p2.x - p1.x, p2.y - p1.y));
+      const midX = (p1.x + p2.x) / 2 - rect.left;
+      const midY = (p1.y + p2.y) / 2 - rect.top;
+      const scaleFactor = dist / pinchStart.dist;
+      const nextScale = clampScale(pinchStart.cam.scale * scaleFactor, opts.getBounds());
+      const ratio = nextScale / pinchStart.cam.scale;
+      const tx = midX - (pinchStart.midX - pinchStart.cam.tx) * ratio;
+      const ty = midY - (pinchStart.midY - pinchStart.cam.ty) * ratio;
+      markGesturing();
+      opts.onCameraChange({ tx, ty, scale: nextScale });
+      return;
+    }
+    if (dragStart && activePointers.size === 1 && isInteractive()) {
+      const dx = e.clientX - dragStart.x;
+      const dy = e.clientY - dragStart.y;
+      if (!dragStart.moved && Math.hypot(dx, dy) < 4)
+        return;
+      if (!dragStart.moved) {
+        dragStart.moved = true;
+        clearLongPress();
+        viewport.setAttribute("data-dragging", "true");
+        try {
+          viewport.setPointerCapture(e.pointerId);
+        } catch {}
+      }
+      e.preventDefault();
+      markGesturing();
+      opts.onCameraChange({
+        tx: dragStart.tx + dx,
+        ty: dragStart.ty + dy,
+        scale: opts.getCamera().scale
+      });
+    }
+  };
+  const onPointerUp = (e) => {
+    clearLongPress();
+    activePointers.delete(e.pointerId);
+    if (activePointers.size < 2)
+      pinchStart = null;
+    if (dragStart) {
+      const wasDrag = dragStart.moved;
+      dragStart = null;
+      viewport.removeAttribute("data-dragging");
+      if (wasDrag) {
+        const suppress = (ce) => {
+          ce.stopPropagation();
+          ce.preventDefault();
+        };
+        viewport.addEventListener("click", suppress, { capture: true, once: true });
+        window.setTimeout(() => viewport.removeEventListener("click", suppress, { capture: true }), 40);
+      }
+    }
+  };
+  const onDoubleClick = (e) => {
+    if (opts.mode === "static")
+      return;
+    const target = e.target;
+    if (target?.closest("[data-wv-node], .wv-inspector, .wv-example-bar, button"))
+      return;
+    opts.onFit();
+  };
+  const onGestureStart = (e) => {
+    if (opts.mode !== "static")
+      e.preventDefault();
+  };
+  const onDocPointerDown = (e) => {
+    if (opts.mode === "guarded" && guardedActive) {
+      if (!viewport.contains(e.target)) {
+        guardedActive = false;
+        syncGuardedAttr();
+      }
+    }
+  };
+  const onKeyDown = (e) => {
+    if (opts.mode === "static")
+      return;
+    const active = document.activeElement;
+    if (active && (active.tagName === "INPUT" || active.tagName === "TEXTAREA"))
+      return;
+    if (e.key === "Escape") {
+      if (opts.mode === "guarded" && guardedActive && !opts.getSelectedId()) {
+        guardedActive = false;
+        syncGuardedAttr();
+        return;
+      }
+      opts.onEscape();
+      return;
+    }
+    if (e.key === "+" || e.key === "=") {
+      e.preventDefault();
+      const rect = viewport.getBoundingClientRect();
+      const next = zoomAboutPoint(opts.getCamera(), { x: rect.width / 2, y: rect.height / 2 }, -120, opts.getBounds());
+      opts.onCameraChange(next);
+      return;
+    }
+    if (e.key === "-") {
+      e.preventDefault();
+      const rect = viewport.getBoundingClientRect();
+      const next = zoomAboutPoint(opts.getCamera(), { x: rect.width / 2, y: rect.height / 2 }, 120, opts.getBounds());
+      opts.onCameraChange(next);
+      return;
+    }
+    if (e.key === "0") {
+      e.preventDefault();
+      opts.onFit();
+      return;
+    }
+    if (e.key === "i" || e.key === "I") {
+      opts.onToggleIntersections();
+      return;
+    }
+    if (e.key === "t" || e.key === "T") {
+      opts.onToggleTrace();
+      return;
+    }
+    if (e.key === "Enter") {
+      const sel = opts.getSelectedId();
+      if (sel) {
+        e.preventDefault();
+        opts.onActivateNode(sel);
+      }
+      return;
+    }
+    if (["ArrowRight", "ArrowLeft", "ArrowDown", "ArrowUp"].includes(e.key)) {
+      const scene = opts.getScene();
+      if (!scene || scene.nodes.length === 0)
+        return;
+      e.preventDefault();
+      const curId = opts.getSelectedId();
+      if (!curId) {
+        opts.onSelect(scene.nodes[0].id);
+        return;
+      }
+      const cur = scene.nodes.find((n) => n.id === curId);
+      if (!cur)
+        return;
+      const dirX = e.key === "ArrowRight" ? 1 : e.key === "ArrowLeft" ? -1 : 0;
+      const dirY = e.key === "ArrowDown" ? 1 : e.key === "ArrowUp" ? -1 : 0;
+      const connectedIds = new Set;
+      for (const edge of scene.edges) {
+        if (edge.from === cur.id)
+          connectedIds.add(edge.to);
+        if (edge.to === cur.id)
+          connectedIds.add(edge.from);
+      }
+      const pickBest = (candidates) => {
+        let bestId = null;
+        let bestScore = Infinity;
+        for (const cand of candidates) {
+          if (cand.id === cur.id)
+            continue;
+          const dx = cand.cx - cur.cx;
+          const dy = cand.cy - cur.cy;
+          const dot = dx * dirX + dy * dirY;
+          if (dot <= 8)
+            continue;
+          const perp = Math.abs(dx * dirY - dy * dirX);
+          const score = dot + perp * 2.2;
+          if (score < bestScore) {
+            bestScore = score;
+            bestId = cand.id;
+          }
+        }
+        return bestId;
+      };
+      const connectedNodes = scene.nodes.filter((n) => connectedIds.has(n.id));
+      const nextId = pickBest(connectedNodes) ?? pickBest(scene.nodes);
+      if (nextId)
+        opts.onSelect(nextId);
+    }
+  };
+  viewport.addEventListener("wheel", onWheel, { passive: false });
+  viewport.addEventListener("pointerdown", onPointerDown);
+  window.addEventListener("pointermove", onPointerMove, { passive: false });
+  window.addEventListener("pointerup", onPointerUp);
+  window.addEventListener("pointercancel", onPointerUp);
+  viewport.addEventListener("dblclick", onDoubleClick);
+  viewport.addEventListener("gesturestart", onGestureStart);
+  viewport.addEventListener("keydown", onKeyDown);
+  document.addEventListener("pointerdown", onDocPointerDown);
+  return {
+    setGuardedActive(active) {
+      guardedActive = active;
+      syncGuardedAttr();
+    },
+    isGuardedActive() {
+      return guardedActive;
+    },
+    destroy() {
+      clearLongPress();
+      if (settleTimer !== null)
+        window.clearTimeout(settleTimer);
+      viewport.removeEventListener("wheel", onWheel);
+      viewport.removeEventListener("pointerdown", onPointerDown);
+      window.removeEventListener("pointermove", onPointerMove);
+      window.removeEventListener("pointerup", onPointerUp);
+      window.removeEventListener("pointercancel", onPointerUp);
+      viewport.removeEventListener("dblclick", onDoubleClick);
+      viewport.removeEventListener("gesturestart", onGestureStart);
+      viewport.removeEventListener("keydown", onKeyDown);
+      document.removeEventListener("pointerdown", onDocPointerDown);
+    }
+  };
+}
+
+// src/dom/painter.ts
+var SVG_NS = "http://www.w3.org/2000/svg";
+var TONE_HEX = {
+  neutral: "#475569",
+  anchor: "#0b1f44",
+  internal: "#1d4ed8",
+  external: "#7c3aed",
+  decision: "#d97706",
+  positive: "#047857",
+  fast: "#0f766e",
+  negative: "#be123c",
+  judgment: "#4338ca"
+};
+function svgEl(tag, attrs) {
+  const el = document.createElementNS(SVG_NS, tag);
+  if (attrs) {
+    for (const [k, v] of Object.entries(attrs)) {
+      el.setAttribute(k, String(v));
+    }
+  }
+  return el;
+}
+function paintWorld(params) {
+  const {
+    scene,
+    svgLayer,
+    nodesLayer,
+    pillsLayer,
+    markerPrefix,
+    live,
+    selectedNodeId,
+    highlightedNodeIds,
+    highlightedEdgeIds,
+    getNodeAttributes,
+    renderNodeVisual,
+    onNodeClick,
+    onStripClick,
+    visualCleanups
+  } = params;
+  for (const fn of visualCleanups) {
+    try {
+      fn();
+    } catch {}
+  }
+  visualCleanups.length = 0;
+  svgLayer.textContent = "";
+  nodesLayer.textContent = "";
+  pillsLayer.textContent = "";
+  const hasFilter = highlightedNodeIds !== null && highlightedNodeIds.size > 0;
+  const defs = svgEl("defs");
+  for (const [tone, color] of Object.entries(TONE_HEX)) {
+    const marker = svgEl("marker", {
+      id: `${markerPrefix}-arr-${tone}`,
+      viewBox: "0 0 10 10",
+      refX: 8.5,
+      refY: 5,
+      markerWidth: 6.5,
+      markerHeight: 6.5,
+      orient: "auto-start-reverse"
+    });
+    const path = svgEl("path", { d: "M 0 1.2 L 9.5 5 L 0 8.8 z", fill: color });
+    marker.appendChild(path);
+    defs.appendChild(marker);
+  }
+  svgLayer.appendChild(defs);
+  const zonesGroup = svgEl("g", { "data-wv-layer": "zones" });
+  for (const pz of scene.zones) {
+    const { x, y, w, h } = pz.rect;
+    const isBoundary = pz.zone.kind === "boundary";
+    const isLane = pz.zone.kind === "lane";
+    const borderMode = pz.zone.border ?? (isBoundary ? "dashed" : isLane ? "none" : "solid");
+    const strokeColor = isBoundary ? TONE_HEX[pz.zone.tone ?? "external"] : pz.zone.tone ? TONE_HEX[pz.zone.tone] : "#cbd5e1";
+    if (borderMode !== "none") {
+      const rectAttrs = {
+        x,
+        y,
+        width: w,
+        height: h,
+        rx: isBoundary ? 10 : 8,
+        fill: isBoundary ? "var(--wv-surface-boundary)" : "var(--wv-surface-zone)",
+        stroke: strokeColor,
+        "stroke-width": isBoundary ? 2 : 1.25
+      };
+      if (borderMode === "dashed") {
+        rectAttrs["stroke-dasharray"] = "7 4";
+      }
+      zonesGroup.appendChild(svgEl("rect", rectAttrs));
+    }
+    if (isBoundary) {
+      const pillW = Math.min(w - 24, Math.max(120, pz.zone.label.length * 7.2 + 24));
+      zonesGroup.appendChild(svgEl("rect", {
+        x: x + 14,
+        y: y + 10,
+        width: pillW,
+        height: 22,
+        rx: 11,
+        fill: strokeColor
+      }));
+      const pillTxt = svgEl("text", {
+        x: x + 14 + pillW / 2,
+        y: y + 25,
+        "text-anchor": "middle",
+        fill: "#ffffff",
+        "font-size": 10.5,
+        "font-weight": 600,
+        "font-family": "var(--wv-font-mono)",
+        "letter-spacing": "0.04em"
+      });
+      pillTxt.textContent = pz.zone.label.toUpperCase();
+      zonesGroup.appendChild(pillTxt);
+      if (pz.zone.note) {
+        const noteTxt = svgEl("text", {
+          x: x + w - 14,
+          y: y + 25,
+          "text-anchor": "end",
+          fill: strokeColor,
+          "font-size": 10,
+          "font-weight": 600,
+          "font-family": "var(--wv-font-sans)"
+        });
+        noteTxt.textContent = pz.zone.note;
+        zonesGroup.appendChild(noteTxt);
+      }
+    } else {
+      const lblTxt = svgEl("text", {
+        x: x + 14,
+        y: y + 23,
+        fill: pz.zone.tone ? TONE_HEX[pz.zone.tone] : "var(--wv-ink-faint)",
+        "font-size": 10.5,
+        "font-weight": 600,
+        "font-family": "var(--wv-font-mono)",
+        "letter-spacing": "0.06em"
+      });
+      lblTxt.textContent = pz.zone.label.toUpperCase();
+      zonesGroup.appendChild(lblTxt);
+      if (pz.zone.note) {
+        const noteTxt = svgEl("text", {
+          x: x + w - 14,
+          y: y + 23,
+          "text-anchor": "end",
+          fill: "var(--wv-ink-faint)",
+          "font-size": 10,
+          "font-family": "var(--wv-font-sans)"
+        });
+        noteTxt.textContent = pz.zone.note;
+        zonesGroup.appendChild(noteTxt);
+      }
+    }
+  }
+  svgLayer.appendChild(zonesGroup);
+  const edgesGroup = svgEl("g", { "data-wv-layer": "edges" });
+  for (const edge of scene.edges) {
+    const isHighlighted = highlightedEdgeIds !== null ? highlightedEdgeIds.has(edge.id) : hasFilter ? highlightedNodeIds.has(edge.from) && highlightedNodeIds.has(edge.to) : false;
+    const isDimmed = hasFilter && !isHighlighted;
+    const liveEdge = live?.edges?.[edge.id];
+    const strokeColor = liveEdge?.blocked ? TONE_HEX.negative : TONE_HEX[edge.tone] ?? TONE_HEX.neutral;
+    const g = svgEl("g", {
+      "data-wv-edge": edge.id,
+      opacity: isDimmed ? 0.16 : 1
+    });
+    const halo = svgEl("path", {
+      d: edge.svgPath,
+      fill: "none",
+      stroke: "var(--wv-canvas-bg)",
+      "stroke-width": 4.5,
+      "stroke-linecap": "round",
+      "stroke-linejoin": "round",
+      "vector-effect": "non-scaling-stroke"
+    });
+    g.appendChild(halo);
+    const wireAttrs = {
+      d: edge.svgPath,
+      fill: "none",
+      stroke: strokeColor,
+      "stroke-width": isHighlighted || liveEdge?.active ? 2.4 : edge.kind === "handoff" || edge.kind === "return" ? 2.1 : 1.75,
+      "stroke-linecap": "round",
+      "stroke-linejoin": "round",
+      "vector-effect": "non-scaling-stroke",
+      "marker-end": `url(#${markerPrefix}-arr-${edge.tone})`
+    };
+    if (edge.bidirectional) {
+      wireAttrs["marker-start"] = `url(#${markerPrefix}-arr-${edge.tone})`;
+    }
+    if (edge.style === "dashed") {
+      wireAttrs["stroke-dasharray"] = "5 3.5";
+    } else if (edge.style === "dotted") {
+      wireAttrs["stroke-dasharray"] = "2.5 3.5";
+    }
+    g.appendChild(svgEl("path", wireAttrs));
+    edgesGroup.appendChild(g);
+    if (edge.label) {
+      const pill = document.createElement("div");
+      pill.className = "wv-edge-pill";
+      pill.setAttribute("data-tone", edge.label.tone);
+      if (isDimmed)
+        pill.setAttribute("data-dimmed", "true");
+      pill.style.left = `${edge.label.x.toFixed(1)}px`;
+      pill.style.top = `${edge.label.y.toFixed(1)}px`;
+      pill.textContent = edge.label.text;
+      pillsLayer.appendChild(pill);
+    }
+  }
+  svgLayer.appendChild(edgesGroup);
+  const diamondsGroup = svgEl("g", { "data-wv-layer": "diamonds" });
+  for (const pn of scene.nodes) {
+    if (pn.node.kind !== "decision")
+      continue;
+    const { x, y, w, h } = pn.rect;
+    const cx = x + w / 2;
+    const cy = y + h / 2;
+    const isSel = selectedNodeId === pn.id;
+    const isDim = hasFilter && !highlightedNodeIds.has(pn.id);
+    const poly = svgEl("polygon", {
+      points: `${cx},${y} ${x + w},${cy} ${cx},${y + h} ${x},${cy}`,
+      fill: "var(--wv-tone-decision-bg)",
+      stroke: isSel ? "var(--wv-ink)" : "var(--wv-tone-decision-stroke)",
+      "stroke-width": isSel ? 2.6 : 1.8,
+      "stroke-linejoin": "round",
+      opacity: isDim ? 0.22 : 1
+    });
+    diamondsGroup.appendChild(poly);
+  }
+  svgLayer.appendChild(diamondsGroup);
+  for (const pn of scene.nodes) {
+    const n = pn.node;
+    const btn = document.createElement("button");
+    btn.type = "button";
+    btn.className = "wv-node";
+    btn.setAttribute("data-wv-node", n.id);
+    btn.setAttribute("data-diagram-node", n.id);
+    btn.setAttribute("data-kind", n.kind);
+    if (n.tone)
+      btn.setAttribute("data-tone", n.tone);
+    if (n.border)
+      btn.setAttribute("data-border", n.border);
+    if (n.standby)
+      btn.setAttribute("data-standby", "true");
+    if (n.change_mark)
+      btn.setAttribute("data-change-mark", n.change_mark.kind);
+    if (pn.isPortal)
+      btn.setAttribute("data-wv-portal", "true");
+    if (selectedNodeId === n.id)
+      btn.setAttribute("data-selected", "true");
+    if (hasFilter) {
+      if (highlightedNodeIds.has(n.id))
+        btn.setAttribute("data-highlighted", "true");
+      else
+        btn.setAttribute("data-dimmed", "true");
+    }
+    if (getNodeAttributes && !pn.isPortal) {
+      const attrs = getNodeAttributes(n);
+      for (const [k, v] of Object.entries(attrs)) {
+        btn.setAttribute(k, v);
+      }
+    }
+    btn.style.left = `${pn.rect.x}px`;
+    btn.style.top = `${pn.rect.y}px`;
+    btn.style.width = `${pn.rect.w}px`;
+    btn.style.height = `${pn.rect.h}px`;
+    const head = document.createElement("div");
+    head.className = "wv-node-head";
+    if (n.visual_key && renderNodeVisual) {
+      const visEl = document.createElement("div");
+      visEl.className = "wv-node-visual";
+      const cleanup = renderNodeVisual(n, visEl);
+      if (typeof cleanup === "function")
+        visualCleanups.push(cleanup);
+      head.appendChild(visEl);
+    }
+    const body = document.createElement("div");
+    body.className = "wv-node-body";
+    const labelEl = document.createElement("div");
+    labelEl.className = "wv-node-label";
+    labelEl.textContent = n.label;
+    body.appendChild(labelEl);
+    if (n.summary && n.kind !== "decision") {
+      const sumEl = document.createElement("div");
+      sumEl.className = "wv-node-summary";
+      sumEl.textContent = n.summary;
+      body.appendChild(sumEl);
+    }
+    head.appendChild(body);
+    btn.appendChild(head);
+    if (n.kind === "ensemble" && n.members && n.members.length > 0) {
+      const row = document.createElement("div");
+      row.className = "wv-ensemble-row";
+      n.members.forEach((m, idx) => {
+        if (idx > 0) {
+          const plus = document.createElement("span");
+          plus.className = "wv-member-plus";
+          plus.textContent = "+";
+          row.appendChild(plus);
+        }
+        const chip = document.createElement("span");
+        chip.className = "wv-member-chip";
+        chip.textContent = m;
+        row.appendChild(chip);
+      });
+      btn.appendChild(row);
+    }
+    const liveNode = live?.nodes?.[n.id];
+    const badgesWrap = document.createElement("div");
+    badgesWrap.className = "wv-node-badges";
+    if (n.badges) {
+      for (const b of n.badges.slice(0, 2)) {
+        const bEl = document.createElement("span");
+        bEl.className = "wv-badge";
+        bEl.textContent = b;
+        badgesWrap.appendChild(bEl);
+      }
+    }
+    if (liveNode?.badge) {
+      const lb = document.createElement("span");
+      lb.className = "wv-badge";
+      lb.textContent = liveNode.badge;
+      badgesWrap.appendChild(lb);
+    }
+    if (n.inline_fallback) {
+      const fb = document.createElement("span");
+      fb.className = "wv-badge wv-badge-fallback";
+      fb.textContent = `Fallback: ${n.inline_fallback.label}`;
+      badgesWrap.appendChild(fb);
+    }
+    if (n.standby) {
+      const sb = document.createElement("span");
+      sb.className = "wv-badge";
+      sb.textContent = "Standby";
+      badgesWrap.appendChild(sb);
+    }
+    if (n.notify) {
+      const nf = document.createElement("span");
+      nf.className = "wv-badge";
+      nf.textContent = n.notify;
+      badgesWrap.appendChild(nf);
+    }
+    if (n.drill_to && !pn.isPortal) {
+      const dr = document.createElement("span");
+      dr.className = "wv-badge wv-badge-drill";
+      dr.textContent = "Open ->";
+      badgesWrap.appendChild(dr);
+    }
+    if (badgesWrap.childNodes.length > 0) {
+      btn.appendChild(badgesWrap);
+    }
+    if (liveNode?.status) {
+      const dot = document.createElement("span");
+      dot.className = "wv-live-dot";
+      dot.setAttribute("data-live-status", liveNode.status);
+      dot.setAttribute("aria-label", `Status: ${liveNode.status}`);
+      btn.appendChild(dot);
+    }
+    btn.addEventListener("click", (e) => {
+      e.stopPropagation();
+      onNodeClick(pn, btn);
+    });
+    nodesLayer.appendChild(btn);
+  }
+  for (const g of scene.guards) {
+    const box = document.createElement("div");
+    box.className = "wv-guard-box";
+    box.setAttribute("role", "button");
+    box.setAttribute("tabindex", "0");
+    box.style.left = `${g.rect.x}px`;
+    box.style.top = `${g.rect.y}px`;
+    box.style.width = `${g.rect.w}px`;
+    box.style.minHeight = `${g.rect.h}px`;
+    const title = document.createElement("div");
+    title.className = "wv-guard-title";
+    title.textContent = `${g.label} (${g.items.length})`;
+    box.appendChild(title);
+    const ul = document.createElement("ul");
+    ul.className = "wv-guard-list";
+    for (const item of g.items) {
+      const li = document.createElement("li");
+      li.textContent = item;
+      ul.appendChild(li);
+    }
+    box.appendChild(ul);
+    const hostPlaced = scene.nodes.find((n) => n.id === g.hostNodeId);
+    if (hostPlaced) {
+      box.addEventListener("click", (e) => {
+        e.stopPropagation();
+        onNodeClick(hostPlaced, box);
+      });
+    }
+    nodesLayer.appendChild(box);
+  }
+  for (const ps of scene.strips) {
+    const el = document.createElement("div");
+    el.className = "wv-world-strip";
+    el.setAttribute("role", "button");
+    el.setAttribute("tabindex", "0");
+    el.setAttribute("data-kind", ps.strip.kind);
+    el.setAttribute("data-wv-strip", ps.id);
+    el.style.left = `${ps.rect.x}px`;
+    el.style.top = `${ps.rect.y}px`;
+    el.style.width = `${ps.rect.w}px`;
+    el.style.minHeight = `${ps.rect.h}px`;
+    const left = document.createElement("div");
+    const lbl = document.createElement("div");
+    lbl.className = "wv-world-strip-label";
+    lbl.textContent = ps.strip.label;
+    left.appendChild(lbl);
+    if (ps.strip.summary) {
+      const sub = document.createElement("div");
+      sub.className = "wv-world-strip-sub";
+      sub.textContent = ps.strip.summary;
+      left.appendChild(sub);
+    }
+    el.appendChild(left);
+    if (ps.strip.cadence) {
+      const cad = document.createElement("span");
+      cad.className = "wv-world-strip-cadence";
+      cad.textContent = ps.strip.cadence;
+      el.appendChild(cad);
+    }
+    el.addEventListener("click", (e) => {
+      e.stopPropagation();
+      onStripClick(ps.strip);
+    });
+    nodesLayer.appendChild(el);
+  }
+}
+function renderToolbar(p) {
+  const { toolbar, doc, scene, stack } = p;
+  toolbar.textContent = "";
+  const left = document.createElement("div");
+  left.className = "wv-toolbar-left";
+  if (p.showBreadcrumbs) {
+    const nav = document.createElement("nav");
+    nav.className = "wv-breadcrumbs";
+    nav.setAttribute("aria-label", "Workflow navigation");
+    stack.forEach((crumb, idx) => {
+      if (idx > 0) {
+        const sep = document.createElement("span");
+        sep.className = "wv-crumb-sep";
+        sep.textContent = "/";
+        nav.appendChild(sep);
+      }
+      if (idx < stack.length - 1) {
+        const btn = document.createElement("button");
+        btn.type = "button";
+        btn.className = "wv-crumb-btn";
+        btn.textContent = crumb.label;
+        btn.addEventListener("click", () => p.onCrumbClick(idx));
+        nav.appendChild(btn);
+      } else {
+        const cur = document.createElement("span");
+        cur.className = "wv-crumb-current";
+        cur.textContent = crumb.label;
+        nav.appendChild(cur);
+      }
+    });
+    left.appendChild(nav);
+  }
+  if (doc.status || doc.cadence) {
+    const meta = document.createElement("div");
+    meta.className = "wv-doc-meta";
+    if (doc.status) {
+      const pill = document.createElement("span");
+      pill.className = "wv-status-pill";
+      pill.setAttribute("data-state", doc.status.state);
+      const dot = document.createElement("span");
+      dot.className = "wv-status-dot";
+      pill.appendChild(dot);
+      pill.appendChild(document.createTextNode(doc.status.label));
+      meta.appendChild(pill);
+    }
+    if (doc.cadence) {
+      const cad = document.createElement("span");
+      cad.className = "wv-cadence-text";
+      cad.textContent = doc.cadence;
+      meta.appendChild(cad);
+    }
+    left.appendChild(meta);
+  }
+  if (doc.tabs && doc.tabs.length > 1) {
+    const tabs = document.createElement("div");
+    tabs.className = "wv-tabs";
+    tabs.setAttribute("role", "tablist");
+    for (const tab of doc.tabs) {
+      const btn = document.createElement("button");
+      btn.type = "button";
+      btn.className = "wv-tab-btn";
+      btn.setAttribute("role", "tab");
+      btn.setAttribute("aria-selected", tab.view_id === scene.view.id ? "true" : "false");
+      btn.textContent = tab.label;
+      btn.addEventListener("click", () => p.onTabClick(tab.view_id));
+      tabs.appendChild(btn);
+    }
+    left.appendChild(tabs);
+  }
+  const right = document.createElement("div");
+  right.className = "wv-toolbar-right";
+  const zoomGroup = document.createElement("div");
+  zoomGroup.className = "wv-btn-group";
+  const zOut = document.createElement("button");
+  zOut.type = "button";
+  zOut.className = "wv-btn";
+  zOut.setAttribute("aria-label", "Zoom out");
+  zOut.textContent = "-";
+  zOut.addEventListener("click", p.onZoomOut);
+  const zRead = document.createElement("button");
+  zRead.type = "button";
+  zRead.className = "wv-btn wv-zoom-readout";
+  zRead.setAttribute("data-wv-zoom-readout", "");
+  zRead.setAttribute("aria-label", "Reset zoom to fit");
+  zRead.textContent = `${Math.round(p.camera.scale * 100)}%`;
+  zRead.addEventListener("click", p.onFit);
+  const zIn = document.createElement("button");
+  zIn.type = "button";
+  zIn.className = "wv-btn";
+  zIn.setAttribute("aria-label", "Zoom in");
+  zIn.textContent = "+";
+  zIn.addEventListener("click", p.onZoomIn);
+  const fitBtn = document.createElement("button");
+  fitBtn.type = "button";
+  fitBtn.className = "wv-btn";
+  fitBtn.textContent = "Fit";
+  fitBtn.addEventListener("click", p.onFit);
+  zoomGroup.appendChild(zOut);
+  zoomGroup.appendChild(zRead);
+  zoomGroup.appendChild(zIn);
+  zoomGroup.appendChild(fitBtn);
+  right.appendChild(zoomGroup);
+  if (scene.view.intersections && scene.view.intersections.length > 0) {
+    const ixBtn = document.createElement("button");
+    ixBtn.type = "button";
+    ixBtn.className = "wv-btn";
+    ixBtn.setAttribute("aria-pressed", p.showIntersections ? "true" : "false");
+    ixBtn.textContent = "Intersections";
+    ixBtn.addEventListener("click", p.onToggleIntersections);
+    right.appendChild(ixBtn);
+  }
+  if (scene.view.layout === "flow") {
+    const trBtn = document.createElement("button");
+    trBtn.type = "button";
+    trBtn.className = "wv-btn";
+    trBtn.setAttribute("aria-pressed", p.traceActive ? "true" : "false");
+    trBtn.textContent = "Trace";
+    trBtn.addEventListener("click", p.onToggleTrace);
+    right.appendChild(trBtn);
+  }
+  if (scene.view.examples && scene.view.examples.length > 0) {
+    const exBtn = document.createElement("button");
+    exBtn.type = "button";
+    exBtn.className = "wv-btn";
+    exBtn.setAttribute("data-wv-example-btn", "");
+    exBtn.setAttribute("aria-pressed", p.activeExampleId ? "true" : "false");
+    exBtn.textContent = p.activeExampleId ? "Stop example" : "Show example";
+    exBtn.addEventListener("click", () => {
+      if (p.activeExampleId)
+        p.onPlayExample(null);
+      else
+        p.onPlayExample(scene.view.examples[0].id);
+    });
+    right.appendChild(exBtn);
+  }
+  if (p.hasSplitPanel) {
+    const panBtn = document.createElement("button");
+    panBtn.type = "button";
+    panBtn.className = "wv-btn";
+    panBtn.textContent = p.panelExpanded ? "Expand canvas" : "Show panel";
+    panBtn.addEventListener("click", p.onTogglePanel);
+    right.appendChild(panBtn);
+  }
+  const printBtn = document.createElement("button");
+  printBtn.type = "button";
+  printBtn.className = "wv-btn";
+  printBtn.textContent = "Print";
+  printBtn.addEventListener("click", p.onPrint);
+  right.appendChild(printBtn);
+  toolbar.appendChild(left);
+  toolbar.appendChild(right);
+}
+function renderBottomRail(params) {
+  const { container, scene, showLegend, activeSafetyItemId, onSafetyItemClick } = params;
+  container.textContent = "";
+  const safetyStrips = scene.globalStrips.filter((s) => s.kind === "safety");
+  const noticeStrips = scene.globalStrips.filter((s) => s.kind === "notice");
+  const controlStrips = scene.globalStrips.filter((s) => s.kind === "control");
+  for (const st of controlStrips) {
+    const bar = document.createElement("div");
+    bar.className = "wv-notice-footer";
+    bar.style.background = "var(--wv-tone-judgment-bg)";
+    bar.style.color = "var(--wv-tone-judgment)";
+    const lbl = document.createElement("strong");
+    lbl.textContent = st.label;
+    bar.appendChild(lbl);
+    if (st.cadence) {
+      const cad = document.createElement("span");
+      cad.className = "wv-cadence-text";
+      cad.textContent = st.cadence;
+      bar.appendChild(cad);
+    }
+    container.appendChild(bar);
+  }
+  for (const st of safetyStrips) {
+    const rail = document.createElement("div");
+    rail.className = "wv-safety-rail";
+    rail.setAttribute("data-wv-safety-rail", st.id);
+    const title = document.createElement("span");
+    title.className = "wv-safety-title";
+    title.textContent = st.label;
+    rail.appendChild(title);
+    for (const item of st.items ?? []) {
+      const chip = document.createElement("button");
+      chip.type = "button";
+      chip.className = "wv-safety-chip";
+      chip.setAttribute("data-wv-safety-item", item.id);
+      chip.setAttribute("aria-pressed", activeSafetyItemId === item.id ? "true" : "false");
+      chip.textContent = item.label;
+      chip.addEventListener("click", () => onSafetyItemClick(st, item));
+      rail.appendChild(chip);
+    }
+    container.appendChild(rail);
+  }
+  const hasTrigger = scene.nodes.some((n) => n.node.kind === "trigger");
+  const hasBoundary = scene.zones.some((z) => z.zone.kind === "boundary");
+  const hasDecision = scene.nodes.some((n) => n.node.kind === "decision");
+  const hasInternal = scene.nodes.some((n) => n.node.tone === "internal" || n.node.kind === "step");
+  if (showLegend || noticeStrips.length > 0) {
+    const foot = document.createElement("div");
+    foot.className = "wv-notice-footer";
+    if (showLegend) {
+      const leg = document.createElement("div");
+      leg.className = "wv-legend";
+      const addItem = (kind, label) => {
+        const it = document.createElement("span");
+        it.className = "wv-legend-item";
+        const sw = document.createElement("span");
+        sw.className = "wv-legend-swatch";
+        sw.setAttribute("data-kind", kind);
+        it.appendChild(sw);
+        it.appendChild(document.createTextNode(label));
+        leg.appendChild(it);
+      };
+      if (hasTrigger)
+        addItem("trigger", "Trigger");
+      if (hasInternal)
+        addItem("internal", "Primary Step");
+      if (hasBoundary)
+        addItem("external", "External Boundary");
+      if (hasDecision)
+        addItem("decision", "Decision Gate");
+      if (leg.childNodes.length > 0)
+        foot.appendChild(leg);
+    }
+    for (const nt of noticeStrips) {
+      const span = document.createElement("span");
+      span.setAttribute("data-wv-notice", nt.id);
+      span.textContent = nt.summary ? `${nt.label}: ${nt.summary}` : nt.label;
+      foot.appendChild(span);
+    }
+    if (foot.childNodes.length > 0)
+      container.appendChild(foot);
+  }
+}
+function renderInspector(params) {
+  const { container, viewport, payload, doc } = params;
+  container.textContent = "";
+  if (!payload) {
+    container.style.display = "none";
+    return;
+  }
+  container.style.display = "flex";
+  const head = document.createElement("div");
+  head.className = "wv-inspector-head";
+  const headLeft = document.createElement("div");
+  const title = document.createElement("div");
+  title.className = "wv-inspector-title";
+  title.textContent = payload.title;
+  headLeft.appendChild(title);
+  const meta = document.createElement("div");
+  meta.className = "wv-inspector-meta";
+  for (const b of payload.badges ?? []) {
+    const chip = document.createElement("span");
+    chip.className = "wv-badge";
+    chip.textContent = b;
+    meta.appendChild(chip);
+  }
+  if (payload.node?.actor && doc.actors?.[payload.node.actor]) {
+    const ac = document.createElement("span");
+    ac.className = "wv-badge";
+    ac.textContent = doc.actors[payload.node.actor].label;
+    meta.appendChild(ac);
+  }
+  if (meta.childNodes.length > 0)
+    headLeft.appendChild(meta);
+  const closeBtn = document.createElement("button");
+  closeBtn.type = "button";
+  closeBtn.className = "wv-inspector-close";
+  closeBtn.setAttribute("aria-label", "Close details");
+  closeBtn.textContent = "x";
+  closeBtn.addEventListener("click", params.onClose);
+  head.appendChild(headLeft);
+  head.appendChild(closeBtn);
+  container.appendChild(head);
+  const detail = payload.node?.detail ?? payload.safetyItem?.detail ?? payload.strip?.detail;
+  if (payload.subtitle || detail?.summary) {
+    const p = document.createElement("div");
+    p.style.color = "var(--wv-ink-muted)";
+    p.style.lineHeight = "1.45";
+    p.textContent = detail?.summary ?? payload.subtitle ?? "";
+    container.appendChild(p);
+  }
+  if (payload.safetyItem) {
+    const sec = document.createElement("div");
+    sec.className = "wv-inspector-section";
+    const grid = document.createElement("div");
+    grid.className = "wv-facts-grid";
+    if (payload.safetyItem.trigger) {
+      const l = document.createElement("span");
+      l.className = "wv-fact-label";
+      l.textContent = "Trigger";
+      const v = document.createElement("span");
+      v.className = "wv-fact-value";
+      v.textContent = payload.safetyItem.trigger;
+      grid.appendChild(l);
+      grid.appendChild(v);
+    }
+    if (payload.safetyItem.recovery) {
+      const l = document.createElement("span");
+      l.className = "wv-fact-label";
+      l.textContent = "Recovery";
+      const v = document.createElement("span");
+      v.className = "wv-fact-value";
+      v.textContent = payload.safetyItem.recovery;
+      grid.appendChild(l);
+      grid.appendChild(v);
+    }
+    sec.appendChild(grid);
+    container.appendChild(sec);
+  }
+  if (payload.node?.change_mark) {
+    const sec = document.createElement("div");
+    sec.className = "wv-inspector-section";
+    const h = document.createElement("div");
+    h.className = "wv-inspector-heading";
+    h.textContent = `Plan Change (${payload.node.change_mark.kind})`;
+    const txt = document.createElement("div");
+    txt.textContent = payload.node.change_mark.explanation;
+    sec.appendChild(h);
+    sec.appendChild(txt);
+    container.appendChild(sec);
+  }
+  if (payload.node?.inline_fallback || detail?.fallback) {
+    const sec = document.createElement("div");
+    sec.className = "wv-inspector-section";
+    const h = document.createElement("div");
+    h.className = "wv-inspector-heading";
+    h.textContent = "Backup Plan";
+    const txt = document.createElement("div");
+    txt.textContent = detail?.fallback ?? `${payload.node?.inline_fallback?.label}: ${payload.node?.inline_fallback?.summary}`;
+    sec.appendChild(h);
+    sec.appendChild(txt);
+    container.appendChild(sec);
+  }
+  if (detail?.bullets && detail.bullets.length > 0) {
+    const sec = document.createElement("div");
+    sec.className = "wv-inspector-section";
+    const h = document.createElement("div");
+    h.className = "wv-inspector-heading";
+    h.textContent = "How It Runs";
+    const ul = document.createElement("ul");
+    ul.className = "wv-inspector-list";
+    for (const b of detail.bullets) {
+      const li = document.createElement("li");
+      li.textContent = b;
+      ul.appendChild(li);
+    }
+    sec.appendChild(h);
+    sec.appendChild(ul);
+    container.appendChild(sec);
+  }
+  if (detail?.rules && detail.rules.length > 0) {
+    const sec = document.createElement("div");
+    sec.className = "wv-inspector-section";
+    const h = document.createElement("div");
+    h.className = "wv-inspector-heading";
+    h.textContent = "Rules Evaluated";
+    const ul = document.createElement("ul");
+    ul.className = "wv-inspector-list";
+    for (const r of detail.rules) {
+      const li = document.createElement("li");
+      li.textContent = r.binds ? `${r.label} (${r.binds})` : r.label;
+      ul.appendChild(li);
+    }
+    sec.appendChild(h);
+    sec.appendChild(ul);
+    container.appendChild(sec);
+  }
+  if (detail?.effects && detail.effects.length > 0) {
+    const sec = document.createElement("div");
+    sec.className = "wv-inspector-section";
+    const h = document.createElement("div");
+    h.className = "wv-inspector-heading";
+    h.textContent = "Effects & Writes";
+    const ul = document.createElement("ul");
+    ul.className = "wv-inspector-list";
+    for (const ef of detail.effects) {
+      const li = document.createElement("li");
+      li.textContent = ef;
+      ul.appendChild(li);
+    }
+    sec.appendChild(h);
+    sec.appendChild(ul);
+    container.appendChild(sec);
+  }
+  if (detail?.facts && detail.facts.length > 0) {
+    const sec = document.createElement("div");
+    sec.className = "wv-inspector-section";
+    const h = document.createElement("div");
+    h.className = "wv-inspector-heading";
+    h.textContent = "Facts";
+    const grid = document.createElement("div");
+    grid.className = "wv-facts-grid";
+    for (const f of detail.facts) {
+      const fl = document.createElement("span");
+      fl.className = "wv-fact-label";
+      fl.textContent = f.label;
+      const fv = document.createElement("span");
+      fv.className = "wv-fact-value";
+      fv.textContent = f.value;
+      grid.appendChild(fl);
+      grid.appendChild(fv);
+    }
+    sec.appendChild(h);
+    sec.appendChild(grid);
+    container.appendChild(sec);
+  }
+  if (detail?.source && detail.source.length > 0) {
+    const sec = document.createElement("div");
+    sec.className = "wv-inspector-section";
+    const h = document.createElement("div");
+    h.className = "wv-inspector-heading";
+    h.textContent = "Code Anchors";
+    const ul = document.createElement("ul");
+    ul.className = "wv-inspector-list";
+    for (const s of detail.source) {
+      const li = document.createElement("li");
+      li.style.fontFamily = "var(--wv-font-mono)";
+      li.style.fontSize = "10.5px";
+      li.textContent = s.symbol ? `${s.path} :: ${s.symbol}` : s.path;
+      ul.appendChild(li);
+    }
+    sec.appendChild(h);
+    sec.appendChild(ul);
+    container.appendChild(sec);
+  }
+  if (detail?.links && detail.links.length > 0) {
+    const sec = document.createElement("div");
+    sec.className = "wv-inspector-section";
+    const h = document.createElement("div");
+    h.className = "wv-inspector-heading";
+    h.textContent = "References";
+    const row = document.createElement("div");
+    row.style.display = "flex";
+    row.style.flexWrap = "wrap";
+    row.style.gap = "6px";
+    for (const lnk of detail.links) {
+      const resolved = params.resolveRef?.(lnk.ref);
+      const btn = document.createElement("button");
+      btn.type = "button";
+      btn.className = "wv-btn";
+      btn.textContent = resolved?.label ?? lnk.label;
+      btn.addEventListener("click", () => params.onOpenRef(lnk.ref, payload.node?.id));
+      row.appendChild(btn);
+    }
+    sec.appendChild(h);
+    sec.appendChild(row);
+    container.appendChild(sec);
+  }
+  if (payload.node && params.renderDetailExtras) {
+    const extras = document.createElement("div");
+    extras.className = "wv-inspector-section";
+    params.renderDetailExtras(payload.node, extras);
+    if (extras.childNodes.length > 0)
+      container.appendChild(extras);
+  }
+  const actions = document.createElement("div");
+  actions.className = "wv-inspector-actions";
+  if (payload.node?.drill_to) {
+    const drillBtn = document.createElement("button");
+    drillBtn.type = "button";
+    drillBtn.className = "wv-btn wv-btn-primary";
+    drillBtn.textContent = "Open Workflow";
+    drillBtn.addEventListener("click", () => {
+      const d = payload.node.drill_to;
+      params.onDrill(d.target, d.view_id, d.focus_node_id);
+    });
+    actions.appendChild(drillBtn);
+  }
+  if (payload.node && !payload.placedNode?.isPortal) {
+    const traceBtn = document.createElement("button");
+    traceBtn.type = "button";
+    traceBtn.className = "wv-btn";
+    traceBtn.textContent = "Trace Paths";
+    traceBtn.addEventListener("click", () => params.onTrace(payload.node.id));
+    actions.appendChild(traceBtn);
+  }
+  if (actions.childNodes.length > 0) {
+    container.appendChild(actions);
+  }
+  const vpBox = viewport.getBoundingClientRect();
+  const cardW = Math.min(340, Math.max(240, vpBox.width - 24));
+  let left = vpBox.width - cardW - 14;
+  let top = 14;
+  if (payload.anchorRect) {
+    const relRight = payload.anchorRect.right - vpBox.left;
+    const relLeft = payload.anchorRect.left - vpBox.left;
+    const relTop = payload.anchorRect.top - vpBox.top;
+    if (relRight + 12 + cardW <= vpBox.width - 8) {
+      left = relRight + 12;
+    } else if (relLeft - 12 - cardW >= 8) {
+      left = relLeft - 12 - cardW;
+    } else {
+      left = Math.max(12, Math.min(vpBox.width - cardW - 12, relLeft));
+    }
+    top = Math.max(12, Math.min(vpBox.height - 220, relTop));
+  }
+  container.style.left = `${Math.round(left)}px`;
+  container.style.top = `${Math.round(top)}px`;
+}
+
+// src/dom/split-view.ts
+function formatKpiValue(kpi, live) {
+  const liveItem = live?.kpis?.[kpi.id];
+  if (liveItem?.unavailable) {
+    return { text: "Unavailable", tag: "Telemetry offline", statusClass: "" };
+  }
+  if (liveItem && liveItem.value !== undefined) {
+    let valStr = String(liveItem.value);
+    if (typeof liveItem.value === "number") {
+      if (kpi.unit === "percent")
+        valStr = `${liveItem.value}%`;
+      else if (kpi.unit === "currency")
+        valStr = `$${liveItem.value.toLocaleString("en-US")}`;
+      else if (kpi.unit === "count")
+        valStr = liveItem.value.toLocaleString("en-US");
+    }
+    const statusClass = liveItem.status === "ok" ? "wv-kpi-status-ok" : liveItem.status === "warn" ? "wv-kpi-status-warn" : liveItem.status === "bad" ? "wv-kpi-status-bad" : "";
+    return { text: valStr, tag: liveItem.delta ?? "Live", statusClass };
+  }
+  if (kpi.default_display) {
+    return { text: kpi.default_display, tag: "Example", statusClass: "" };
+  }
+  return { text: "Unavailable", tag: "No live feed", statusClass: "" };
+}
+function createFallbackPanelSlot(ctx) {
+  let state = {
+    doc: ctx.doc,
+    view: ctx.view,
+    panel: ctx.panel,
+    live: ctx.live,
+    selectedNodeId: ctx.selectedNodeId
+  };
+  let activeConfirmId = null;
+  let activeKpiId = null;
+  let activeTabId = ctx.panel.tabs?.[0]?.id ?? null;
+  const render = () => {
+    const { container } = ctx;
+    container.textContent = "";
+    const { panel, live, selectedNodeId } = state;
+    const head = document.createElement("div");
+    head.className = "wv-panel-header";
+    const titleWrap = document.createElement("div");
+    titleWrap.className = "wv-panel-title-wrap";
+    const eyebrow = document.createElement("span");
+    eyebrow.className = "wv-panel-eyebrow";
+    eyebrow.textContent = `Panel · ${panel.entity_ref}`;
+    titleWrap.appendChild(eyebrow);
+    if (panel.rule_scope) {
+      const scopeBadge = document.createElement("span");
+      scopeBadge.className = "wv-badge";
+      scopeBadge.textContent = `Rules: ${panel.rule_scope}`;
+      titleWrap.appendChild(scopeBadge);
+    }
+    if (live?.trust) {
+      const trust = document.createElement("span");
+      trust.className = "wv-badge";
+      trust.textContent = `Sync: ${live.trust.state}`;
+      titleWrap.appendChild(trust);
+    }
+    head.appendChild(titleWrap);
+    if (panel.tabs && panel.tabs.length > 0) {
+      const tabs = document.createElement("div");
+      tabs.className = "wv-tabs";
+      tabs.setAttribute("role", "tablist");
+      for (const tab of panel.tabs) {
+        const btn = document.createElement("button");
+        btn.type = "button";
+        btn.className = "wv-tab-btn";
+        btn.setAttribute("role", "tab");
+        btn.setAttribute("aria-selected", tab.id === activeTabId ? "true" : "false");
+        btn.textContent = tab.label;
+        btn.addEventListener("click", () => {
+          activeTabId = tab.id;
+          render();
+        });
+        tabs.appendChild(btn);
+      }
+      head.appendChild(tabs);
+    }
+    container.appendChild(head);
+    const grid = document.createElement("div");
+    grid.className = "wv-kpi-grid";
+    grid.setAttribute("data-wv-kpi-grid", "");
+    for (const kpi of panel.kpis) {
+      const card = document.createElement("button");
+      card.type = "button";
+      card.className = "wv-kpi-card";
+      card.setAttribute("data-wv-kpi", kpi.id);
+      const isLinked = activeKpiId === kpi.id || !!selectedNodeId && !!kpi.targets && kpi.targets.includes(selectedNodeId);
+      if (isLinked)
+        card.setAttribute("data-linked", "true");
+      const lbl = document.createElement("div");
+      lbl.className = "wv-kpi-label";
+      lbl.textContent = kpi.label;
+      card.appendChild(lbl);
+      const formatted = formatKpiValue(kpi, live);
+      const val = document.createElement("div");
+      val.className = `wv-kpi-value ${formatted.statusClass}`.trim();
+      val.textContent = formatted.text;
+      card.appendChild(val);
+      const meta = document.createElement("div");
+      meta.className = "wv-kpi-meta";
+      const leftMeta = document.createElement("span");
+      const rangeParts = [];
+      if (kpi.window)
+        rangeParts.push(kpi.window);
+      if (kpi.floor !== undefined)
+        rangeParts.push(`min ${kpi.floor}`);
+      if (kpi.ceiling !== undefined)
+        rangeParts.push(`max ${kpi.ceiling}`);
+      leftMeta.textContent = rangeParts.join(" · ") || kpi.unit;
+      const rightMeta = document.createElement("span");
+      rightMeta.textContent = formatted.tag;
+      meta.appendChild(leftMeta);
+      meta.appendChild(rightMeta);
+      card.appendChild(meta);
+      const targets = kpi.targets ?? [];
+      card.addEventListener("mouseenter", () => {
+        if (targets.length > 0 && !activeKpiId)
+          ctx.onHighlight(targets);
+      });
+      card.addEventListener("mouseleave", () => {
+        if (!activeKpiId)
+          ctx.onHighlight(null);
+      });
+      card.addEventListener("click", () => {
+        if (activeKpiId === kpi.id) {
+          activeKpiId = null;
+          ctx.onHighlight(null);
+        } else {
+          activeKpiId = kpi.id;
+          ctx.onHighlight(targets.length > 0 ? targets : null);
+        }
+        render();
+      });
+      grid.appendChild(card);
+    }
+    container.appendChild(grid);
+    const hasControls = panel.controls && panel.controls.length > 0;
+    const hasLimits = panel.limits && panel.limits.length > 0;
+    if (hasControls || hasLimits) {
+      const sectionRow = document.createElement("div");
+      sectionRow.className = "wv-panel-section-row";
+      if (hasControls && panel.controls) {
+        const block = document.createElement("div");
+        block.className = "wv-panel-block";
+        const title = document.createElement("div");
+        title.className = "wv-panel-block-title";
+        title.textContent = "Localized Controls";
+        block.appendChild(title);
+        const list = document.createElement("div");
+        list.className = "wv-controls-list";
+        for (const ctrl of panel.controls) {
+          const row = document.createElement("div");
+          row.className = "wv-control-row";
+          row.setAttribute("data-wv-control", ctrl.id);
+          const btn = document.createElement("button");
+          btn.type = "button";
+          btn.className = ctrl.kind === "stop-resume" ? "wv-btn wv-btn-danger" : "wv-btn";
+          btn.textContent = ctrl.label;
+          btn.addEventListener("mouseenter", () => {
+            if (ctrl.targets?.length)
+              ctx.onHighlight(ctrl.targets);
+          });
+          btn.addEventListener("mouseleave", () => {
+            if (!activeKpiId)
+              ctx.onHighlight(null);
+          });
+          btn.addEventListener("click", () => {
+            activeConfirmId = activeConfirmId === ctrl.id ? null : ctrl.id;
+            render();
+          });
+          row.appendChild(btn);
+          if (activeConfirmId === ctrl.id) {
+            const confirmBox = document.createElement("div");
+            confirmBox.className = "wv-confirm-box";
+            const promptEl = document.createElement("div");
+            promptEl.textContent = ctrl.confirm_prompt;
+            confirmBox.appendChild(promptEl);
+            const actions = document.createElement("div");
+            actions.className = "wv-confirm-actions";
+            const yesBtn = document.createElement("button");
+            yesBtn.type = "button";
+            yesBtn.className = "wv-btn wv-btn-primary";
+            yesBtn.textContent = "Confirm";
+            yesBtn.addEventListener("click", () => {
+              activeConfirmId = null;
+              ctx.onAction({
+                controlId: ctrl.id,
+                kind: ctrl.kind,
+                entityRef: panel.entity_ref,
+                confirmed: true
+              });
+              render();
+            });
+            const cancelBtn = document.createElement("button");
+            cancelBtn.type = "button";
+            cancelBtn.className = "wv-btn";
+            cancelBtn.textContent = "Cancel";
+            cancelBtn.addEventListener("click", () => {
+              activeConfirmId = null;
+              render();
+            });
+            actions.appendChild(yesBtn);
+            actions.appendChild(cancelBtn);
+            confirmBox.appendChild(actions);
+            row.appendChild(confirmBox);
+          }
+          list.appendChild(row);
+        }
+        block.appendChild(list);
+        sectionRow.appendChild(block);
+      }
+      if (hasLimits && panel.limits) {
+        const block = document.createElement("div");
+        block.className = "wv-panel-block";
+        const title = document.createElement("div");
+        title.className = "wv-panel-block-title";
+        title.textContent = "Guardrail Limits";
+        block.appendChild(title);
+        const table = document.createElement("table");
+        table.className = "wv-limits-table";
+        const tbody = document.createElement("tbody");
+        for (const lim of panel.limits) {
+          const tr = document.createElement("tr");
+          const td1 = document.createElement("td");
+          td1.textContent = lim.label;
+          const td2 = document.createElement("td");
+          td2.className = "wv-limits-val";
+          td2.textContent = lim.default_value ? `${lim.default_value} (${lim.unit})` : lim.unit;
+          tr.appendChild(td1);
+          tr.appendChild(td2);
+          if (lim.targets?.length) {
+            tr.style.cursor = "pointer";
+            tr.addEventListener("mouseenter", () => ctx.onHighlight(lim.targets));
+            tr.addEventListener("mouseleave", () => {
+              if (!activeKpiId)
+                ctx.onHighlight(null);
+            });
+          }
+          tbody.appendChild(tr);
+        }
+        table.appendChild(tbody);
+        block.appendChild(table);
+        sectionRow.appendChild(block);
+      }
+      container.appendChild(sectionRow);
+    }
+  };
+  render();
+  return {
+    update(next) {
+      state = next;
+      render();
+    },
+    destroy() {
+      ctx.container.textContent = "";
+    }
+  };
+}
+function createSplitDivider(splitContainer, canvasPane, initialRatio, onResize) {
+  const divider = document.createElement("div");
+  divider.className = "wv-split-divider";
+  divider.setAttribute("role", "separator");
+  divider.setAttribute("aria-orientation", "horizontal");
+  divider.setAttribute("aria-label", "Resize workflow and panel split");
+  let ratio = Math.max(0.35, Math.min(0.75, initialRatio));
+  const applyRatio = () => {
+    canvasPane.style.height = `${(ratio * 100).toFixed(1)}%`;
+    onResize();
+  };
+  let dragging = false;
+  const onPointerDown = (e) => {
+    dragging = true;
+    try {
+      divider.setPointerCapture(e.pointerId);
+    } catch {}
+    e.preventDefault();
+  };
+  const onPointerMove = (e) => {
+    if (!dragging)
+      return;
+    const box = splitContainer.getBoundingClientRect();
+    if (box.height <= 0)
+      return;
+    const next = (e.clientY - box.top) / box.height;
+    ratio = Math.max(0.35, Math.min(0.75, next));
+    applyRatio();
+  };
+  const onPointerUp = () => {
+    dragging = false;
+  };
+  divider.addEventListener("pointerdown", onPointerDown);
+  window.addEventListener("pointermove", onPointerMove);
+  window.addEventListener("pointerup", onPointerUp);
+  applyRatio();
+  return {
+    el: divider,
+    setRatio(next) {
+      ratio = Math.max(0.35, Math.min(0.75, next));
+      applyRatio();
+    },
+    getRatio() {
+      return ratio;
+    },
+    destroy() {
+      divider.removeEventListener("pointerdown", onPointerDown);
+      window.removeEventListener("pointermove", onPointerMove);
+      window.removeEventListener("pointerup", onPointerUp);
+    }
+  };
+}
+
+// src/dom/mount.ts
+var mountCounter = 0;
+function computeSizeClass(width) {
+  if (width < 640)
+    return "compact";
+  if (width >= 1600)
+    return "wide";
+  return "regular";
+}
+function mountWorkflowViewer(container, options) {
+  const markerPrefix = `wv-${++mountCounter}`;
+  const interaction = options.interaction ?? "full";
+  const wheelMode = options.wheelMode ?? "zoom";
+  const showToolbar = options.showToolbar !== false;
+  const showBreadcrumbs = options.showBreadcrumbs !== false;
+  const showLegend = options.showLegend !== false;
+  const allowSplit = options.splitView !== false;
+  let catalog = composeCatalog(options.catalog ?? (options.document ? [options.document] : []));
+  let activeDocId = options.initialDocId ?? catalog.order[0] ?? "";
+  let activeDoc = catalog.docs.get(activeDocId);
+  let activeViewId = options.initialViewId ?? activeDoc?.root_view ?? "";
+  let liveState = options.live;
+  let theme = options.theme ?? "light";
+  let sizeClass = computeSizeClass(container.clientWidth || 1024);
+  let scene = null;
+  let camera = { tx: 0, ty: 0, scale: 1 };
+  let fitScale = 1;
+  let showIntersections = true;
+  let traceMode = false;
+  let tracedNodeId = null;
+  let selectedNodeId = null;
+  let inspectorPayload = null;
+  let activeSafetyItemId = null;
+  let externalHighlightIds = null;
+  let activeExampleId = null;
+  let exampleStepIdx = 0;
+  let panelExpanded = true;
+  const visualCleanups = [];
+  let navStack = [];
+  const initStack = () => {
+    if (!activeDoc)
+      return;
+    const view = activeDoc.views[activeViewId];
+    navStack = [{ docId: activeDoc.id, viewId: activeViewId, label: view?.title ?? activeDoc.title }];
+  };
+  initStack();
+  container.textContent = "";
+  const root = document.createElement("div");
+  root.className = "wv-root";
+  root.setAttribute("data-size", sizeClass);
+  const applyTheme = () => {
+    let resolved = theme;
+    if (theme === "auto") {
+      resolved = typeof window !== "undefined" && window.matchMedia?.("(prefers-color-scheme: dark)").matches ? "dark" : "light";
+    }
+    root.setAttribute("data-wv-theme", resolved);
+  };
+  applyTheme();
+  const splitEl = document.createElement("div");
+  splitEl.className = "wv-split";
+  const canvasPane = document.createElement("div");
+  canvasPane.className = "wv-canvas-pane";
+  const toolbarEl = document.createElement("div");
+  toolbarEl.className = "wv-toolbar";
+  if (!showToolbar)
+    toolbarEl.style.display = "none";
+  canvasPane.appendChild(toolbarEl);
+  const viewportEl = document.createElement("div");
+  viewportEl.className = "wv-viewport";
+  viewportEl.setAttribute("tabindex", "0");
+  viewportEl.setAttribute("role", "region");
+  const dotGrid = createDotGrid();
+  viewportEl.appendChild(dotGrid.el);
+  const stageEl = document.createElement("div");
+  stageEl.className = "wv-stage";
+  const svgLayer = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+  svgLayer.setAttribute("class", "wv-svg-layer");
+  svgLayer.setAttribute("aria-hidden", "true");
+  stageEl.appendChild(svgLayer);
+  const nodesLayer = document.createElement("div");
+  nodesLayer.className = "wv-nodes-layer";
+  stageEl.appendChild(nodesLayer);
+  const pillsLayer = document.createElement("div");
+  pillsLayer.className = "wv-pills-layer";
+  stageEl.appendChild(pillsLayer);
+  viewportEl.appendChild(stageEl);
+  const exampleBarEl = document.createElement("div");
+  exampleBarEl.className = "wv-example-bar";
+  exampleBarEl.style.display = "none";
+  viewportEl.appendChild(exampleBarEl);
+  const inspectorEl = document.createElement("div");
+  inspectorEl.className = "wv-inspector";
+  inspectorEl.style.display = "none";
+  viewportEl.appendChild(inspectorEl);
+  let guardBadgeEl = null;
+  if (interaction === "guarded") {
+    guardBadgeEl = document.createElement("button");
+    guardBadgeEl.type = "button";
+    guardBadgeEl.className = "wv-guard-badge";
+    guardBadgeEl.textContent = "Explore canvas";
+    viewportEl.appendChild(guardBadgeEl);
+  }
+  canvasPane.appendChild(viewportEl);
+  const bottomRailEl = document.createElement("div");
+  bottomRailEl.className = "wv-bottom-rail";
+  canvasPane.appendChild(bottomRailEl);
+  splitEl.appendChild(canvasPane);
+  const panelPane = document.createElement("div");
+  panelPane.className = "wv-panel-pane";
+  panelPane.style.display = "none";
+  root.appendChild(splitEl);
+  container.appendChild(root);
+  let splitDivider = null;
+  let panelHandle = null;
+  const getActiveView = () => activeDoc?.views[activeViewId];
+  const getEffectiveHighlight = () => {
+    if (activeExampleId && scene) {
+      const ex = scene.view.examples?.find((e) => e.id === activeExampleId);
+      if (ex && ex.batches.length > 0) {
+        const activeNodes = new Set;
+        for (let i = 0;i <= Math.min(exampleStepIdx, ex.batches.length - 1); i++) {
+          for (const id of ex.batches[i])
+            activeNodes.add(id);
+        }
+        return { nodes: activeNodes, edges: null };
+      }
+    }
+    if (tracedNodeId && scene) {
+      const tr = computeTraceHighlight(scene.view, tracedNodeId, "both");
+      return { nodes: tr.nodeIds, edges: tr.edgeIds };
+    }
+    if (externalHighlightIds && externalHighlightIds.size > 0) {
+      return { nodes: externalHighlightIds, edges: null };
+    }
+    return { nodes: null, edges: null };
+  };
+  const applyCameraTransform = () => {
+    stageEl.style.transform = `translate3d(${camera.tx.toFixed(2)}px, ${camera.ty.toFixed(2)}px, 0) scale(${camera.scale.toFixed(4)})`;
+    dotGrid.update(camera);
+    const readout = toolbarEl.querySelector("[data-wv-zoom-readout]");
+    if (readout)
+      readout.textContent = `${Math.round(camera.scale * 100)}%`;
+  };
+  const fitCamera = () => {
+    if (!scene)
+      return;
+    const rect = viewportEl.getBoundingClientRect();
+    const w = rect.width || container.clientWidth || 960;
+    const h = rect.height || container.clientHeight || 520;
+    const fitted = computeCameraFit(scene, { width: w, height: h, topInset: 0, bottomInset: 0 }, sizeClass);
+    fitScale = fitted.scale;
+    camera = fitted;
+    applyCameraTransform();
+  };
+  const updateExampleBar = () => {
+    exampleBarEl.textContent = "";
+    if (!activeExampleId || !scene) {
+      exampleBarEl.style.display = "none";
+      return;
+    }
+    const ex = scene.view.examples?.find((e) => e.id === activeExampleId);
+    if (!ex) {
+      exampleBarEl.style.display = "none";
+      return;
+    }
+    exampleBarEl.style.display = "inline-flex";
+    const lbl = document.createElement("span");
+    lbl.textContent = `${ex.label} (Step ${exampleStepIdx + 1}/${ex.batches.length})`;
+    exampleBarEl.appendChild(lbl);
+    const prevBtn = document.createElement("button");
+    prevBtn.type = "button";
+    prevBtn.className = "wv-btn";
+    prevBtn.textContent = "Prev";
+    prevBtn.disabled = exampleStepIdx <= 0;
+    prevBtn.addEventListener("click", () => {
+      if (exampleStepIdx > 0) {
+        exampleStepIdx--;
+        repaintOverlays();
+      }
+    });
+    const nextBtn = document.createElement("button");
+    nextBtn.type = "button";
+    nextBtn.className = "wv-btn";
+    nextBtn.textContent = "Next";
+    nextBtn.disabled = exampleStepIdx >= ex.batches.length - 1;
+    nextBtn.addEventListener("click", () => {
+      if (exampleStepIdx < ex.batches.length - 1) {
+        exampleStepIdx++;
+        repaintOverlays();
+      }
+    });
+    const closeBtn = document.createElement("button");
+    closeBtn.type = "button";
+    closeBtn.className = "wv-btn";
+    closeBtn.textContent = "Done";
+    closeBtn.addEventListener("click", () => {
+      activeExampleId = null;
+      exampleStepIdx = 0;
+      repaintOverlays();
+    });
+    exampleBarEl.appendChild(prevBtn);
+    exampleBarEl.appendChild(nextBtn);
+    exampleBarEl.appendChild(closeBtn);
+  };
+  const syncPanelSlot = () => {
+    const view = getActiveView();
+    const shouldShow = !!(allowSplit && activeDoc && view?.panel && panelExpanded);
+    if (!shouldShow) {
+      splitEl.classList.remove("wv-split-active");
+      canvasPane.style.height = "";
+      if (splitDivider) {
+        splitDivider.destroy();
+        splitDivider.el.remove();
+        splitDivider = null;
+      }
+      if (panelHandle) {
+        panelHandle.destroy();
+        panelHandle = null;
+      }
+      panelPane.style.display = "none";
+      if (panelPane.parentElement === splitEl)
+        panelPane.remove();
+      return;
+    }
+    const panel = view.panel;
+    splitEl.classList.add("wv-split-active");
+    panelPane.style.display = "flex";
+    if (!splitDivider) {
+      const ratio = panel.default_canvas_ratio ?? (sizeClass === "compact" ? 0.58 : 0.56);
+      splitDivider = createSplitDivider(splitEl, canvasPane, ratio, () => {
+        fitCamera();
+      });
+      splitEl.appendChild(splitDivider.el);
+      splitEl.appendChild(panelPane);
+    }
+    if (!panelHandle) {
+      const factory = options.slots?.renderPanel ?? createFallbackPanelSlot;
+      panelHandle = factory({
+        container: panelPane,
+        doc: activeDoc,
+        view,
+        panel,
+        live: liveState,
+        selectedNodeId,
+        onHighlight: (ids) => {
+          externalHighlightIds = ids && ids.length > 0 ? new Set(ids) : null;
+          repaintOverlays();
+        },
+        onAction: (evt) => {
+          options.onAction?.(evt);
+        }
+      });
+    } else {
+      panelHandle.update({
+        doc: activeDoc,
+        view,
+        panel,
+        live: liveState,
+        selectedNodeId
+      });
+    }
+  };
+  const handleDrill = (target, viewId, focusNodeId) => {
+    const resolved = catalog.resolveTarget(target, activeDocId);
+    if (!resolved)
+      return;
+    const nextDocId = resolved.docId;
+    const nextViewId = viewId ?? resolved.viewId;
+    const nextFocus = focusNodeId ?? resolved.focusNodeId;
+    controller.setView(nextDocId, nextViewId, { focusNodeId: nextFocus, pushHistory: true });
+  };
+  const handleNodeClick = (pn, el) => {
+    const node = pn.node;
+    if (scene?.view.layout === "hub" && node.drill_to && pn.id !== scene.view.center_node_id) {
+      const resolved = catalog.resolveTarget(node.drill_to.target, activeDocId);
+      if (resolved) {
+        handleDrill(node.drill_to.target, node.drill_to.view_id, node.drill_to.focus_node_id);
+        return;
+      }
+    }
+    if (traceMode && !pn.isPortal) {
+      tracedNodeId = tracedNodeId === node.id ? null : node.id;
+      selectedNodeId = node.id;
+      inspectorPayload = null;
+      repaintOverlays();
+      return;
+    }
+    selectedNodeId = node.id;
+    activeSafetyItemId = null;
+    options.onSelect?.({ nodeId: node.id, node });
+    const badges = [node.kind];
+    if (node.notify)
+      badges.push(`notify: ${node.notify}`);
+    if (node.standby)
+      badges.push("standby");
+    inspectorPayload = {
+      kind: "node",
+      title: node.label,
+      subtitle: node.summary,
+      badges,
+      node,
+      placedNode: pn,
+      anchorRect: el.getBoundingClientRect()
+    };
+    repaintOverlays();
+    syncPanelSlot();
+  };
+  const handleSafetyItemClick = (strip, item) => {
+    if (activeSafetyItemId === item.id) {
+      activeSafetyItemId = null;
+      externalHighlightIds = null;
+      inspectorPayload = null;
+    } else {
+      activeSafetyItemId = item.id;
+      selectedNodeId = null;
+      externalHighlightIds = item.targets?.length ? new Set(item.targets) : null;
+      inspectorPayload = {
+        kind: "safety",
+        title: item.label,
+        subtitle: item.summary,
+        badges: ["Safety Net"],
+        safetyItem: item,
+        strip
+      };
+    }
+    repaintOverlays();
+  };
+  const handleStripClick = (strip) => {
+    selectedNodeId = null;
+    activeSafetyItemId = null;
+    inspectorPayload = {
+      kind: "strip",
+      title: strip.label,
+      subtitle: strip.summary,
+      badges: [strip.kind, ...strip.cadence ? [strip.cadence] : []],
+      strip
+    };
+    repaintOverlays();
+  };
+  const repaintOverlays = () => {
+    if (!scene || !activeDoc)
+      return;
+    const eff = getEffectiveHighlight();
+    paintWorld({
+      scene,
+      svgLayer,
+      nodesLayer,
+      pillsLayer,
+      markerPrefix,
+      live: liveState,
+      selectedNodeId,
+      highlightedNodeIds: eff.nodes,
+      highlightedEdgeIds: eff.edges,
+      getNodeAttributes: options.getNodeAttributes,
+      renderNodeVisual: options.slots?.renderNodeVisual,
+      onNodeClick: handleNodeClick,
+      onStripClick: handleStripClick,
+      visualCleanups
+    });
+    if (showToolbar) {
+      renderToolbar({
+        toolbar: toolbarEl,
+        doc: activeDoc,
+        scene,
+        stack: navStack,
+        camera,
+        showBreadcrumbs,
+        showIntersections,
+        traceActive: traceMode || tracedNodeId !== null,
+        activeExampleId,
+        hasSplitPanel: !!(allowSplit && scene.view.panel),
+        panelExpanded,
+        onCrumbClick: (idx) => {
+          const crumb = navStack[idx];
+          if (!crumb)
+            return;
+          navStack = navStack.slice(0, idx + 1);
+          controller.setView(crumb.docId, crumb.viewId, { pushHistory: false });
+        },
+        onTabClick: (viewId) => {
+          controller.setView(activeDocId, viewId, { pushHistory: false });
+        },
+        onZoomIn: () => controller.zoomBy(1.22),
+        onZoomOut: () => controller.zoomBy(1 / 1.22),
+        onFit: () => controller.fit(false),
+        onToggleIntersections: () => {
+          showIntersections = !showIntersections;
+          rebuildScene(true);
+        },
+        onToggleTrace: () => {
+          traceMode = !traceMode;
+          if (!traceMode)
+            tracedNodeId = null;
+          repaintOverlays();
+        },
+        onPlayExample: (exId) => controller.playExample(exId),
+        onTogglePanel: () => {
+          panelExpanded = !panelExpanded;
+          syncPanelSlot();
+          fitCamera();
+          repaintOverlays();
+        },
+        onPrint: () => {
+          if (typeof window !== "undefined" && window.print)
+            window.print();
+        }
+      });
+    }
+    renderBottomRail({
+      container: bottomRailEl,
+      scene,
+      showLegend,
+      activeSafetyItemId,
+      onSafetyItemClick: handleSafetyItemClick
+    });
+    renderInspector({
+      container: inspectorEl,
+      viewport: viewportEl,
+      payload: inspectorPayload,
+      doc: activeDoc,
+      resolveRef: options.resolveRef,
+      renderDetailExtras: options.slots?.renderDetailExtras,
+      onClose: () => {
+        selectedNodeId = null;
+        activeSafetyItemId = null;
+        inspectorPayload = null;
+        externalHighlightIds = null;
+        options.onSelect?.({ nodeId: null, node: null });
+        repaintOverlays();
+        syncPanelSlot();
+      },
+      onDrill: handleDrill,
+      onTrace: (nId) => {
+        controller.traceOutcome(tracedNodeId === nId ? null : nId);
+      },
+      onOpenRef: (ref, nId) => {
+        options.onOpenRef?.({ ref, nodeId: nId });
+      }
+    });
+    updateExampleBar();
+  };
+  const rebuildScene = (shouldFit, focusNodeId) => {
+    const view = getActiveView();
+    if (!activeDoc || !view)
+      return;
+    viewportEl.setAttribute("aria-label", view.summary ?? activeDoc.subtitle ?? view.title);
+    const width = container.clientWidth || 1024;
+    sizeClass = computeSizeClass(width);
+    root.setAttribute("data-size", sizeClass);
+    scene = layoutView(view, {
+      sizeClass,
+      containerWidth: width,
+      showIntersections
+    });
+    if (panelHandle) {
+      panelHandle.destroy();
+      panelHandle = null;
+    }
+    if (splitDivider) {
+      splitDivider.destroy();
+      splitDivider.el.remove();
+      splitDivider = null;
+    }
+    syncPanelSlot();
+    repaintOverlays();
+    if (focusNodeId) {
+      fitCamera();
+      controller.centerOn(focusNodeId, false);
+    } else if (shouldFit) {
+      fitCamera();
+    } else {
+      applyCameraTransform();
+    }
+  };
+  viewportEl.addEventListener("click", (e) => {
+    const target = e.target;
+    if (target?.closest("[data-wv-node], .wv-guard-box, .wv-world-strip, .wv-inspector, .wv-example-bar, .wv-guard-badge")) {
+      return;
+    }
+    if (inspectorPayload || selectedNodeId || tracedNodeId) {
+      selectedNodeId = null;
+      activeSafetyItemId = null;
+      inspectorPayload = null;
+      tracedNodeId = null;
+      externalHighlightIds = null;
+      options.onSelect?.({ nodeId: null, node: null });
+      repaintOverlays();
+      syncPanelSlot();
+    }
+  });
+  const gestures = attachGestures({
+    viewport: viewportEl,
+    stage: stageEl,
+    mode: interaction,
+    wheelMode,
+    getCamera: () => camera,
+    getBounds: () => getZoomBounds(fitScale),
+    getScene: () => scene,
+    getSelectedId: () => selectedNodeId,
+    onCameraChange: (next) => {
+      camera = next;
+      applyCameraTransform();
+    },
+    onFit: () => fitCamera(),
+    onSelect: (nodeId) => controller.select(nodeId),
+    onActivateNode: (nodeId) => {
+      const pn = scene?.nodes.find((n) => n.id === nodeId);
+      if (!pn)
+        return;
+      if (pn.node.drill_to) {
+        handleDrill(pn.node.drill_to.target, pn.node.drill_to.view_id, pn.node.drill_to.focus_node_id);
+      } else {
+        const el = nodesLayer.querySelector(`[data-wv-node="${nodeId}"]`);
+        if (el)
+          handleNodeClick(pn, el);
+      }
+    },
+    onEscape: () => {
+      if (inspectorPayload || selectedNodeId || activeExampleId || tracedNodeId) {
+        selectedNodeId = null;
+        activeSafetyItemId = null;
+        inspectorPayload = null;
+        activeExampleId = null;
+        tracedNodeId = null;
+        externalHighlightIds = null;
+        repaintOverlays();
+        syncPanelSlot();
+        return;
+      }
+      controller.goBack();
+    },
+    onToggleIntersections: () => {
+      if (scene?.view.intersections?.length) {
+        showIntersections = !showIntersections;
+        rebuildScene(true);
+      }
+    },
+    onToggleTrace: () => {
+      if (scene?.view.layout === "flow") {
+        traceMode = !traceMode;
+        if (!traceMode)
+          tracedNodeId = null;
+        repaintOverlays();
+      }
+    },
+    onLongPress: options.onNodeLongPress ? (nodeId) => {
+      const pn = scene?.nodes.find((n) => n.id === nodeId);
+      if (!pn)
+        return;
+      const attrs = options.getNodeAttributes?.(pn.node) ?? {};
+      options.onNodeLongPress?.({
+        nodeId,
+        anchor: attrs["data-note-anchor"] ?? `diagram:${nodeId}`,
+        label: attrs["data-note-label"] ?? pn.node.label
+      });
+    } : undefined
+  });
+  if (guardBadgeEl) {
+    guardBadgeEl.addEventListener("click", () => {
+      const next = !gestures.isGuardedActive();
+      gestures.setGuardedActive(next);
+      guardBadgeEl.textContent = next ? "Interactive (Esc to release)" : "Explore canvas";
+    });
+  }
+  let resizeTimer = null;
+  let lastWidth = container.clientWidth || 0;
+  let lastHeight = container.clientHeight || 0;
+  const resizeObserver = typeof ResizeObserver !== "undefined" ? new ResizeObserver(() => {
+    const w = container.clientWidth;
+    const h = container.clientHeight;
+    if (Math.abs(w - lastWidth) < 2 && Math.abs(h - lastHeight) < 2)
+      return;
+    const nextClass = computeSizeClass(w || 1024);
+    lastWidth = w;
+    lastHeight = h;
+    if (resizeTimer !== null)
+      window.clearTimeout(resizeTimer);
+    resizeTimer = window.setTimeout(() => {
+      if (nextClass !== sizeClass) {
+        rebuildScene(true);
+      } else {
+        fitCamera();
+      }
+    }, 40);
+  }) : null;
+  resizeObserver?.observe(container);
+  const controller = {
+    setDocument(doc, viewId) {
+      catalog = composeCatalog([doc]);
+      activeDocId = doc.id;
+      activeDoc = doc;
+      activeViewId = viewId ?? doc.root_view;
+      selectedNodeId = null;
+      inspectorPayload = null;
+      tracedNodeId = null;
+      activeExampleId = null;
+      externalHighlightIds = null;
+      initStack();
+      rebuildScene(true);
+    },
+    setCatalog(docs, initialDocId, initialViewId) {
+      catalog = composeCatalog(docs);
+      activeDocId = initialDocId ?? catalog.order[0] ?? "";
+      activeDoc = catalog.docs.get(activeDocId);
+      activeViewId = initialViewId ?? activeDoc?.root_view ?? "";
+      selectedNodeId = null;
+      inspectorPayload = null;
+      tracedNodeId = null;
+      activeExampleId = null;
+      externalHighlightIds = null;
+      initStack();
+      rebuildScene(true);
+    },
+    setView(docId, viewId, opts) {
+      const nextDoc = catalog.docs.get(docId);
+      if (!nextDoc)
+        return;
+      const nextViewId = viewId ?? nextDoc.root_view;
+      const nextView = nextDoc.views[nextViewId];
+      if (!nextView)
+        return;
+      activeDocId = nextDoc.id;
+      activeDoc = nextDoc;
+      activeViewId = nextViewId;
+      selectedNodeId = null;
+      inspectorPayload = null;
+      activeSafetyItemId = null;
+      tracedNodeId = null;
+      traceMode = false;
+      activeExampleId = null;
+      exampleStepIdx = 0;
+      externalHighlightIds = null;
+      panelExpanded = true;
+      if (opts?.pushHistory !== false) {
+        const existingIdx = navStack.findIndex((c) => c.docId === docId && c.viewId === nextViewId);
+        if (existingIdx >= 0) {
+          navStack = navStack.slice(0, existingIdx + 1);
+        } else {
+          navStack = [...navStack, { docId: nextDoc.id, viewId: nextViewId, label: nextView.title }];
+        }
+      } else if (navStack.length === 0) {
+        initStack();
+      } else {
+        navStack[navStack.length - 1] = {
+          docId: nextDoc.id,
+          viewId: nextViewId,
+          label: nextView.title
+        };
+      }
+      rebuildScene(true, opts?.focusNodeId);
+      options.onNavigate?.({
+        docId: nextDoc.id,
+        viewId: nextViewId,
+        focusNodeId: opts?.focusNodeId,
+        stack: [...navStack]
+      });
+    },
+    goBack() {
+      if (navStack.length <= 1)
+        return false;
+      navStack = navStack.slice(0, -1);
+      const prev = navStack[navStack.length - 1];
+      controller.setView(prev.docId, prev.viewId, { pushHistory: false });
+      return true;
+    },
+    setLive(nextLive) {
+      liveState = nextLive;
+      repaintOverlays();
+      syncPanelSlot();
+    },
+    setTheme(nextTheme) {
+      theme = nextTheme;
+      applyTheme();
+    },
+    select(nodeId) {
+      if (!nodeId || !scene) {
+        selectedNodeId = null;
+        inspectorPayload = null;
+        options.onSelect?.({ nodeId: null, node: null });
+        repaintOverlays();
+        syncPanelSlot();
+        return;
+      }
+      const pn = scene.nodes.find((n) => n.id === nodeId);
+      if (!pn)
+        return;
+      selectedNodeId = nodeId;
+      options.onSelect?.({ nodeId, node: pn.node });
+      const el = nodesLayer.querySelector(`[data-wv-node="${nodeId}"]`);
+      inspectorPayload = {
+        kind: "node",
+        title: pn.node.label,
+        subtitle: pn.node.summary,
+        badges: [pn.node.kind],
+        node: pn.node,
+        placedNode: pn,
+        anchorRect: el?.getBoundingClientRect()
+      };
+      repaintOverlays();
+      syncPanelSlot();
+    },
+    centerOn(nodeId) {
+      if (!scene)
+        return;
+      const pn = scene.nodes.find((n) => n.id === nodeId);
+      if (!pn)
+        return;
+      const rect = viewportEl.getBoundingClientRect();
+      camera = centerCameraOnPoint({ x: pn.cx, y: pn.cy }, camera.scale, { width: rect.width || 960, height: rect.height || 520 });
+      applyCameraTransform();
+    },
+    fit() {
+      fitCamera();
+    },
+    zoomBy(factor) {
+      const rect = viewportEl.getBoundingClientRect();
+      const delta = -Math.log(Math.max(0.1, factor)) / 0.0015;
+      camera = zoomAboutPoint(camera, { x: (rect.width || 960) / 2, y: (rect.height || 520) / 2 }, delta, getZoomBounds(fitScale));
+      applyCameraTransform();
+    },
+    highlight(ids) {
+      externalHighlightIds = ids && ids.length > 0 ? new Set(ids) : null;
+      repaintOverlays();
+    },
+    traceOutcome(nodeId) {
+      tracedNodeId = nodeId;
+      traceMode = nodeId !== null;
+      repaintOverlays();
+    },
+    playExample(exampleId) {
+      activeExampleId = exampleId;
+      exampleStepIdx = 0;
+      repaintOverlays();
+    },
+    getState() {
+      const curScene = scene ?? layoutView(getActiveView(), {
+        sizeClass,
+        containerWidth: container.clientWidth || 1024,
+        showIntersections
+      });
+      return {
+        docId: activeDocId,
+        viewId: activeViewId,
+        camera: { ...camera },
+        scene: curScene,
+        report: reportScene(curScene)
+      };
+    },
+    destroy() {
+      if (resizeTimer !== null)
+        window.clearTimeout(resizeTimer);
+      resizeObserver?.disconnect();
+      gestures.destroy();
+      splitDivider?.destroy();
+      panelHandle?.destroy();
+      for (const fn of visualCleanups) {
+        try {
+          fn();
+        } catch {}
+      }
+      container.textContent = "";
+    }
+  };
+  if (activeDoc && getActiveView()) {
+    rebuildScene(true);
+  }
+  return controller;
+}
+// src/dom/export-html.ts
+function escapeHtml(text) {
+  return text.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
+}
+function safeJsonForScript(data) {
+  return JSON.stringify(data).replace(/</g, "\\u003c");
+}
+function renderStandaloneHtml(doc, opts) {
+  const theme = opts?.theme ?? "light";
+  const title = escapeHtml(doc.title);
+  const css = opts?.cssText ?? "";
+  const script = opts?.embedScript ?? "";
+  return `<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+  <title>${title}</title>
+  <style>
+    html, body { margin: 0; padding: 0; width: 100%; height: 100%; background: ${theme === "dark" ? "#0b1120" : "#ffffff"}; }
+    #wv-app { width: 100%; height: 100%; }
+    ${css}
+  </style>
+</head>
+<body>
+  <div id="wv-app"></div>
+  <script id="wv-data" type="application/json">${safeJsonForScript(doc)}</script>
+  <script>${script}</script>
+  <script>
+    (function () {
+      var raw = document.getElementById('wv-data');
+      var el = document.getElementById('wv-app');
+      if (!raw || !el || !window.WorkflowViewer) return;
+      var doc = JSON.parse(raw.textContent || '{}');
+      window.WorkflowViewer.mountWorkflowViewer(el, {
+        document: doc,
+        theme: ${JSON.stringify(theme)},
+        interaction: 'full'
+      });
+    })();
+  </script>
+</body>
+</html>`;
+}
+export {
+  createFallbackPanelSlot,
+  createSplitDivider,
+  mountWorkflowViewer,
+  renderStandaloneHtml
+};

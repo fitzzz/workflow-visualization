@@ -1,0 +1,46 @@
+---
+read_when: tracking feature parity, prioritization, or verification status across web, React, custom element, WKWebView, and HTML export surfaces
+paths:
+  - "docs/capabilities/**"
+  - "src/dom/**"
+  - "src/react/**"
+  - "src/embed/**"
+checks:
+  - "tests/layout-router.test.ts"
+  - "scripts/verify-chromium.mjs"
+---
+
+# Capabilities Matrix
+
+Sections and items are ordered by descending importance. Scores follow `1-10` (`Ramp 1: 6-10`, `Ramp 2: 4-5`, `Ramp 3: 1-3`).
+
+## Core Layout, Schema, and Rendering
+
+| Capability | Score | Ramp | Browser DOM | React | Custom Element | WKWebView (`viewer.html`) | Standalone HTML Export | Verification |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| Strict `workflow.v1` schema + 10 semantic rules | 10 | Ramp 1 | Yes | Yes | Yes | Yes | Yes | `tests/schema.test.ts` |
+| Deterministic zero-overlap orthogonal routing (`wiresThroughNodes === 0`) | 10 | Ramp 1 | Yes | Yes | Yes | Yes | Yes | `tests/layout-router.test.ts` |
+| Multi-altitude hub centering (`centerErrorPx <= 1.0px`) & drill-down | 9 | Ramp 1 | Yes | Yes | Yes | Yes | Partial (static snapshot) | `tests/layout-router.test.ts`, `scripts/verify-chromium.mjs` |
+| Flowchart primitives (zones, diamonds, ensembles, buses, safety strips) | 9 | Ramp 1 | Yes | Yes | Yes | Yes | Yes | `scripts/verify-chromium.mjs` |
+| Cursor-anchored wheel zoom, drag pan, and touch gestures | 9 | Ramp 1 | Yes | Yes | Yes | Yes | Yes (embedded) | `tests/layout-router.test.ts`, `scripts/verify-chromium.mjs` |
+| Offline-safe zero-network bundle (`<= 45 KB` gzipped) | 9 | Ramp 1 | Yes | Yes | Yes | Yes | Yes | `scripts/verify-agnosticism.mjs` |
+
+## Interactive Controls, Telemetry, and Adapters
+
+| Capability | Score | Ramp | Browser DOM | React | Custom Element | WKWebView (`viewer.html`) | Standalone HTML Export | Verification |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| Split-view bottom KPI panel with node cross-highlighting & confirmable controls | 8 | Ramp 1 | Yes | Yes | Yes | Yes | Partial (read-only) | `scripts/verify-chromium.mjs` |
+| Click-to-inspect progressive disclosure panel (facts, rules, fallbacks, effects) | 8 | Ramp 1 | Yes | Yes | Yes | Yes | Partial | `scripts/verify-chromium.mjs` |
+| Lossless Legacy Plan v1 adapter (`fromPlanDiagramV1` / `toPlanDiagramV1`) + anchor parity | 8 | Ramp 1 | Yes | Yes | Yes | Yes | Yes | `tests/adapter-plan-v1.test.ts`, `scripts/verify-chromium.mjs` |
+| Synthetic step-by-step trace playback ("Show example") & backward/forward trace highlight | 7 | Ramp 1 | Yes | Yes | Yes | Yes | Partial | `tests/diff-and-trace.test.ts`, `scripts/verify-chromium.mjs` |
+| Semantic document diff (`diffDocuments`) with `was[]` rename tracking | 7 | Ramp 1 | Yes (API) | Yes (API) | Yes (API) | Yes (API) | N/A | `tests/diff-and-trace.test.ts` |
+| Light default + dark theme token switching | 6 | Ramp 1 | Yes | Yes | Yes | Yes | Yes | `scripts/verify-chromium.mjs` |
+| Cross-team intersection portal navigation | 6 | Ramp 1 | Yes | Yes | Yes | Yes | Partial | `tests/diff-and-trace.test.ts`, `scripts/verify-chromium.mjs` |
+
+## Planned / Nice-to-Have
+
+| Capability | Score | Ramp | Browser DOM | React | Custom Element | WKWebView (`viewer.html`) | Standalone HTML Export | Verification |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| Node search/jump palette for large catalogs | 5 | Ramp 2 | Planned | Planned | Planned | Planned | N/A | Pending |
+| Direct SVG / PNG file export helper | 4 | Ramp 2 | Planned | Planned | Planned | Planned | N/A | Pending |
+| Headless WebKit E2E check in addition to Chromium | 4 | Ramp 2 | Planned | Planned | Planned | Planned | N/A | Pending |

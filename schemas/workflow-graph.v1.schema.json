@@ -1,0 +1,516 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://workflow-viewer.local/schemas/workflow-graph.v1.schema.json",
+  "title": "Workflow Viewer Document v1",
+  "description": "Application-agnostic, coordinate-free workflow and hierarchy graph contract.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schema_version", "id", "title", "root_view", "views"],
+  "properties": {
+    "schema_version": { "const": "workflow.v1" },
+    "id": { "$ref": "#/$defs/id" },
+    "eyebrow": { "type": "string", "minLength": 1, "maxLength": 48 },
+    "title": { "type": "string", "minLength": 1, "maxLength": 72 },
+    "subtitle": { "type": "string", "maxLength": 140 },
+    "status": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["label", "state"],
+      "properties": {
+        "label": { "type": "string", "minLength": 1, "maxLength": 28 },
+        "state": { "enum": ["live", "pilot", "shadow", "paused", "draft", "closed", "readonly"] }
+      }
+    },
+    "cadence": { "type": "string", "maxLength": 72 },
+    "actors": {
+      "type": "object",
+      "additionalProperties": { "$ref": "#/$defs/actor" }
+    },
+    "root_view": { "$ref": "#/$defs/id" },
+    "views": {
+      "type": "object",
+      "minProperties": 1,
+      "additionalProperties": { "$ref": "#/$defs/view" }
+    },
+    "tabs": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["id", "label", "view_id"],
+        "properties": {
+          "id": { "$ref": "#/$defs/id" },
+          "label": { "type": "string", "minLength": 1, "maxLength": 36 },
+          "view_id": { "$ref": "#/$defs/id" }
+        }
+      }
+    },
+    "sync": { "$ref": "#/$defs/sync" },
+    "ext": { "type": "object" }
+  },
+  "$defs": {
+    "id": {
+      "type": "string",
+      "pattern": "^[a-z0-9][a-z0-9._-]{0,79}$"
+    },
+    "targetRef": {
+      "type": "string",
+      "pattern": "^[a-z0-9][a-z0-9._/-]{0,120}(#[a-z0-9][a-z0-9._-]{0,79})?$"
+    },
+    "tone": {
+      "enum": ["neutral", "anchor", "internal", "external", "decision", "positive", "fast", "negative", "judgment"]
+    },
+    "actor": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["label", "kind"],
+      "properties": {
+        "label": { "type": "string", "minLength": 1, "maxLength": 36 },
+        "kind": { "enum": ["internal", "external", "human", "schedule"] },
+        "tone": { "$ref": "#/$defs/tone" }
+      }
+    },
+    "view": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "title", "layout", "nodes", "edges"],
+      "properties": {
+        "id": { "$ref": "#/$defs/id" },
+        "title": { "type": "string", "minLength": 1, "maxLength": 64 },
+        "summary": { "type": "string", "maxLength": 160 },
+        "layout": { "enum": ["hub", "flow", "tiers"] },
+        "direction": { "enum": ["TB", "LR"] },
+        "center_node_id": { "$ref": "#/$defs/id" },
+        "zones": {
+          "type": "array",
+          "maxItems": 8,
+          "items": { "$ref": "#/$defs/zone" }
+        },
+        "nodes": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 40,
+          "items": { "$ref": "#/$defs/node" }
+        },
+        "edges": {
+          "type": "array",
+          "items": { "$ref": "#/$defs/edge" }
+        },
+        "buses": {
+          "type": "array",
+          "items": { "$ref": "#/$defs/bus" }
+        },
+        "intersections": {
+          "type": "array",
+          "items": { "$ref": "#/$defs/intersection" }
+        },
+        "strips": {
+          "type": "array",
+          "items": { "$ref": "#/$defs/strip" }
+        },
+        "panel": { "$ref": "#/$defs/panel" },
+        "examples": {
+          "type": "array",
+          "items": { "$ref": "#/$defs/example" }
+        }
+      }
+    },
+    "zone": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "kind", "label"],
+      "properties": {
+        "id": { "$ref": "#/$defs/id" },
+        "kind": { "enum": ["stage", "boundary", "lane"] },
+        "label": { "type": "string", "minLength": 1, "maxLength": 48 },
+        "note": { "type": "string", "maxLength": 48 },
+        "actor": { "$ref": "#/$defs/id" },
+        "tone": { "$ref": "#/$defs/tone" },
+        "border": { "enum": ["solid", "dashed", "none"] },
+        "arrange": { "enum": ["flow", "row", "column"] },
+        "placement": { "enum": ["stack", "beside"] },
+        "beside_zone_id": { "$ref": "#/$defs/id" },
+        "order": { "type": "integer", "minimum": 0 }
+      }
+    },
+    "node": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "kind", "label"],
+      "properties": {
+        "id": { "$ref": "#/$defs/id" },
+        "was": { "type": "array", "items": { "$ref": "#/$defs/id" } },
+        "entity_id": { "type": "string", "minLength": 1, "maxLength": 96 },
+        "kind": {
+          "enum": ["hub", "group", "unit", "trigger", "step", "decision", "ensemble", "outcome", "terminal", "portal"]
+        },
+        "zone_id": { "$ref": "#/$defs/id" },
+        "actor": { "$ref": "#/$defs/id" },
+        "tone": { "$ref": "#/$defs/tone" },
+        "border": { "enum": ["plain", "strong", "dashed", "dotted"] },
+        "standby": { "type": "boolean" },
+        "label": { "type": "string", "minLength": 1, "maxLength": 40 },
+        "summary": { "type": "string", "maxLength": 64 },
+        "badges": {
+          "type": "array",
+          "maxItems": 2,
+          "items": { "type": "string", "minLength": 1, "maxLength": 24 }
+        },
+        "visual_key": { "type": "string", "minLength": 1, "maxLength": 48 },
+        "members": {
+          "type": "array",
+          "maxItems": 4,
+          "items": { "type": "string", "minLength": 1, "maxLength": 24 }
+        },
+        "quorum": { "enum": ["all", "majority", "any"] },
+        "inline_fallback": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["label", "summary"],
+          "properties": {
+            "label": { "type": "string", "minLength": 1, "maxLength": 28 },
+            "summary": { "type": "string", "minLength": 1, "maxLength": 56 }
+          }
+        },
+        "guards": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["label", "items"],
+          "properties": {
+            "label": { "type": "string", "minLength": 1, "maxLength": 24 },
+            "items": {
+              "type": "array",
+              "minItems": 1,
+              "maxItems": 4,
+              "items": { "type": "string", "minLength": 1, "maxLength": 48 }
+            }
+          }
+        },
+        "notify": { "enum": ["silent", "brief", "alert", "summary"] },
+        "metric_id": { "$ref": "#/$defs/id" },
+        "binds": { "type": "string", "minLength": 1, "maxLength": 64 },
+        "drill_to": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["target"],
+          "properties": {
+            "target": { "$ref": "#/$defs/targetRef" },
+            "view_id": { "$ref": "#/$defs/id" },
+            "focus_node_id": { "$ref": "#/$defs/id" },
+            "presentation": { "enum": ["replace", "split"] }
+          }
+        },
+        "change_mark": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["kind", "explanation"],
+          "properties": {
+            "kind": { "enum": ["added", "updated"] },
+            "explanation": { "type": "string", "minLength": 1, "maxLength": 220 },
+            "ref_id": { "type": "string", "maxLength": 64 }
+          }
+        },
+        "detail": { "$ref": "#/$defs/detail" }
+      }
+    },
+    "detail": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "summary": { "type": "string", "maxLength": 220 },
+        "bullets": {
+          "type": "array",
+          "maxItems": 6,
+          "items": { "type": "string", "minLength": 1, "maxLength": 130 }
+        },
+        "rules": {
+          "type": "array",
+          "maxItems": 8,
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["label"],
+            "properties": {
+              "label": { "type": "string", "minLength": 1, "maxLength": 36 },
+              "ref": { "type": "string", "maxLength": 120 },
+              "binds": { "type": "string", "maxLength": 64 }
+            }
+          }
+        },
+        "fallback": { "type": "string", "maxLength": 220 },
+        "effects": {
+          "type": "array",
+          "maxItems": 5,
+          "items": { "type": "string", "minLength": 1, "maxLength": 110 }
+        },
+        "facts": {
+          "type": "array",
+          "maxItems": 6,
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["label", "value"],
+            "properties": {
+              "label": { "type": "string", "minLength": 1, "maxLength": 32 },
+              "value": { "type": "string", "minLength": 1, "maxLength": 64 }
+            }
+          }
+        },
+        "links": {
+          "type": "array",
+          "maxItems": 6,
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["label", "ref"],
+            "properties": {
+              "label": { "type": "string", "minLength": 1, "maxLength": 40 },
+              "ref": { "type": "string", "minLength": 1, "maxLength": 160 }
+            }
+          }
+        },
+        "source": {
+          "type": "array",
+          "maxItems": 6,
+          "items": { "$ref": "#/$defs/sourceBinding" }
+        }
+      }
+    },
+    "sourceBinding": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["path"],
+      "properties": {
+        "path": { "type": "string", "minLength": 1, "maxLength": 200 },
+        "symbol": { "type": "string", "minLength": 1, "maxLength": 96 },
+        "constant": { "type": "string", "minLength": 1, "maxLength": 96 },
+        "equals": { "type": ["string", "number", "boolean"] }
+      }
+    },
+    "edge": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "from", "to"],
+      "properties": {
+        "id": { "$ref": "#/$defs/id" },
+        "from": { "$ref": "#/$defs/id" },
+        "to": { "$ref": "#/$defs/id" },
+        "kind": {
+          "enum": ["flow", "branch", "handoff", "return", "fallback", "loop", "relation"],
+          "default": "flow"
+        },
+        "label": { "type": "string", "maxLength": 24 },
+        "tone": { "$ref": "#/$defs/tone" },
+        "style": { "enum": ["solid", "dashed", "dotted"] },
+        "port_hint": { "enum": ["auto", "east", "south", "north", "west"] },
+        "bidirectional": { "type": "boolean" },
+        "detail": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "summary": { "type": "string", "maxLength": 180 },
+            "contract": { "type": "string", "maxLength": 120 }
+          }
+        }
+      }
+    },
+    "bus": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "kind", "sources", "targets"],
+      "properties": {
+        "id": { "$ref": "#/$defs/id" },
+        "kind": { "enum": ["splitter", "collector", "outcome-bar"] },
+        "sources": { "type": "array", "minItems": 1, "items": { "$ref": "#/$defs/id" } },
+        "targets": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["id"],
+            "properties": {
+              "id": { "$ref": "#/$defs/id" },
+              "label": { "type": "string", "maxLength": 24 },
+              "tone": { "$ref": "#/$defs/tone" }
+            }
+          }
+        },
+        "trunk_label": { "type": "string", "maxLength": 40 },
+        "tone": { "$ref": "#/$defs/tone" }
+      }
+    },
+    "intersection": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "direction", "local_node_id", "signal", "remote_ref", "remote_group_label", "remote_unit_label", "label"],
+      "properties": {
+        "id": { "$ref": "#/$defs/id" },
+        "direction": { "enum": ["inbound", "outbound", "bidirectional"] },
+        "local_node_id": { "$ref": "#/$defs/id" },
+        "signal": { "type": "string", "pattern": "^[a-z0-9][a-z0-9._-]*\\.v[1-9][0-9]*$" },
+        "remote_ref": { "$ref": "#/$defs/targetRef" },
+        "remote_group_label": { "type": "string", "minLength": 1, "maxLength": 28 },
+        "remote_unit_label": { "type": "string", "minLength": 1, "maxLength": 36 },
+        "label": { "type": "string", "minLength": 1, "maxLength": 48 },
+        "tone": { "$ref": "#/$defs/tone" },
+        "detail": { "$ref": "#/$defs/detail" }
+      }
+    },
+    "strip": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "kind", "label"],
+      "properties": {
+        "id": { "$ref": "#/$defs/id" },
+        "kind": { "enum": ["control", "safety", "notice"] },
+        "label": { "type": "string", "minLength": 1, "maxLength": 64 },
+        "summary": { "type": "string", "maxLength": 140 },
+        "cadence": { "type": "string", "maxLength": 32 },
+        "zone_id": { "$ref": "#/$defs/id" },
+        "tone": { "$ref": "#/$defs/tone" },
+        "items": {
+          "type": "array",
+          "maxItems": 8,
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["id", "label"],
+            "properties": {
+              "id": { "$ref": "#/$defs/id" },
+              "label": { "type": "string", "minLength": 1, "maxLength": 32 },
+              "summary": { "type": "string", "maxLength": 64 },
+              "trigger": { "type": "string", "maxLength": 120 },
+              "recovery": { "type": "string", "maxLength": 120 },
+              "targets": { "type": "array", "items": { "$ref": "#/$defs/id" } },
+              "binds": { "type": "string", "maxLength": 64 },
+              "detail": { "$ref": "#/$defs/detail" }
+            }
+          }
+        },
+        "detail": { "$ref": "#/$defs/detail" }
+      }
+    },
+    "panel": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["slot", "entity_ref", "kpis"],
+      "properties": {
+        "slot": { "$ref": "#/$defs/id" },
+        "entity_ref": { "type": "string", "minLength": 1, "maxLength": 96 },
+        "default_canvas_ratio": { "type": "number", "minimum": 0.35, "maximum": 0.75 },
+        "tabs": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["id", "label"],
+            "properties": {
+              "id": { "$ref": "#/$defs/id" },
+              "label": { "type": "string", "minLength": 1, "maxLength": 24 }
+            }
+          }
+        },
+        "kpis": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 8,
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["id", "label", "unit"],
+            "properties": {
+              "id": { "$ref": "#/$defs/id" },
+              "label": { "type": "string", "minLength": 1, "maxLength": 32 },
+              "unit": { "enum": ["count", "percent", "currency", "duration", "rate", "state"] },
+              "window": { "type": "string", "maxLength": 24 },
+              "good": { "enum": ["up", "down", "band"] },
+              "floor": { "type": ["string", "number"] },
+              "ceiling": { "type": ["string", "number"] },
+              "targets": { "type": "array", "items": { "$ref": "#/$defs/id" } },
+              "default_display": { "type": "string", "maxLength": 24 }
+            }
+          }
+        },
+        "controls": {
+          "type": "array",
+          "maxItems": 4,
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["id", "kind", "label", "confirm_prompt"],
+            "properties": {
+              "id": { "$ref": "#/$defs/id" },
+              "kind": { "enum": ["stop-resume", "mode-switch", "replay"] },
+              "label": { "type": "string", "minLength": 1, "maxLength": 36 },
+              "confirm_prompt": { "type": "string", "minLength": 1, "maxLength": 180 },
+              "targets": { "type": "array", "items": { "$ref": "#/$defs/id" } }
+            }
+          }
+        },
+        "limits": {
+          "type": "array",
+          "maxItems": 6,
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["id", "label", "unit"],
+            "properties": {
+              "id": { "$ref": "#/$defs/id" },
+              "label": { "type": "string", "minLength": 1, "maxLength": 36 },
+              "unit": { "type": "string", "minLength": 1, "maxLength": 24 },
+              "default_value": { "type": "string", "maxLength": 32 },
+              "targets": { "type": "array", "items": { "$ref": "#/$defs/id" } }
+            }
+          }
+        },
+        "rule_scope": { "type": "string", "maxLength": 64 }
+      }
+    },
+    "example": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "label", "batches"],
+      "properties": {
+        "id": { "$ref": "#/$defs/id" },
+        "label": { "type": "string", "minLength": 1, "maxLength": 48 },
+        "summary": { "type": "string", "maxLength": 140 },
+        "batches": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "type": "array",
+            "minItems": 1,
+            "items": { "$ref": "#/$defs/id" }
+          }
+        }
+      }
+    },
+    "sync": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["sources"],
+      "properties": {
+        "sources": {
+          "type": "array",
+          "minItems": 1,
+          "items": { "type": "string", "minLength": 1, "maxLength": 160 }
+        },
+        "inventory_cmd": { "type": "string", "maxLength": 160 },
+        "parity": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["file", "symbol", "node_kind"],
+            "properties": {
+              "file": { "type": "string", "minLength": 1, "maxLength": 160 },
+              "symbol": { "type": "string", "minLength": 1, "maxLength": 96 },
+              "node_kind": { "enum": ["outcome", "step", "decision", "unit"] }
+            }
+          }
+        }
+      }
+    }
+  }
+}
