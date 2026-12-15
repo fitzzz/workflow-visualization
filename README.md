@@ -6,7 +6,7 @@ Application-agnostic, offline-safe, zoomable workflow and hierarchy viewer packa
 
 - **Coordinate-free semantic graphs (`schemas/workflow-graph.v1.schema.json`):** Authors and agents describe meaning, never pixel coordinates; deterministic layout guarantees zero wires through nodes across desktop (`1440px`+) and mobile (`390px`).
 - **Multi-altitude focus & zoom:** Clicking a group centers that group on the dotted canvas (`<= 1.0px` center error) with cross-team intersection pathways and smooth cursor-anchored wheel zoom and pan.
-- **Rich flowchart primitives:** Decision diamonds, parallel/ensemble gates, external dashed zones, multi-outcome fan-outs, safety-net strips, progressive disclosure on click, synthetic trace playback, and a declarative bottom KPI dashboard slot.
+- **Rich flowchart & topology primitives:** Multi-band swimlanes, vertical 1-to-N labeled fan-out manifolds (`arrange: "tracks"` + `manifold` / `collector` buses), 3-column system topology & scheduled routines (`layout: "topology"`, `surface: "focal"`, right-aligned `schedule` badges), decision diamonds, parallel/ensemble gates, dashed external boundaries with return sidecars, safety-net strips, progressive disclosure on click, trace playback, and a declarative bottom KPI dashboard slot.
 - **Legacy diagram adapter:** Lossless `fromPlanDiagramV1` / `toPlanDiagramV1` conversion with `data-note-anchor` parity.
 
 ## Package Exports
@@ -33,7 +33,7 @@ npm run build
 npm run verify
 ```
 
-Open [demo/index.html](demo/index.html) over a local static server after `npm run build` to explore the interactive Acme Cloud demo catalog (Overview hub, Growth team hub, Verification Stage 1 & Stage 2 split-view flows, and Legacy Plan v1).
+Open [demo/index.html](demo/index.html) over a local static server after `npm run build` to explore the interactive Acme Cloud demo catalog (Overview hub, Growth team hub, Verification Stage 1 & Stage 2 flows, 3-column Platform Topology & Scheduled Routines, Billing Invoice Multi-Band Manifold, and Legacy Plan v1).
 
 ## Scripts
 

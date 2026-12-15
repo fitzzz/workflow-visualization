@@ -26,7 +26,7 @@ function loadDemoFixtures(): {
   };
 }
 
-test('wiresThroughNodes === 0 across Stage 1, Stage 2, Growth Team, Overview, and Legacy Plan at regular (1440px) and compact (390px)', () => {
+test('wiresThroughNodes === 0 across all catalog views (hub, flow, topology, manifold) and Legacy Plan at regular (1440px) and compact (390px)', () => {
   const { catalog, legacyPlanDiagramV1 } = loadDemoFixtures();
   const legacyDoc = fromPlanDiagramV1(legacyPlanDiagramV1, { id: 'legacy-plan', title: 'Legacy Plan' });
   const allDocs = [...catalog, legacyDoc];
@@ -95,4 +95,50 @@ test('zoomAboutPoint keeps world point anchored under cursor', () => {
   const worldAfterY = (cursor.y - next.ty) / next.scale;
   assert.ok(Math.abs(worldAfterX - worldBeforeX) < 1e-6);
   assert.ok(Math.abs(worldAfterY - worldBeforeY) < 1e-6);
+});
+
+test('topology layout arranges left, focal center, and right routine columns cleanly on regular viewports', () => {
+  const { catalog } = loadDemoFixtures();
+  const topo = catalog.find((d) => d.id === 'acme-platform-topology')!;
+  const view = topo.views[topo.root_view];
+
+  const scene = layoutView(view, { sizeClass: 'regular', containerWidth: 1440 });
+  const leftZone = scene.zones.find((z) => z.id === 'z-browser-agents')!;
+  const centerZone = scene.zones.find((z) => z.id === 'z-core-server')!;
+  const rightZone = scene.zones.find((z) => z.id === 'z-scheduled-routines')!;
+
+  assert.ok(leftZone.rect.x + leftZone.rect.w < centerZone.rect.x, 'Left column must sit left of center focal column');
+  assert.ok(centerZone.rect.x + centerZone.rect.w < rightZone.rect.x, 'Center focal column must sit left of right routines column');
+  assert.equal(centerZone.zone.surface, 'focal');
+  assert.equal(reportScene(scene).wiresThroughNodes, 0);
+
+  // Horizontal bridge wires between columns should carry labels cleanly
+  const hookEdge = scene.edges.find((e) => e.id === 'e-top-webhooks')!;
+  assert.ok(hookEdge.label && hookEdge.label.text === 'Web Hooks');
+});
+
+test('tracks arrangement with manifold and collector buses lays out 4 vertical labeled tracks reconverging into terminal sink', () => {
+  const { catalog } = loadDemoFixtures();
+  const doc = catalog.find((d) => d.id === 'acme-billing-manifold')!;
+  const view = doc.views[doc.root_view];
+
+  const scene = layoutView(view, { sizeClass: 'regular', containerWidth: 1440 });
+  const router = scene.nodes.find((n) => n.id === 'bm-sort-type')!;
+  const sink = scene.nodes.find((n) => n.id === 'bm-inbox-zero')!;
+  const trackRoots = ['bm-log-dispute', 'bm-request-po', 'bm-route-notices', 'bm-amount-in-mail'].map(
+    (id) => scene.nodes.find((n) => n.id === id)!
+  );
+
+  for (const t of trackRoots) {
+    assert.ok(t.rect.x > router.rect.x + router.rect.w + 80, `Track root ${t.id} should sit cleanly right of manifold router`);
+    assert.ok(t.rect.x + t.rect.w < sink.rect.x, `Track root ${t.id} should sit cleanly left of terminal sink`);
+  }
+  // Vertical ordering top-to-bottom preserved
+  for (let i = 0; i < trackRoots.length - 1; i++) {
+    assert.ok(trackRoots[i].cy < trackRoots[i + 1].cy, 'Manifold tracks must stack top-to-bottom');
+  }
+  const manifoldLegs = scene.edges.filter((e) => e.busId === 'bus-bm-manifold');
+  assert.equal(manifoldLegs.length, 4);
+  assert.ok(manifoldLegs.every((e) => Boolean(e.label?.text)), 'All 4 manifold tracks must have placed labels');
+  assert.equal(reportScene(scene).wiresThroughNodes, 0);
 });

@@ -752,23 +752,49 @@ export function routeSceneEdges(params: {
     outIndex.set(ok, oi + 1);
     inIndex.set(ik, ii + 1);
 
-    const startPort = getPortPoint(src, w.fromSide, oi, outCounts.get(ok) ?? 1);
-    const endPort = getPortPoint(dst, w.toSide, ii, inCounts.get(ik) ?? 1);
-    const startStub = safeStub(startPort, w.fromSide, obstacles, src.isZone ? '__none__' : src.id);
-    const endStub = safeStub(endPort, w.toSide, obstacles, dst.isZone ? '__none__' : dst.id);
+    let pts: Point[] | null = null;
 
-    const pts = routeOrthogonalAStar(
-      startPort,
-      startStub,
-      endStub,
-      endPort,
-      baseXs,
-      baseYs,
-      obstacles,
-      usedSegments,
-      src.isZone ? '__none__' : src.id,
-      dst.isZone ? '__none__' : dst.id
-    );
+    // Direct aligned horizontal bridge for side-by-side zone-to-zone topology edges
+    if (src.isZone && dst.isZone) {
+      const srcRight = src.rect.x + src.rect.w;
+      const dstRight = dst.rect.x + dst.rect.w;
+      const horizLR = srcRight + 16 < dst.rect.x;
+      const horizRL = dstRight + 16 < src.rect.x;
+      if (horizLR || horizRL) {
+        const overlapTop = Math.max(src.rect.y + 28, dst.rect.y + 28);
+        const overlapBottom = Math.min(src.rect.y + src.rect.h - 28, dst.rect.y + dst.rect.h - 28);
+        if (overlapBottom >= overlapTop) {
+          const anchorRect = src.rect.h <= dst.rect.h ? src.rect : dst.rect;
+          const desiredY = anchorRect.y + anchorRect.h / 2;
+          const bridgeY = Math.max(overlapTop, Math.min(overlapBottom, desiredY));
+          const pStart = { x: horizLR ? srcRight : src.rect.x, y: bridgeY };
+          const pEnd = { x: horizLR ? dst.rect.x : dstRight, y: bridgeY };
+          if (!segmentBlocked(pStart, pEnd, obstacles, 4)) {
+            pts = [pStart, pEnd];
+          }
+        }
+      }
+    }
+
+    if (!pts) {
+      const startPort = getPortPoint(src, w.fromSide, oi, outCounts.get(ok) ?? 1);
+      const endPort = getPortPoint(dst, w.toSide, ii, inCounts.get(ik) ?? 1);
+      const startStub = safeStub(startPort, w.fromSide, obstacles, src.isZone ? '__none__' : src.id);
+      const endStub = safeStub(endPort, w.toSide, obstacles, dst.isZone ? '__none__' : dst.id);
+
+      pts = routeOrthogonalAStar(
+        startPort,
+        startStub,
+        endStub,
+        endPort,
+        baseXs,
+        baseYs,
+        obstacles,
+        usedSegments,
+        src.isZone ? '__none__' : src.id,
+        dst.isZone ? '__none__' : dst.id
+      );
+    }
     recordUsedSegments(pts, usedSegments);
 
     const fromZ = nodeZoneMap.get(w.from);
@@ -884,19 +910,25 @@ function routeBus(
     }
   }
 
-  // Special crisp vertical splitter manifold (1 source left -> N targets stacked right)
-  if (bus.kind === 'splitter' && srcs.length === 1) {
+  // Special crisp vertical splitter / labeled fan-out manifold (1 source left -> N targets stacked right)
+  if ((bus.kind === 'splitter' || bus.kind === 'manifold') && srcs.length === 1) {
     const src = srcs[0];
     const srcRight = src.rect.x + src.rect.w;
     const minTgtLeft = Math.min(...tgts.map((t) => t.ep.rect.x));
     if (minTgtLeft > srcRight + 24) {
-      const railX = srcRight + (minTgtLeft - srcRight) / 2;
+      const gap = minTgtLeft - srcRight;
+      const hasTrackLabels = bus.kind === 'manifold' || tgts.some((t) => !!t.spec.label);
+      const railX = hasTrackLabels
+        ? srcRight + Math.min(28, Math.max(16, gap * 0.22))
+        : srcRight + gap / 2;
       const startPt = { x: srcRight, y: src.rect.y + src.rect.h / 2 };
-      const dropPaths: Array<{ pts: Point[]; target: typeof tgts[number] }> = [];
+      const dropPaths: Array<{ pts: Point[]; target: typeof tgts[number]; horizSeg: [Point, Point] }> = [];
       let allClean = true;
       for (const t of tgts) {
         const ty = t.ep.rect.y + t.ep.rect.h / 2;
-        const pts = simplifyOrthogonal([startPt, { x: railX, y: startPt.y }, { x: railX, y: ty }, { x: t.ep.rect.x, y: ty }]);
+        const railPt = { x: railX, y: ty };
+        const endPt = { x: t.ep.rect.x, y: ty };
+        const pts = simplifyOrthogonal([startPt, { x: railX, y: startPt.y }, railPt, endPt]);
         const ignore = new Set([src.id, t.ep.id]);
         for (let i = 0; i < pts.length - 1; i++) {
           if (segmentBlocked(pts[i], pts[i + 1], obstacles, 4, ignore)) {
@@ -904,21 +936,68 @@ function routeBus(
             break;
           }
         }
-        dropPaths.push({ pts, target: t });
+        dropPaths.push({ pts, target: t, horizSeg: [railPt, endPt] });
       }
       if (allClean) {
-        dropPaths.forEach(({ pts, target }, idx) => {
+        dropPaths.forEach(({ pts, target, horizSeg }, idx) => {
           const legTone = target.spec.tone ?? target.ep.tone ?? busTone;
           const label =
             idx === 0 && bus.trunk_label
               ? placeEdgeLabel(bus.trunk_label, busTone, pts, placedLabels, obstacles)
               : target.spec.label
-                ? placeEdgeLabel(target.spec.label, legTone, pts, placedLabels, obstacles)
+                ? placeEdgeLabel(target.spec.label, legTone, horizSeg, placedLabels, obstacles)
                 : undefined;
           out.push({
             id: `${bus.id}-leg-${idx}`,
             from: src.id,
             to: target.ep.id,
+            kind: bus.kind === 'manifold' ? 'branch' : 'flow',
+            tone: legTone,
+            style: 'solid',
+            points: pts,
+            svgPath: pointsToRoundedSvgPath(pts, 8),
+            label,
+            busId: bus.id,
+          });
+        });
+        return;
+      }
+    }
+  }
+
+  // Special crisp vertical collector rail (N tracks left -> 1 terminal sink right)
+  if (bus.kind === 'collector' && tgts.length === 1 && srcs.length >= 2) {
+    const tgt = tgts[0];
+    const maxSrcRight = Math.max(...srcs.map((s) => s.rect.x + s.rect.w));
+    if (tgt.ep.rect.x > maxSrcRight + 20) {
+      const railX = maxSrcRight + (tgt.ep.rect.x - maxSrcRight) * 0.52;
+      const endPt = { x: tgt.ep.rect.x, y: tgt.ep.rect.y + tgt.ep.rect.h / 2 };
+      const legs: Array<{ pts: Point[]; src: EndpointTarget }> = [];
+      let allClean = true;
+      for (const s of srcs) {
+        const sy = s.rect.y + s.rect.h / 2;
+        const startPt = { x: s.rect.x + s.rect.w, y: sy };
+        const pts = simplifyOrthogonal([startPt, { x: railX, y: sy }, { x: railX, y: endPt.y }, endPt]);
+        const ignore = new Set([s.id, tgt.ep.id]);
+        for (let i = 0; i < pts.length - 1; i++) {
+          if (segmentBlocked(pts[i], pts[i + 1], obstacles, 4, ignore)) {
+            allClean = false;
+            break;
+          }
+        }
+        legs.push({ pts, src: s });
+      }
+      if (allClean) {
+        legs.forEach(({ pts, src }, idx) => {
+          const legTone = tgt.spec.tone ?? busTone;
+          const label =
+            idx === 0 && bus.trunk_label
+              ? placeEdgeLabel(bus.trunk_label, busTone, pts, placedLabels, obstacles)
+              : undefined;
+          out.push({
+            id: `${bus.id}-leg-${idx}`,
+            from: src.id,
+            to: tgt.ep.id,
             kind: 'flow',
             tone: legTone,
             style: 'solid',

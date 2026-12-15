@@ -176,7 +176,38 @@ async function runViewportChecks(browser, url, viewport, label) {
   const scaleAfter = await page.evaluate(() => window.__WV_CONTROLLER.getState().camera.scale);
   assert.ok(scaleAfter > scaleBefore, `[${label}] Wheel zoom in should increase scale (${scaleBefore} -> ${scaleAfter})`);
 
-  // 8. Switch to Legacy Plan v1 (Guarded mode) and verify data-note-anchor parity
+  // 8. Switch to Topology & Routines (3-column architecture + focal stack + scheduled routines)
+  await page.click('[data-demo-target="acme-platform-topology"]');
+  await page.waitForSelector('[data-wv-node="core-stage1-worker"][data-surface="focal"]');
+  await page.waitForSelector('[data-wv-node="core-shadow-stages"][data-standby="true"]');
+  await page.waitForSelector('[data-wv-node="routine-db-backup"] .wv-node-schedule');
+  await checkOverflow('acme-platform-topology');
+
+  const topoCheck = await page.evaluate(() => {
+    const focalCount = document.querySelectorAll('[data-surface="focal"]').length;
+    const schedCount = document.querySelectorAll('.wv-node-schedule').length;
+    return { focalCount, schedCount };
+  });
+  assert.ok(topoCheck.focalCount >= 6, `[${label}] Expected >= 6 focal core cards, got ${topoCheck.focalCount}`);
+  assert.ok(topoCheck.schedCount >= 5, `[${label}] Expected >= 5 scheduled routine badges, got ${topoCheck.schedCount}`);
+
+  // 9. Switch to Billing Invoice Manifold (multi-band swimlane + 1-to-4 vertical fan-out + dashed portal + sidecar)
+  await page.click('[data-demo-target="acme-billing-manifold"]');
+  await page.waitForSelector('[data-wv-node="bm-sort-type"]');
+  await page.waitForSelector('[data-wv-node="bm-inbox-zero"]');
+  await page.waitForSelector('[data-wv-node="bm-return-verify"]');
+  await checkOverflow('acme-billing-manifold');
+
+  const manifoldCheck = await page.evaluate(() => {
+    const watchdogs = document.querySelectorAll('[data-wv-safety-item]').length;
+    const pills = Array.from(document.querySelectorAll('.wv-edge-pill')).map((el) => el.textContent || '');
+    return { watchdogs, pills };
+  });
+  assert.equal(manifoldCheck.watchdogs, 4, `[${label}] Expected 4 billing watchdog chips`);
+  assert.ok(manifoldCheck.pills.includes('DISPUTE'), `[${label}] Expected DISPUTE manifold label`);
+  assert.ok(manifoldCheck.pills.includes('INVOICE'), `[${label}] Expected INVOICE manifold label`);
+
+  // 10. Switch to Legacy Plan v1 (Guarded mode) and verify data-note-anchor parity
   await page.click('[data-demo-target="legacy-plan-v1"]');
   await page.waitForSelector('[data-note-anchor="diagram:plan-validator"]');
   await checkOverflow('legacy-plan-v1');

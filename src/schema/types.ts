@@ -19,12 +19,14 @@ export type WorkflowStatusState =
   | 'readonly';
 
 export type ActorKind = 'internal' | 'external' | 'human' | 'schedule';
-export type ViewLayoutMode = 'hub' | 'flow' | 'tiers';
+export type ViewLayoutMode = 'hub' | 'flow' | 'tiers' | 'topology';
 export type ViewDirection = 'TB' | 'LR';
 export type ZoneKind = 'stage' | 'boundary' | 'lane';
 export type ZoneBorder = 'solid' | 'dashed' | 'none';
-export type ZoneArrange = 'flow' | 'row' | 'column';
+export type ZoneArrange = 'flow' | 'row' | 'column' | 'tracks';
 export type ZonePlacement = 'stack' | 'beside';
+export type ZoneColumn = 'left' | 'center' | 'right';
+export type ZoneSurface = 'default' | 'focal';
 
 export type NodeKind =
   | 'hub'
@@ -36,7 +38,8 @@ export type NodeKind =
   | 'ensemble'
   | 'outcome'
   | 'terminal'
-  | 'portal';
+  | 'portal'
+  | 'routine';
 
 export type NodeBorder = 'plain' | 'strong' | 'dashed' | 'dotted';
 export type QuorumMode = 'all' | 'majority' | 'any';
@@ -44,7 +47,7 @@ export type NotifyMode = 'silent' | 'brief' | 'alert' | 'summary';
 export type EdgeKind = 'flow' | 'branch' | 'handoff' | 'return' | 'fallback' | 'loop' | 'relation';
 export type EdgeStyle = 'solid' | 'dashed' | 'dotted';
 export type PortHint = 'auto' | 'east' | 'south' | 'north' | 'west';
-export type BusKind = 'splitter' | 'collector' | 'outcome-bar';
+export type BusKind = 'splitter' | 'collector' | 'outcome-bar' | 'manifold';
 export type IntersectionDirection = 'inbound' | 'outbound' | 'bidirectional';
 export type StripKind = 'control' | 'safety' | 'notice';
 export type KpiUnit = 'count' | 'percent' | 'currency' | 'duration' | 'rate' | 'state';
@@ -137,6 +140,8 @@ export interface WorkflowZoneV1 {
   arrange?: ZoneArrange;
   placement?: ZonePlacement;
   beside_zone_id?: string;
+  column?: ZoneColumn;
+  surface?: ZoneSurface;
   order?: number;
 }
 
@@ -152,6 +157,7 @@ export interface WorkflowNodeV1 {
   standby?: boolean;
   label: string;
   summary?: string;
+  schedule?: string;
   badges?: string[];
   visual_key?: string;
   members?: string[];

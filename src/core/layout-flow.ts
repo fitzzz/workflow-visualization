@@ -149,6 +149,180 @@ function layoutZoneContents(
     return { zone, width: snap8(contentW), height: snap8(contentH), headerHeight, localNodes, localGuards, localStrips };
   }
 
+  if (arrange === 'tracks' && !compact && nodes.length >= 3) {
+    // Multi-track 1-to-N labeled fan-out manifold + optional right-side terminal sink
+    const fwd = new Map<string, string[]>();
+    const rev = new Map<string, string[]>();
+    for (const n of nodes) {
+      fwd.set(n.id, []);
+      rev.set(n.id, []);
+    }
+    const addTrackLink = (u: string, v: string) => {
+      if (u === v || !nodeSet.has(u) || !nodeSet.has(v)) return;
+      if (!fwd.get(u)!.includes(v)) fwd.get(u)!.push(v);
+      if (!rev.get(v)!.includes(u)) rev.get(v)!.push(u);
+    };
+    for (const e of view.edges) {
+      if (e.kind === 'loop') continue;
+      addTrackLink(e.from, e.to);
+    }
+    for (const b of view.buses ?? []) {
+      for (const s of b.sources) {
+        for (const t of b.targets) addTrackLink(s, t.id);
+      }
+    }
+
+    const manifoldBus = (view.buses ?? []).find(
+      (b) =>
+        (b.kind === 'manifold' || b.kind === 'splitter') &&
+        b.sources.length === 1 &&
+        nodeSet.has(b.sources[0]) &&
+        b.targets.some((t) => nodeSet.has(t.id))
+    );
+    const collectorBus = (view.buses ?? []).find(
+      (b) =>
+        b.kind === 'collector' &&
+        b.targets.length === 1 &&
+        nodeSet.has(b.targets[0].id) &&
+        b.sources.some((s) => nodeSet.has(s))
+    );
+
+    const routerId =
+      manifoldBus?.sources[0] ??
+      nodes
+        .filter((n) => (rev.get(n.id)?.length ?? 0) === 0 && (fwd.get(n.id)?.length ?? 0) >= 2)
+        .sort((a, b) => (fwd.get(b.id)?.length ?? 0) - (fwd.get(a.id)?.length ?? 0))[0]?.id;
+
+    const sinkId =
+      collectorBus?.targets[0].id ??
+      nodes.find((n) => n.id !== routerId && n.kind === 'terminal')?.id ??
+      nodes.find(
+        (n) => n.id !== routerId && (fwd.get(n.id)?.length ?? 0) === 0 && (rev.get(n.id)?.length ?? 0) >= 2
+      )?.id;
+
+    if (routerId) {
+      const nodeMap = new Map(nodes.map((n) => [n.id, n]));
+      const visited = new Set<string>([routerId]);
+      if (sinkId) visited.add(sinkId);
+
+      const orderedRoots = manifoldBus
+        ? manifoldBus.targets.map((t) => t.id).filter((id) => nodeSet.has(id) && id !== sinkId)
+        : (fwd.get(routerId) ?? []).filter((id) => id !== sinkId);
+
+      const tracks: string[][] = [];
+      for (const rootId of orderedRoots) {
+        if (visited.has(rootId)) continue;
+        const chain: string[] = [];
+        const q = [rootId];
+        visited.add(rootId);
+        while (q.length > 0) {
+          const cur = q.shift()!;
+          chain.push(cur);
+          for (const nxt of fwd.get(cur) ?? []) {
+            if (!visited.has(nxt) && nxt !== sinkId) {
+              visited.add(nxt);
+              q.push(nxt);
+            }
+          }
+        }
+        if (chain.length > 0) tracks.push(chain);
+      }
+
+      // Append any remaining unassigned zone nodes as their own track so none are lost
+      for (const n of nodes) {
+        if (!visited.has(n.id)) {
+          visited.add(n.id);
+          tracks.push([n.id]);
+        }
+      }
+
+      const trackGapX = 48;
+      const trackGapY = 20;
+      const manifoldGapX = 184;
+      const collectorGapX = 64;
+
+      const trackNaturalWidths = tracks.map((chain) =>
+        chain.reduce((sum, id, idx) => sum + sizes.get(id)!.w + (idx > 0 ? trackGapX : 0), 0)
+      );
+      const maxTrackW = snap8(Math.max(360, ...trackNaturalWidths));
+
+      // Stretch single-node non-decision/non-terminal tracks to align flush across the manifold span
+      const trackSizes = new Map<string, { w: number; h: number }>(sizes);
+      for (const chain of tracks) {
+        if (chain.length === 1) {
+          const onlyNode = nodeMap.get(chain[0])!;
+          if (onlyNode.kind !== 'decision' && onlyNode.kind !== 'terminal') {
+            trackSizes.set(onlyNode.id, estimateNodeSize(onlyNode, { compact: false, fixedWidth: maxTrackW }));
+          }
+        }
+      }
+
+      const routerNode = nodeMap.get(routerId)!;
+      const baseRouterSz = trackSizes.get(routerId)!;
+      const routerSz = {
+        w: baseRouterSz.w,
+        h: snap8(Math.max(baseRouterSz.h, tracks.length >= 3 ? 112 : baseRouterSz.h)),
+      };
+
+      const tracksStartX = padX + routerSz.w + manifoldGapX;
+      let curTrackY = padTop;
+      const trackBounds: Array<{ y: number; h: number; feedsSink: boolean }> = [];
+
+      for (const chain of tracks) {
+        const rowH = Math.max(...chain.map((id) => trackSizes.get(id)!.h));
+        let cx = tracksStartX;
+        for (const id of chain) {
+          const n = nodeMap.get(id)!;
+          const sz = trackSizes.get(id)!;
+          const ny = snap8(curTrackY + (rowH - sz.h) / 2);
+          localNodes.push({ node: n, x: cx, y: ny, w: sz.w, h: sz.h });
+          cx += sz.w + trackGapX;
+        }
+        const feedsSink = sinkId ? chain.some((id) => (fwd.get(id) ?? []).includes(sinkId)) : false;
+        trackBounds.push({ y: curTrackY, h: rowH, feedsSink });
+        curTrackY += rowH + trackGapY;
+      }
+
+      const totalTracksH = Math.max(routerSz.h, curTrackY - trackGapY - padTop);
+      const routerY = snap8(padTop + (totalTracksH - routerSz.h) / 2);
+      localNodes.push({ node: routerNode, x: padX, y: routerY, w: routerSz.w, h: routerSz.h });
+
+      let rightEdgeX = tracksStartX + maxTrackW;
+      if (sinkId) {
+        const sinkNode = nodeMap.get(sinkId)!;
+        const sinkSz = trackSizes.get(sinkId)!;
+        const sinkX = tracksStartX + maxTrackW + collectorGapX;
+        const feeding = trackBounds.filter((tb) => tb.feedsSink);
+        const spanMinY = feeding.length > 0 ? feeding[0].y : padTop;
+        const spanMaxY =
+          feeding.length > 0
+            ? feeding[feeding.length - 1].y + feeding[feeding.length - 1].h
+            : padTop + totalTracksH;
+        const sinkY = snap8(spanMinY + (spanMaxY - spanMinY - sinkSz.h) / 2);
+        localNodes.push({ node: sinkNode, x: sinkX, y: sinkY, w: sinkSz.w, h: sinkSz.h });
+        rightEdgeX = sinkX + sinkSz.w;
+      }
+
+      const contentW = Math.max(360, rightEdgeX + padX);
+      let contentH = padTop + totalTracksH + padBottom;
+      for (const st of zoneStrips) {
+        const stripH = st.summary ? 56 : 40;
+        localStrips.push({ strip: st, x: padX, y: contentH - padBottom + 16, w: contentW - padX * 2, h: stripH });
+        contentH += stripH + 16;
+      }
+
+      return {
+        zone,
+        width: snap8(contentW),
+        height: snap8(contentH),
+        headerHeight,
+        localNodes,
+        localGuards,
+        localStrips,
+      };
+    }
+  }
+
   // arrange === 'flow': longest-path rank assignment + 4 barycenter sweeps
   const fwd = new Map<string, string[]>();
   const rev = new Map<string, string[]>();
@@ -372,16 +546,18 @@ export function buildFlowLayout(
   let curY = 24;
   macroRows.forEach((row, rIdx) => {
     const rowMaxH = Math.max(...row.map((z) => blocks.get(z.id)!.height));
-    const extraW = row.length === 1 ? Math.max(0, fullWidth - rowNaturalWidths[rIdx]) : 0;
+    const extraW = Math.max(0, fullWidth - rowNaturalWidths[rIdx]);
     let curX = 24;
 
-    row.forEach((z) => {
+    row.forEach((z, zIdx) => {
       const blk = blocks.get(z.id)!;
-      const finalW = row.length === 1 ? fullWidth : blk.width;
+      // Align single-zone and multi-zone bands cleanly to fullWidth by expanding the primary zone
+      const zoneExtraW = zIdx === 0 ? extraW : 0;
+      const finalW = row.length === 1 ? fullWidth : snap8(blk.width + zoneExtraW);
       const finalH = rowMaxH;
 
-      // Center nodes horizontally inside stretched single-zone rows if extraW > 0
-      const shiftX = row.length === 1 ? snap8(extraW / 2) : 0;
+      // Center nodes horizontally inside expanded primary zone
+      const shiftX = zoneExtraW > 0 ? snap8(zoneExtraW / 2) : 0;
 
       if (z.id !== '__default_stage') {
         placedZones.push({

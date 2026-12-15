@@ -22,7 +22,7 @@ checks:
 ```text
 schemas/workflow-graph.v1.schema.json
   -> src/schema/   (types, strict/legacy validator, semantic diff)
-  -> src/core/     (metrics, hub/flow/tiers layout, orthogonal router, camera, trace)
+  -> src/core/     (metrics, hub/flow/tiers/topology layout, orthogonal router, camera, trace)
   -> src/dom/      (dot grid, SVG/DOM painter, pan/zoom gestures, split-view KPI panel, export-html)
   -> src/react/    (optional React 18+ wrapper)
   -> src/embed/    (<workflow-viewer> custom element, WKWebView bridge, global IIFE bundle)
@@ -35,7 +35,7 @@ schemas/workflow-graph.v1.schema.json
 2. **Domain Agnosticism:** Core directories (`src/schema`, `src/core`, `src/dom`, `src/react`, `src/embed`) must never reference host apps, demo brand names, or business-vertical nouns. Demo-specific content belongs exclusively under `demo/`.
 3. **Offline-Safe Rendering:** `src/` and `styles/` must contain zero network requests, CDN URLs, or external font imports (only the standard `http://www.w3.org/2000/svg` namespace URI is allowed).
 4. **Routing and Centering Guarantees:**
-   - `reportScene(scene).wiresThroughNodes === 0` across all supported layouts (`hub`, `flow`, `tiers`) at both `1440px` (`regular`) and `390px` (`compact`).
+   - `reportScene(scene).wiresThroughNodes === 0` across all supported layouts (`hub`, `flow`, `tiers`, `topology`) at both `1440px` (`regular`) and `390px` (`compact`).
    - `hub` layouts place `center_node_id` at `(0, 0)` and `computeCameraFit` centers it within `<= 1.0px` even with asymmetric viewport insets.
    - `zoomAboutPoint` preserves the world point directly under the pointer cursor.
 5. **Bundle and Packaging Contract:**

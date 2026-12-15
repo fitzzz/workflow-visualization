@@ -16,12 +16,14 @@ var TONES = new Set([
 ]);
 var STATUS_STATES = new Set(["live", "pilot", "shadow", "paused", "draft", "closed", "readonly"]);
 var ACTOR_KINDS = new Set(["internal", "external", "human", "schedule"]);
-var LAYOUT_MODES = new Set(["hub", "flow", "tiers"]);
+var LAYOUT_MODES = new Set(["hub", "flow", "tiers", "topology"]);
 var DIRECTIONS = new Set(["TB", "LR"]);
 var ZONE_KINDS = new Set(["stage", "boundary", "lane"]);
 var ZONE_BORDERS = new Set(["solid", "dashed", "none"]);
-var ZONE_ARRANGES = new Set(["flow", "row", "column"]);
+var ZONE_ARRANGES = new Set(["flow", "row", "column", "tracks"]);
 var ZONE_PLACEMENTS = new Set(["stack", "beside"]);
+var ZONE_COLUMNS = new Set(["left", "center", "right"]);
+var ZONE_SURFACES = new Set(["default", "focal"]);
 var NODE_KINDS = new Set([
   "hub",
   "group",
@@ -32,7 +34,8 @@ var NODE_KINDS = new Set([
   "ensemble",
   "outcome",
   "terminal",
-  "portal"
+  "portal",
+  "routine"
 ]);
 var NODE_BORDERS = new Set(["plain", "strong", "dashed", "dotted"]);
 var QUORUMS = new Set(["all", "majority", "any"]);
@@ -40,7 +43,7 @@ var NOTIFY_MODES = new Set(["silent", "brief", "alert", "summary"]);
 var EDGE_KINDS = new Set(["flow", "branch", "handoff", "return", "fallback", "loop", "relation"]);
 var EDGE_STYLES = new Set(["solid", "dashed", "dotted"]);
 var PORT_HINTS = new Set(["auto", "east", "south", "north", "west"]);
-var BUS_KINDS = new Set(["splitter", "collector", "outcome-bar"]);
+var BUS_KINDS = new Set(["splitter", "collector", "outcome-bar", "manifold"]);
 var INTERSECTION_DIRS = new Set(["inbound", "outbound", "bidirectional"]);
 var STRIP_KINDS = new Set(["control", "safety", "notice"]);
 var KPI_UNITS = new Set(["count", "percent", "currency", "duration", "rate", "state"]);
@@ -424,6 +427,8 @@ function validateDocument(input, opts) {
         "arrange",
         "placement",
         "beside_zone_id",
+        "column",
+        "surface",
         "order"
       ]), zp);
       checkString(z.id, `${zp}.id`, { required: true, pattern: ID_RE });
@@ -446,6 +451,12 @@ function validateDocument(input, opts) {
       }
       if (z.placement !== undefined && (typeof z.placement !== "string" || !ZONE_PLACEMENTS.has(z.placement))) {
         err("enum", `${zp}.placement`, "Invalid zone.placement.");
+      }
+      if (z.column !== undefined && (typeof z.column !== "string" || !ZONE_COLUMNS.has(z.column))) {
+        err("enum", `${zp}.column`, "Invalid zone.column.");
+      }
+      if (z.surface !== undefined && (typeof z.surface !== "string" || !ZONE_SURFACES.has(z.surface))) {
+        err("enum", `${zp}.surface`, "Invalid zone.surface.");
       }
       if (z.order !== undefined && (!Number.isInteger(z.order) || z.order < 0)) {
         err("type", `${zp}.order`, "zone.order must be a non-negative integer.");
@@ -486,6 +497,7 @@ function validateDocument(input, opts) {
         "standby",
         "label",
         "summary",
+        "schedule",
         "badges",
         "visual_key",
         "members",
@@ -506,6 +518,7 @@ function validateDocument(input, opts) {
       }
       checkString(n.label, `${np}.label`, { required: true, min: 1, max: 40, relaxMax: true });
       checkString(n.summary, `${np}.summary`, { max: 64, relaxMax: true });
+      checkString(n.schedule, `${np}.schedule`, { min: 1, max: 32 });
       checkString(n.entity_id, `${np}.entity_id`, { min: 1, max: 96 });
       checkString(n.visual_key, `${np}.visual_key`, { min: 1, max: 48 });
       checkString(n.metric_id, `${np}.metric_id`, { pattern: ID_RE });
@@ -627,6 +640,9 @@ function validateDocument(input, opts) {
         err("hub-center-missing", `${vp}.center_node_id`, "Hub layout requires center_node_id referencing an existing node in the view.");
       }
     }
+    if (rawView.layout === "topology" && rawZones.length < 1) {
+      err("topology-zones-missing", `${vp}.zones`, "Topology layout requires at least one declared zone.");
+    }
     const rawEdges = Array.isArray(rawView.edges) ? rawView.edges : [];
     if (!Array.isArray(rawView.edges)) {
       err("required", `${vp}.edges`, "edges must be an array.");
@@ -663,7 +679,7 @@ function validateDocument(input, opts) {
       if (e.kind !== undefined && (typeof e.kind !== "string" || !EDGE_KINDS.has(e.kind))) {
         err("enum", `${ep}.kind`, "Invalid edge.kind.");
       }
-      checkString(e.label, `${ep}.label`, { max: 24, relaxMax: true });
+      checkString(e.label, `${ep}.label`, { max: 32, relaxMax: true });
       if (e.tone !== undefined && (typeof e.tone !== "string" || !TONES.has(e.tone))) {
         err("enum", `${ep}.tone`, "Invalid edge.tone.");
       }
@@ -738,7 +754,7 @@ function validateDocument(input, opts) {
           if (typeof t.id !== "string" || !endpointIds.has(t.id)) {
             err("missing-ref", `${tp}.id`, `Bus target "${String(t.id)}" not found.`);
           }
-          checkString(t.label, `${tp}.label`, { max: 24 });
+          checkString(t.label, `${tp}.label`, { max: 32 });
           if (t.tone !== undefined && (typeof t.tone !== "string" || !TONES.has(t.tone))) {
             err("enum", `${tp}.tone`, "Invalid bus target tone.");
           }
@@ -751,6 +767,14 @@ function validateDocument(input, opts) {
             }
           }
         });
+      }
+      if (b.kind === "manifold" && strict) {
+        if (srcs.length !== 1) {
+          err("manifold-source", `${bp}.sources`, "Manifold bus must declare exactly 1 source.");
+        }
+        if (tgts.length < 2) {
+          err("manifold-targets", `${bp}.targets`, "Manifold bus must declare at least 2 targets.");
+        }
       }
     });
     const rawIntersections = Array.isArray(rawView.intersections) ? rawView.intersections : [];

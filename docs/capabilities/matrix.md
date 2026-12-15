@@ -21,7 +21,8 @@ Sections and items are ordered by descending importance. Scores follow `1-10` (`
 | Strict `workflow.v1` schema + 10 semantic rules | 10 | Ramp 1 | Yes | Yes | Yes | Yes | Yes | `tests/schema.test.ts` |
 | Deterministic zero-overlap orthogonal routing (`wiresThroughNodes === 0`) | 10 | Ramp 1 | Yes | Yes | Yes | Yes | Yes | `tests/layout-router.test.ts` |
 | Multi-altitude hub centering (`centerErrorPx <= 1.0px`) & drill-down | 9 | Ramp 1 | Yes | Yes | Yes | Yes | Partial (static snapshot) | `tests/layout-router.test.ts`, `scripts/verify-chromium.mjs` |
-| Flowchart primitives (zones, diamonds, ensembles, buses, safety strips) | 9 | Ramp 1 | Yes | Yes | Yes | Yes | Yes | `scripts/verify-chromium.mjs` |
+| Flowchart primitives (multi-band swimlanes, zones, diamonds, ensembles, vertical `manifold` fan-out, `collector` rails, safety strips) | 9 | Ramp 1 | Yes | Yes | Yes | Yes | Yes | `tests/layout-router.test.ts`, `scripts/verify-chromium.mjs` |
+| 3-column system `topology` layout (external groups, focal dark core stack, dashed standby slots, scheduled `routine` badges) | 9 | Ramp 1 | Yes | Yes | Yes | Yes | Yes | `tests/layout-router.test.ts`, `scripts/verify-chromium.mjs` |
 | Cursor-anchored wheel zoom, drag pan, and touch gestures | 9 | Ramp 1 | Yes | Yes | Yes | Yes | Yes (embedded) | `tests/layout-router.test.ts`, `scripts/verify-chromium.mjs` |
 | Offline-safe zero-network bundle (`<= 45 KB` gzipped) | 9 | Ramp 1 | Yes | Yes | Yes | Yes | Yes | `scripts/verify-agnosticism.mjs` |
 

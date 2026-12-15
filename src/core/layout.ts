@@ -14,6 +14,7 @@ import type {
 import { buildFlowLayout } from './layout-flow.ts';
 import { buildHubLayout } from './layout-hub.ts';
 import { buildTiersLayout } from './layout-tiers.ts';
+import { buildTopologyLayout } from './layout-topology.ts';
 import { routeSceneEdges } from './router.ts';
 
 export function composeCatalog(docs: WorkflowDocumentV1[]): WorkflowCatalog {
@@ -109,6 +110,12 @@ export function layoutView(
     const res = buildTiersLayout(view, opts.sizeClass);
     zones = res.zones;
     nodes = res.nodes;
+    globalStrips = res.globalStrips;
+  } else if (view.layout === 'topology') {
+    const res = buildTopologyLayout(view, opts.sizeClass);
+    zones = res.zones;
+    nodes = res.nodes;
+    strips = res.strips;
     globalStrips = res.globalStrips;
   } else {
     const res = buildFlowLayout(view, opts.sizeClass, showIntersections);

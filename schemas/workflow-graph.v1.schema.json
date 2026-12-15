@@ -78,7 +78,7 @@
         "id": { "$ref": "#/$defs/id" },
         "title": { "type": "string", "minLength": 1, "maxLength": 64 },
         "summary": { "type": "string", "maxLength": 160 },
-        "layout": { "enum": ["hub", "flow", "tiers"] },
+        "layout": { "enum": ["hub", "flow", "tiers", "topology"] },
         "direction": { "enum": ["TB", "LR"] },
         "center_node_id": { "$ref": "#/$defs/id" },
         "zones": {
@@ -127,9 +127,11 @@
         "actor": { "$ref": "#/$defs/id" },
         "tone": { "$ref": "#/$defs/tone" },
         "border": { "enum": ["solid", "dashed", "none"] },
-        "arrange": { "enum": ["flow", "row", "column"] },
+        "arrange": { "enum": ["flow", "row", "column", "tracks"] },
         "placement": { "enum": ["stack", "beside"] },
         "beside_zone_id": { "$ref": "#/$defs/id" },
+        "column": { "enum": ["left", "center", "right"] },
+        "surface": { "enum": ["default", "focal"] },
         "order": { "type": "integer", "minimum": 0 }
       }
     },
@@ -142,7 +144,7 @@
         "was": { "type": "array", "items": { "$ref": "#/$defs/id" } },
         "entity_id": { "type": "string", "minLength": 1, "maxLength": 96 },
         "kind": {
-          "enum": ["hub", "group", "unit", "trigger", "step", "decision", "ensemble", "outcome", "terminal", "portal"]
+          "enum": ["hub", "group", "unit", "trigger", "step", "decision", "ensemble", "outcome", "terminal", "portal", "routine"]
         },
         "zone_id": { "$ref": "#/$defs/id" },
         "actor": { "$ref": "#/$defs/id" },
@@ -151,6 +153,7 @@
         "standby": { "type": "boolean" },
         "label": { "type": "string", "minLength": 1, "maxLength": 40 },
         "summary": { "type": "string", "maxLength": 64 },
+        "schedule": { "type": "string", "minLength": 1, "maxLength": 32 },
         "badges": {
           "type": "array",
           "maxItems": 2,
@@ -299,7 +302,7 @@
           "enum": ["flow", "branch", "handoff", "return", "fallback", "loop", "relation"],
           "default": "flow"
         },
-        "label": { "type": "string", "maxLength": 24 },
+        "label": { "type": "string", "maxLength": 32 },
         "tone": { "$ref": "#/$defs/tone" },
         "style": { "enum": ["solid", "dashed", "dotted"] },
         "port_hint": { "enum": ["auto", "east", "south", "north", "west"] },
@@ -320,7 +323,7 @@
       "required": ["id", "kind", "sources", "targets"],
       "properties": {
         "id": { "$ref": "#/$defs/id" },
-        "kind": { "enum": ["splitter", "collector", "outcome-bar"] },
+        "kind": { "enum": ["splitter", "collector", "outcome-bar", "manifold"] },
         "sources": { "type": "array", "minItems": 1, "items": { "$ref": "#/$defs/id" } },
         "targets": {
           "type": "array",
@@ -331,7 +334,7 @@
             "required": ["id"],
             "properties": {
               "id": { "$ref": "#/$defs/id" },
-              "label": { "type": "string", "maxLength": 24 },
+              "label": { "type": "string", "maxLength": 32 },
               "tone": { "$ref": "#/$defs/tone" }
             }
           }

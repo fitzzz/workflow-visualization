@@ -107,19 +107,25 @@ export function paintWorld(params: PaintWorldParams): void {
   }
   svgLayer.appendChild(defs);
 
-  // 1. Zones (translucent panels + dashed boundaries)
+  // 1. Zones (translucent panels, focal high-contrast stacks & dashed boundaries)
+  const focalZoneIds = new Set<string>();
   const zonesGroup = svgEl('g', { 'data-wv-layer': 'zones' });
   for (const pz of scene.zones) {
     const { x, y, w, h } = pz.rect;
     const isBoundary = pz.zone.kind === 'boundary';
     const isLane = pz.zone.kind === 'lane';
+    const isFocal = pz.zone.surface === 'focal';
+    const isSidecarPill = !isBoundary && !isFocal && pz.zone.placement === 'beside' && pz.zone.tone === 'positive';
+    if (isFocal) focalZoneIds.add(pz.id);
     const borderMode = pz.zone.border ?? (isBoundary ? 'dashed' : isLane ? 'none' : 'solid');
     const strokeColor =
-      isBoundary
-        ? TONE_HEX[pz.zone.tone ?? 'external']
-        : pz.zone.tone
-          ? TONE_HEX[pz.zone.tone]
-          : '#cbd5e1';
+      isFocal
+        ? 'var(--wv-tone-anchor-border)'
+        : isBoundary
+          ? TONE_HEX[pz.zone.tone ?? 'external']
+          : pz.zone.tone
+            ? TONE_HEX[pz.zone.tone]
+            : '#cbd5e1';
 
     if (borderMode !== 'none') {
       const rectAttrs: Record<string, string | number> = {
@@ -127,10 +133,14 @@ export function paintWorld(params: PaintWorldParams): void {
         y,
         width: w,
         height: h,
-        rx: isBoundary ? 10 : 8,
-        fill: isBoundary ? 'var(--wv-surface-boundary)' : 'var(--wv-surface-zone)',
+        rx: isFocal ? 12 : isBoundary ? 10 : 8,
+        fill: isFocal
+          ? 'var(--wv-surface-focal)'
+          : isBoundary
+            ? 'var(--wv-surface-boundary)'
+            : 'var(--wv-surface-zone)',
         stroke: strokeColor,
-        'stroke-width': isBoundary ? 2 : 1.25,
+        'stroke-width': isBoundary || isSidecarPill ? 2 : isFocal ? 1.5 : 1.25,
       };
       if (borderMode === 'dashed') {
         rectAttrs['stroke-dasharray'] = '7 4';
@@ -139,8 +149,23 @@ export function paintWorld(params: PaintWorldParams): void {
     }
 
     // Zone header label
-    if (isBoundary) {
-      const pillW = Math.min(w - 24, Math.max(120, pz.zone.label.length * 7.2 + 24));
+    if (isFocal) {
+      const hdrTxt = svgEl('text', {
+        x: x + w / 2,
+        y: y + 25,
+        'text-anchor': 'middle',
+        fill: '#e2e8f0',
+        'font-size': 11,
+        'font-weight': 600,
+        'font-family': 'var(--wv-font-mono)',
+        'letter-spacing': '0.06em',
+      });
+      hdrTxt.textContent = pz.zone.label.toUpperCase();
+      zonesGroup.appendChild(hdrTxt);
+    } else if (isBoundary || isSidecarPill) {
+      const pillW = isSidecarPill
+        ? Math.max(120, w - 28)
+        : Math.min(w - 24, Math.max(120, pz.zone.label.length * 7.2 + 24));
       zonesGroup.appendChild(
         svgEl('rect', {
           x: x + 14,
@@ -304,6 +329,7 @@ export function paintWorld(params: PaintWorldParams): void {
     if (n.tone) btn.setAttribute('data-tone', n.tone);
     if (n.border) btn.setAttribute('data-border', n.border);
     if (n.standby) btn.setAttribute('data-standby', 'true');
+    if (n.zone_id && focalZoneIds.has(n.zone_id)) btn.setAttribute('data-surface', 'focal');
     if (n.change_mark) btn.setAttribute('data-change-mark', n.change_mark.kind);
     if (pn.isPortal) btn.setAttribute('data-wv-portal', 'true');
 
@@ -341,10 +367,28 @@ export function paintWorld(params: PaintWorldParams): void {
     const body = document.createElement('div');
     body.className = 'wv-node-body';
 
-    const labelEl = document.createElement('div');
-    labelEl.className = 'wv-node-label';
-    labelEl.textContent = n.label;
-    body.appendChild(labelEl);
+    if (n.schedule) {
+      const titleRow = document.createElement('div');
+      titleRow.className = 'wv-node-title-row';
+
+      const labelEl = document.createElement('div');
+      labelEl.className = 'wv-node-label';
+      labelEl.textContent = n.label;
+      titleRow.appendChild(labelEl);
+
+      const schedEl = document.createElement('span');
+      schedEl.className = 'wv-node-schedule';
+      if (n.tone) schedEl.setAttribute('data-tone', n.tone);
+      schedEl.textContent = n.schedule;
+      titleRow.appendChild(schedEl);
+
+      body.appendChild(titleRow);
+    } else {
+      const labelEl = document.createElement('div');
+      labelEl.className = 'wv-node-label';
+      labelEl.textContent = n.label;
+      body.appendChild(labelEl);
+    }
 
     if (n.summary && n.kind !== 'decision') {
       const sumEl = document.createElement('div');
@@ -768,6 +812,7 @@ export function renderBottomRail(params: {
   const hasTrigger = scene.nodes.some((n) => n.node.kind === 'trigger');
   const hasBoundary = scene.zones.some((z) => z.zone.kind === 'boundary');
   const hasDecision = scene.nodes.some((n) => n.node.kind === 'decision');
+  const hasRoutine = scene.nodes.some((n) => n.node.kind === 'routine' || !!n.node.schedule);
   const hasInternal = scene.nodes.some((n) => n.node.tone === 'internal' || n.node.kind === 'step');
 
   if (showLegend || noticeStrips.length > 0) {
@@ -791,6 +836,7 @@ export function renderBottomRail(params: {
       if (hasInternal) addItem('internal', 'Primary Step');
       if (hasBoundary) addItem('external', 'External Boundary');
       if (hasDecision) addItem('decision', 'Decision Gate');
+      if (hasRoutine) addItem('routine', 'Scheduled Routine');
       if (leg.childNodes.length > 0) foot.appendChild(leg);
     }
 
@@ -853,6 +899,12 @@ export function renderInspector(params: {
     chip.className = 'wv-badge';
     chip.textContent = b;
     meta.appendChild(chip);
+  }
+  if (payload.node?.schedule) {
+    const sc = document.createElement('span');
+    sc.className = 'wv-badge';
+    sc.textContent = payload.node.schedule;
+    meta.appendChild(sc);
   }
   if (payload.node?.actor && doc.actors?.[payload.node.actor]) {
     const ac = document.createElement('span');

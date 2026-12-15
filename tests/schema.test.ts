@@ -22,7 +22,7 @@ function loadDemoFixtures(): {
 
 test('all demo catalog documents pass strict schema + 10 semantic validation rules', () => {
   const { catalog } = loadDemoFixtures();
-  assert.ok(catalog.length >= 4);
+  assert.ok(catalog.length >= 6);
   for (const doc of catalog) {
     const res = validateDocument(doc, { profile: 'strict' });
     assert.equal(
@@ -93,4 +93,22 @@ test('validator enforces decision gate, ensemble, hub center, cycle, and secret-
   const cycRes = validateDocument(badCycle);
   assert.equal(cycRes.valid, false);
   assert.ok(cycRes.errors.some((e) => e.code === 'flow-cycle'));
+
+  // Topology without declared zones
+  const badTopology = structuredClone(catalog.find((d) => d.id === 'acme-platform-topology')!);
+  badTopology.views['platform-topology-view'].zones = [];
+  for (const n of badTopology.views['platform-topology-view'].nodes) delete n.zone_id;
+  badTopology.views['platform-topology-view'].edges = [];
+  badTopology.views['platform-topology-view'].strips = [];
+  const topRes = validateDocument(badTopology);
+  assert.equal(topRes.valid, false);
+  assert.ok(topRes.errors.some((e) => e.code === 'topology-zones-missing'));
+
+  // Manifold bus with fewer than 2 targets
+  const badManifold = structuredClone(catalog.find((d) => d.id === 'acme-billing-manifold')!);
+  const manifold = badManifold.views['billing-manifold-flow'].buses!.find((b) => b.kind === 'manifold')!;
+  manifold.targets = manifold.targets.slice(0, 1);
+  const manRes = validateDocument(badManifold);
+  assert.equal(manRes.valid, false);
+  assert.ok(manRes.errors.some((e) => e.code === 'manifold-targets'));
 });

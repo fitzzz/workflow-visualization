@@ -50,9 +50,10 @@ export function wrapTextLines(
 
 export function estimateNodeSize(
   node: WorkflowNodeV1,
-  opts?: { compact?: boolean; isHubCenter?: boolean }
+  opts?: { compact?: boolean; isHubCenter?: boolean; fixedWidth?: number }
 ): { w: number; h: number } {
   const compact = !!opts?.compact;
+  const fixedW = opts?.fixedWidth ? snap8(opts.fixedWidth) : undefined;
 
   if (node.kind === 'decision') {
     const labelW = measureTextWidth(node.label, 12);
@@ -106,13 +107,27 @@ export function estimateNodeSize(
     return { w, h };
   }
 
+  if (node.kind === 'routine' || node.schedule) {
+    const labelW = measureTextWidth(node.label, 13);
+    const schedW = node.schedule ? measureTextWidth(node.schedule, 10.5, true) + 20 : 0;
+    const minW = compact ? 248 : 288;
+    const maxW = compact ? 312 : 360;
+    const w = fixedW ?? snap8(Math.max(minW, Math.min(maxW, labelW + schedW + 40)));
+    const headMaxW = Math.max(96, w - 24 - schedW);
+    const labelLines = wrapTextLines(node.label, headMaxW, 13);
+    const sumLines = node.summary ? wrapTextLines(node.summary, Math.max(120, w - 24), 11.5) : [];
+    const badgeH = node.badges && node.badges.length > 0 ? 22 : 0;
+    const h = snap8(Math.max(58, 22 + labelLines.length * 17 + sumLines.length * 15 + badgeH));
+    return { w, h };
+  }
+
   // group, unit, step, outcome
   const baseW = node.kind === 'group' || node.kind === 'unit'
     ? (compact ? 160 : 192)
     : (compact ? 176 : 200);
   const labelW = measureTextWidth(node.label, 13) + (node.visual_key ? 52 : 28);
   const maxW = compact ? 184 : 232;
-  const w = snap8(Math.max(baseW, Math.min(maxW, labelW)));
+  const w = fixedW ?? snap8(Math.max(baseW, Math.min(maxW, labelW)));
 
   const innerW = w - 24 - (node.visual_key ? 48 : 0);
   const labelLines = wrapTextLines(node.label, Math.max(88, innerW), 13);
@@ -121,7 +136,8 @@ export function estimateNodeSize(
     (node.badges?.length ?? 0) +
     (node.inline_fallback ? 1 : 0) +
     (node.notify ? 1 : 0) +
-    (node.standby ? 1 : 0);
+    (node.standby ? 1 : 0) +
+    (node.drill_to ? 1 : 0);
   const badgeRows = badgeCount > 0 ? (badgeCount > 2 ? 2 : 1) : 0;
   const h = snap8(
     Math.max(
