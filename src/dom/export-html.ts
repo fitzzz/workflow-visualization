@@ -19,7 +19,9 @@ export function renderStandaloneHtml(
   const theme = opts?.theme ?? 'light';
   const title = escapeHtml(doc.title);
   const css = opts?.cssText ?? '';
-  const script = opts?.embedScript ?? '';
+  // The bundled viewer includes this HTML template. Keep its closing tags
+  // inside the JavaScript string when embedding it in another document.
+  const script = (opts?.embedScript ?? '').replace(/<\/script/gi, '<\\/script');
 
   return `<!doctype html>
 <html lang="en">

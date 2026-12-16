@@ -24,8 +24,9 @@ The reference applies to the diagram alone. Keep the viewer independent of host 
 - Drill targets, portals and external nodes use a dashed `#b8cadd` border and `#175693` title with an inline ↗. Never use an Open badge.
 - Negative and fallback cards use an EXCEPTION eyebrow in `#89520e`, a `#fffcf7` surface, `#e5c59c` border and dashed `#c87127` incoming wires. Keep independent standby slots dashed.
 - Decisions show only the centered question inside a white SVG diamond with a 1.35px `#6595c2` stroke. Hover changes the fill to `#f2f9ff` and stroke to `#2d86df`.
-- Use rounded orthogonal wires with a 4px halo, a 1.6px base stroke and borderless uppercase branch labels. Every unblocked wire gets one round 3.6px `.wv-wire-packet` on the same path. Animate dash array `6 275` from offset 281 to 0 over 5s, linear and infinite, staggered by `-0.47s` per wire. Keep arrowheads on the base wire.
-- Animate `.wv-stage` on entry and navigation from 96% scale and 40% opacity over 0.32s with ease-out. Disable motion and hide packets for reduced motion and print.
+- Use rounded orthogonal wires with a 1.6px base stroke. Give each wire a solid 6px canvas-colored halo, including dashed lines. Paint the halos of shared bus legs together before their strokes so real junctions stay connected. Place borderless uppercase branch labels after routing and prefer positions clear of wires and crossings.
+- Give every unblocked wire a single `.wv-wire-ball` with a 3px radius, solid wire-colored fill and 1.6px canvas-colored outline. Keep ports flush. Draw balls above all line halos. Use SVG `animateMotion` with a local `mpath` reference to the exact rounded path, paced over a repeating four-second cycle from source to arrowhead. Stagger sibling branches and keep their slots stable on live updates. Reuse that path for the knockout with `use`.
+- Animate `.wv-stage` on entry and navigation from 96% scale and 40% opacity over 0.32s with ease-out. Disable transitions and entrance motion and hide the balls for reduced motion and print.
 - Keep hairline swimlanes, dashed external boundaries, safety strips and KPI panels quiet. Retain high contrast in the dark theme.
 
 Run `npm run verify` at both browser sizes (1440x900 and 390x844). Rebuild and inspect all seven 1600px-wide examples at 100% zoom with `npm run examples:screenshots`.

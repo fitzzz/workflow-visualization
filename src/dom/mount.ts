@@ -208,6 +208,8 @@ export function mountWorkflowViewer(
 
   const applyCameraTransform = () => {
     stageEl.style.transform = `translate3d(${camera.tx.toFixed(2)}px, ${camera.ty.toFixed(2)}px, 0) scale(${camera.scale.toFixed(4)})`;
+    // Keep the moving markers legible at the same screen size as the wire strokes.
+    svgLayer.style.setProperty('--wv-ball-radius', `${3 / camera.scale}px`);
     dotGrid.update(camera);
     const readout = root.querySelector<HTMLElement>('[data-wv-zoom-readout]');
     if (readout) readout.textContent = `${Math.round(camera.scale * 100)}%`;

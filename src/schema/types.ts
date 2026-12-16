@@ -493,6 +493,7 @@ export interface LayoutReport {
   wiresThroughNodes: number;
   overlappingSegments: number;
   microJogs: number;
+  zoneBorderGrazes: number;
   bends: number;
   centerErrorPx: number;
 }

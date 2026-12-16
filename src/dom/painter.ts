@@ -98,8 +98,6 @@ export function paintWorld(params: PaintWorldParams): void {
   }
   visualCleanups.length = 0;
 
-  // Telemetry and selection repaint the SVG. Keep the shared packet clock running.
-  const flowStart = svgLayer.querySelector('.wv-wire-packet')?.getAnimations?.()[0]?.startTime;
   svgLayer.textContent = '';
   nodesLayer.textContent = '';
   pillsLayer.textContent = '';
@@ -216,10 +214,18 @@ export function paintWorld(params: PaintWorldParams): void {
 
   // A fallback can be marked on the branch or its destination, including bus legs.
   const exceptions = new Set(scene.nodes.filter(({ node }) => node.tone === 'negative').map(({ id }) => id));
+  const buses = new Map<string, { count: number; next: number; halos: SVGGElement }>();
   for (const edge of scene.edges) {
     if (edge.kind === 'fallback' || edge.tone === 'negative') exceptions.add(edge.to);
+    if (edge.busId) {
+      const bus = buses.get(edge.busId) ?? { count: 0, next: 0, halos: svgEl('g') };
+      bus.count++;
+      buses.set(edge.busId, bus);
+    }
   }
   const edgesGroup = svgEl('g', { 'data-wv-layer': 'edges' });
+  // All markers travel above the knockouts, including where bus legs share a rail.
+  const balls = svgEl('g', { 'data-wv-layer': 'balls' });
   for (const [idx, edge] of scene.edges.entries()) {
     const isHighlighted =
       highlightedEdgeIds !== null
@@ -246,33 +252,57 @@ export function paintWorld(params: PaintWorldParams): void {
     });
     if (hue) g.setAttribute('data-hue', hue);
 
-    // Halo, line and moving packet share a single route. Only the line has arrows.
-    const route = {
-      d: edge.svgPath,
-      fill: 'none',
-      'stroke-linecap': 'round',
-      'stroke-linejoin': 'round',
-      'vector-effect': 'non-scaling-stroke',
-    };
-    g.appendChild(svgEl('path', { ...route, stroke: 'var(--wv-canvas-bg)', 'stroke-width': 4 }));
+    // The base path owns the only copy of the geometry. Its parent styles the
+    // line so the knockout can reuse the path without dashes or arrowheads.
+    const pathId = `${markerPrefix}-wire-${idx}`;
+    const href = `#${pathId}`;
     const stroke = WIRE_COLORS[state];
     const glow = state === 'active' || state === 'highlighted';
-    const wire = svgEl('path', {
-      ...route, stroke, 'stroke-width': glow ? 2.4 : 1.6, opacity: glow ? 1 : 0.64, 'marker-end': arrow,
+    const wire = svgEl('g', {
+      stroke, 'stroke-width': glow ? 2.4 : 1.6, opacity: glow ? 1 : 0.64, 'marker-end': arrow,
     });
+    wire.appendChild(svgEl('path', {
+      id: pathId, d: edge.svgPath, fill: 'none', 'stroke-linecap': 'round',
+      'stroke-linejoin': 'round', 'vector-effect': 'non-scaling-stroke',
+    }));
     if (edge.bidirectional) wire.setAttribute('marker-start', arrow);
     if (exception || edge.style === 'dashed' || liveEdge?.blocked) {
       wire.setAttribute('stroke-dasharray', '5 4');
     } else if (edge.style === 'dotted') {
       wire.setAttribute('stroke-dasharray', '2.5 3.5');
     }
-    g.appendChild(wire);
-    if (!liveEdge?.blocked) {
-      const packet = svgEl('path', { ...route, class: 'wv-wire-packet', stroke, 'stroke-width': 3.6 });
-      packet.style.animationDelay = `${-idx * 0.47}s`;
-      g.appendChild(packet);
+    // Knock out other routes without carving holes in the shared bus itself.
+    const bus = edge.busId ? buses.get(edge.busId) : undefined;
+    const halo = svgEl('use', { class: 'wv-wire-halo', href });
+    if (bus) {
+      if (!bus.next) edgesGroup.appendChild(bus.halos);
+      bus.halos.appendChild(halo);
+    } else {
+      g.appendChild(halo);
     }
+    g.appendChild(wire);
     edgesGroup.appendChild(g);
+
+    // Interleave adjacent legs across opposite halves of the same four-second
+    // cycle. Keep blocked legs' slots reserved so live updates never shift peers.
+    let phase = (0.17 + idx * 0.382) % 1;
+    if (bus) {
+      const leg = bus.next++;
+      const slot = Math.floor(leg / 2) + (leg % 2) * Math.ceil(bus.count / 2);
+      phase = (slot + 0.5) / bus.count;
+    }
+    if (!liveEdge?.blocked) {
+      const ball = svgEl('circle', {
+        class: 'wv-wire-ball', 'data-wv-ball': edge.id, r: 3, fill: stroke, opacity: isDimmed ? 0.16 : 1,
+      });
+      if (hue) ball.setAttribute('data-hue', hue);
+      const motion = svgEl('animateMotion', {
+        dur: '4s', begin: `-${(phase * 4).toFixed(4)}s`, repeatCount: 'indefinite', calcMode: 'paced',
+      });
+      motion.appendChild(svgEl('mpath', { href }));
+      ball.appendChild(motion);
+      balls.appendChild(ball);
+    }
 
     // Overlay edge pill
     if (edge.label) {
@@ -287,14 +317,10 @@ export function paintWorld(params: PaintWorldParams): void {
       pillsLayer.appendChild(pill);
     }
   }
-  svgLayer.appendChild(edgesGroup);
-  if (flowStart != null) {
-    for (const animation of edgesGroup.getAnimations({ subtree: true })) {
-      if (animation instanceof CSSAnimation && animation.animationName === 'wv-flow') {
-        animation.startTime = flowStart;
-      }
-    }
-  }
+  svgLayer.append(edgesGroup, balls);
+  // Newly inserted motion elements initially sit at (0, 0) in some engines.
+  // Sample the existing clock now so redraws also work while the SVG is paused.
+  if (balls.childElementCount) svgLayer.setCurrentTime(svgLayer.getCurrentTime());
 
   // Decision paths belong to their buttons so hover, focus and selection share one shape.
   for (const pn of scene.nodes) {

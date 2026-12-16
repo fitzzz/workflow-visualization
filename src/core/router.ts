@@ -261,11 +261,55 @@ export function pointsToRoundedSvgPath(pts: Point[], radius = 10): string {
   return d;
 }
 
+function zoneBorderGrazeCount(
+  a: Point,
+  b: Point,
+  visibleZones: PlacedZone[],
+  minGap = 15,
+  minLen = 14
+): number {
+  let grazes = 0;
+  const horiz = Math.abs(a.y - b.y) < 0.5;
+  const vert = Math.abs(a.x - b.x) < 0.5;
+  const minOv = Math.min(8, minLen);
+  if (horiz) {
+    const x1 = Math.min(a.x, b.x);
+    const x2 = Math.max(a.x, b.x);
+    if (x2 - x1 < minLen) return 0;
+    for (const z of visibleZones) {
+      const r = z.rect;
+      if (Math.min(x2, r.x + r.w) - Math.max(x1, r.x) <= minOv) continue;
+      if (Math.abs(a.y - r.y) < minGap || Math.abs(a.y - (r.y + r.h)) < minGap) {
+        grazes++;
+      }
+    }
+  } else if (vert) {
+    const y1 = Math.min(a.y, b.y);
+    const y2 = Math.max(a.y, b.y);
+    if (y2 - y1 < minLen) return 0;
+    for (const z of visibleZones) {
+      const r = z.rect;
+      if (Math.min(y2, r.y + r.h) - Math.max(y1, r.y) <= minOv) continue;
+      if (Math.abs(a.x - r.x) < minGap || Math.abs(a.x - (r.x + r.w)) < minGap) {
+        grazes++;
+      }
+    }
+  }
+  return grazes;
+}
+
+interface PickSidesContext {
+  nodeZoneMap?: Map<string, string | undefined>;
+  zoneById?: Map<string, PlacedZone>;
+  headerObstacles?: Obstacle[];
+}
+
 function pickSides(
   src: EndpointTarget,
   dst: EndpointTarget,
   edge: { kind?: EdgeKind; port_hint?: PortHint; tone?: WorkflowTone; label?: string },
-  busOccupiedSides?: Set<string>
+  busOccupiedSides?: Set<string>,
+  ctx?: PickSidesContext
 ): { fromSide: Side; toSide: Side } {
   const sCx = src.rect.x + src.rect.w / 2;
   const sCy = src.rect.y + src.rect.h / 2;
@@ -273,6 +317,23 @@ function pickSides(
   const dCy = dst.rect.y + dst.rect.h / 2;
   const dx = dCx - sCx;
   const dy = dCy - sCy;
+
+  const fromZoneId = !src.isZone ? ctx?.nodeZoneMap?.get(src.id) : undefined;
+  const toZoneId = !dst.isZone ? ctx?.nodeZoneMap?.get(dst.id) : undefined;
+  const fromZone = fromZoneId ? ctx?.zoneById?.get(fromZoneId) : undefined;
+  const toZone = toZoneId ? ctx?.zoneById?.get(toZoneId) : undefined;
+  const crossStageDown = !!(
+    fromZone &&
+    toZone &&
+    fromZone.id !== toZone.id &&
+    fromZone.rect.y + fromZone.rect.h <= toZone.rect.y + 8
+  );
+  const crossStageUp = !!(
+    fromZone &&
+    toZone &&
+    fromZone.id !== toZone.id &&
+    toZone.rect.y + toZone.rect.h <= fromZone.rect.y + 8
+  );
 
   // Hub-to-row spokes enter/exit vertically when the target row sits clearly above or below the hub,
   // leaving east/west sides free for straight horizontal sibling flows.
@@ -312,9 +373,15 @@ function pickSides(
       fromSide = 'east';
     }
   } else if (src.isZone) {
-    fromSide = Math.abs(dy) >= Math.abs(dx) ? (dy >= 0 ? 'south' : 'north') : dx >= 0 ? 'east' : 'west';
+    if (dst.rect.y >= src.rect.y + src.rect.h - 4 && dCx >= src.rect.x && dCx <= src.rect.x + src.rect.w) {
+      fromSide = 'south';
+    } else if (dst.rect.y + dst.rect.h <= src.rect.y + 4 && dCx >= src.rect.x && dCx <= src.rect.x + src.rect.w) {
+      fromSide = 'north';
+    } else {
+      fromSide = Math.abs(dy) >= Math.abs(dx) ? (dy >= 0 ? 'south' : 'north') : dx >= 0 ? 'east' : 'west';
+    }
   } else if (edge.kind === 'loop') {
-    fromSide = dy <= 0 ? 'north' : 'south';
+    fromSide = crossStageUp ? 'south' : dy <= 0 ? 'north' : 'south';
   } else if (Math.abs(dx) >= Math.abs(dy) * 0.85) {
     fromSide = dx >= 0 ? 'east' : 'west';
   } else {
@@ -327,10 +394,30 @@ function pickSides(
   } else if (dst.isDecision && src.isZone && dy > 0) {
     // Stage zones feeding a decision diamond from above enter its top/west input, never its east pass exit.
     toSide = Math.abs(dx) > dst.rect.w * 1.5 && dx > 0 ? 'west' : 'north';
+  } else if (crossStageDown && (!edge.port_hint || edge.port_hint === 'auto')) {
+    // Non-loop flows descending into a lower stacked stage enter cleanly from the top face.
+    toSide = 'north';
   } else if (Math.abs(dx) >= Math.abs(dy) * 0.85) {
     toSide = dx >= 0 ? 'west' : 'east';
   } else {
     toSide = dy >= 0 ? 'north' : 'south';
+  }
+
+  // Avoid firing north directly into an adjacent zone header pill right above the card.
+  if (
+    !src.isZone &&
+    !src.isDecision &&
+    (!edge.port_hint || edge.port_hint === 'auto') &&
+    fromSide === 'north' &&
+    ctx?.headerObstacles?.some(
+      (h) =>
+        h.rect.x < src.rect.x + src.rect.w &&
+        h.rect.x + h.rect.w > src.rect.x &&
+        src.rect.y >= h.rect.y &&
+        src.rect.y - (h.rect.y + h.rect.h) < 36
+    )
+  ) {
+    fromSide = dx < -src.rect.w * 1.2 ? 'west' : 'east';
   }
 
   // Avoid colliding with a structured bus port when an unobstructed perpendicular face faces the peer.
@@ -377,11 +464,14 @@ function computePortFractions(
       ? target.rect.x + target.rect.w / 2
       : target.rect.y + target.rect.h / 2;
 
-  // When 2 wires share a side and one is collinear with the node's center axis,
-  // pin the straight spine at exact 0.5 and offset the angled wire cleanly.
+  // When 2 wires share a side and one or both are collinear with the node's center axis,
+  // pin the direct straight spine (sorted first on tie) at exact 0.5 and offset the outer wire cleanly.
   if (n === 2) {
     const d0 = otherCenters[0] - selfCenter;
     const d1 = otherCenters[1] - selfCenter;
+    if (Math.abs(d0) < 1 && Math.abs(d1) < 1) {
+      return [0.5, 0.76];
+    }
     if (Math.abs(d0) < 1 && Math.abs(d1) >= 8) {
       return [0.5, d1 > 0 ? 0.76 : 0.24];
     }
@@ -405,10 +495,14 @@ function safeStub(
   port: Point,
   side: Side,
   obstacles: Obstacle[],
-  selfId: string
+  selfId: string,
+  isZone = false
 ): Point {
   const ignore = new Set([selfId]);
-  for (const [d, pad] of [[14, 8], [14, 2], [10, 4], [6, 2]] as const) {
+  const tries: ReadonlyArray<readonly [number, number]> = isZone
+    ? [[22, 8], [18, 6], [14, 4], [8, 2]]
+    : [[16, 8], [14, 2], [10, 4], [6, 2]];
+  for (const [d, pad] of tries) {
     const cand = stepOut(port, side, d);
     const hits = obstacles.some(
       (o) => !ignore.has(o.id) && (rectContainsPoint(o.rect, cand.x, cand.y, pad) || segmentIntersectsRect(port, cand, o.rect, 1))
@@ -460,7 +554,11 @@ class MinHeap<T> {
   }
 }
 
-function buildBaseGridCoords(obstacles: Obstacle[], zones: PlacedZone[]): { xs: number[]; ys: number[] } {
+function buildBaseGridCoords(
+  obstacles: Obstacle[],
+  zones: PlacedZone[],
+  visibleZones: PlacedZone[]
+): { xs: number[]; ys: number[] } {
   const rawX: number[] = [];
   const rawY: number[] = [];
 
@@ -471,8 +569,8 @@ function buildBaseGridCoords(obstacles: Obstacle[], zones: PlacedZone[]): { xs: 
 
   for (const obs of obstacles) {
     const r = obs.rect;
-    rawX.push(r.x - 14, r.x + r.w + 14);
-    rawY.push(r.y - 14, r.y + r.h + 14);
+    rawX.push(r.x - 16, r.x + r.w + 16);
+    rawY.push(r.y - 16, r.y + r.h + 16);
     if (r.x < minX) minX = r.x;
     if (r.x + r.w > maxX) maxX = r.x + r.w;
     if (r.y < minY) minY = r.y;
@@ -480,12 +578,42 @@ function buildBaseGridCoords(obstacles: Obstacle[], zones: PlacedZone[]): { xs: 
   }
   for (const z of zones) {
     const r = z.rect;
-    rawX.push(r.x - 16, r.x + r.w + 16);
-    rawY.push(r.y - 16, r.y + r.h + 16);
+    rawX.push(r.x - 24, r.x + r.w + 24);
+    rawY.push(r.y - 24, r.y + r.h + 24);
     if (r.x < minX) minX = r.x;
     if (r.x + r.w > maxX) maxX = r.x + r.w;
     if (r.y < minY) minY = r.y;
     if (r.y + r.h > maxY) maxY = r.y + r.h;
+  }
+
+  // Exact inter-zone gutter midpoints (+ parallel offset rails) so wires sit centered between stage boxes
+  for (let i = 0; i < visibleZones.length; i++) {
+    const a = visibleZones[i].rect;
+    for (let j = i + 1; j < visibleZones.length; j++) {
+      const b = visibleZones[j].rect;
+      const vGap1 = b.y - (a.y + a.h);
+      const vGap2 = a.y - (b.y + b.h);
+      if (vGap1 >= 24 && vGap1 <= 120) {
+        const mid = (a.y + a.h + b.y) / 2;
+        rawY.push(mid);
+        if (vGap1 >= 42) rawY.push(mid - 7, mid + 7);
+      } else if (vGap2 >= 24 && vGap2 <= 120) {
+        const mid = (b.y + b.h + a.y) / 2;
+        rawY.push(mid);
+        if (vGap2 >= 42) rawY.push(mid - 7, mid + 7);
+      }
+      const hGap1 = b.x - (a.x + a.w);
+      const hGap2 = a.x - (b.x + b.w);
+      if (hGap1 >= 24 && hGap1 <= 120) {
+        const mid = (a.x + a.w + b.x) / 2;
+        rawX.push(mid);
+        if (hGap1 >= 42) rawX.push(mid - 7, mid + 7);
+      } else if (hGap2 >= 24 && hGap2 <= 120) {
+        const mid = (b.x + b.w + a.x) / 2;
+        rawX.push(mid);
+        if (hGap2 >= 42) rawX.push(mid - 7, mid + 7);
+      }
+    }
   }
 
   if (!Number.isFinite(minX)) {
@@ -499,29 +627,35 @@ function buildBaseGridCoords(obstacles: Obstacle[], zones: PlacedZone[]): { xs: 
   rawX.push(minX - 24, minX - 40, minX - 56, minX - 72, maxX + 24, maxX + 40, maxX + 56, maxX + 72);
   rawY.push(minY - 24, minY - 40, minY - 56, minY - 72, maxY + 24, maxY + 40, maxY + 56, maxY + 72);
 
+  const nearZoneBorderX = (x: number) =>
+    visibleZones.some((z) => Math.abs(x - z.rect.x) < 16 || Math.abs(x - (z.rect.x + z.rect.w)) < 16);
+  const nearZoneBorderY = (y: number) =>
+    visibleZones.some((z) => Math.abs(y - z.rect.y) < 16 || Math.abs(y - (z.rect.y + z.rect.h)) < 16);
+
   // Add centered + parallel multi-lane tracks inside gutters so concurrent wires stay separated
   const xs1 = dedupeSorted(rawX, 5);
   const ys1 = dedupeSorted(rawY, 5);
   const extraX: number[] = [];
   const extraY: number[] = [];
-  const addGutterLanes = (vals: number[], out: number[]) => {
+  const addGutterLanes = (vals: number[], out: number[], isNearBorder: (v: number) => boolean) => {
     for (let i = 0; i < vals.length - 1; i++) {
       const a = vals[i];
       const b = vals[i + 1];
       const gap = b - a;
       if (gap > 16) {
         const mid = (a + b) / 2;
-        out.push(mid);
+        if (!isNearBorder(mid)) out.push(mid);
         for (const step of [12, 24, 36]) {
           if (mid - step >= a + 8 && mid + step <= b - 8) {
-            out.push(mid - step, mid + step);
+            if (!isNearBorder(mid - step)) out.push(mid - step);
+            if (!isNearBorder(mid + step)) out.push(mid + step);
           }
         }
       }
     }
   };
-  addGutterLanes(xs1, extraX);
-  addGutterLanes(ys1, extraY);
+  addGutterLanes(xs1, extraX, nearZoneBorderX);
+  addGutterLanes(ys1, extraY, nearZoneBorderY);
 
   return {
     xs: dedupeSorted([...xs1, ...extraX], 4),
@@ -539,6 +673,7 @@ function routeOrthogonalAStar(
   baseXs: number[],
   baseYs: number[],
   obstacles: Obstacle[],
+  visibleZones: PlacedZone[],
   trackIndex: UsedTrackIndex,
   edgeId: string,
   srcId: string,
@@ -553,11 +688,12 @@ function routeOrthogonalAStar(
       const ignore = new Set<string>();
       if (i === 0) ignore.add(srcId);
       if (i === clean.length - 2) ignore.add(dstId);
-      if (segmentBlocked(clean[i], clean[i + 1], obstacles, 4, ignore)) return null;
+      if (segmentBlocked(clean[i], clean[i + 1], obstacles, 6, ignore)) return null;
       // Also make sure endpoint segments do not slice back through own box interior
       if (i === 0 && segmentBlocked(clean[i], clean[i + 1], obstacles.filter((o) => o.id === srcId), -1)) return null;
       if (i === clean.length - 2 && segmentBlocked(clean[i], clean[i + 1], obstacles.filter((o) => o.id === dstId), -1)) return null;
       if (trackIndex.overlapCount(clean[i], clean[i + 1], edgeId, busId, 6) > 0) return null;
+      if (zoneBorderGrazeCount(clean[i], clean[i + 1], visibleZones, 15) > 0) return null;
       crossings += trackIndex.crossingCount(clean[i], clean[i + 1], edgeId, busId);
     }
     return { path: clean, crossings, bends: Math.max(0, clean.length - 2) };
@@ -722,9 +858,10 @@ function routeOrthogonalAStar(
         const segLen = Math.abs(pB.x - pA.x) + Math.abs(pB.y - pA.y);
         const bend = nDir !== uDir ? 48 : 0;
         const cr = trackIndex.crossingCount(pA, pB, edgeId, busId);
+        const gz = zoneBorderGrazeCount(pA, pB, visibleZones, 15, 1);
 
         const v = stateId(vxi, vyi, nDir);
-        const nd = gU + segLen + bend + ov * 2500 + cr * 64;
+        const nd = gU + segLen + bend + ov * 2500 + cr * 64 + gz * 1200;
         if (nd < dist[v]) {
           dist[v] = nd;
           parent[v] = u;
@@ -749,8 +886,9 @@ function routeOrthogonalAStar(
     return simplifyOrthogonal([startPort, startStub, ...path, endStub, endPort]);
   };
 
-  // Strict zero-overlap passes first; only fall back to overlap penalty if physically constrained
+  // Strict zero-overlap passes with generous obstacle clearance first; relax only if physically constrained
   return (
+    runSearch(12, false, 6) ??
     runSearch(6, false, 6) ??
     runSearch(4, false, 5) ??
     runSearch(2, false, 4) ??
@@ -767,12 +905,20 @@ function routeOrthogonalAStar(
   );
 }
 
+interface LabelRequest {
+  text: string;
+  tone: WorkflowTone;
+  pts: Point[];
+}
+
+type Route = Omit<RoutedEdge, 'label'> & { label?: LabelRequest };
+
 function placeEdgeLabel(
-  text: string,
-  tone: WorkflowTone,
-  pts: Point[],
+  { text, tone, pts }: LabelRequest,
   placedLabels: Rect[],
-  obstacles: Obstacle[]
+  obstacles: Obstacle[],
+  visibleZones: PlacedZone[],
+  routes: Route[]
 ): RoutedEdgeLabel {
   const w = edgeLabelWidth(text);
   const h = 16;
@@ -816,22 +962,44 @@ function placeEdgeLabel(
     return { text, x, y, w, h, tone };
   };
 
-  // Prefer above horizontal wires and beside vertical wires. An inline
-  // label on a tight span masks only its own short stretch of wire.
+  const touchesZoneBorder = (box: Rect): boolean => {
+    for (const z of visibleZones) {
+      const r = z.rect;
+      const hOverlap = box.x < r.x + r.w + 4 && box.x + box.w + 4 > r.x;
+      const vOverlap = box.y < r.y + r.h + 4 && box.y + box.h + 4 > r.y;
+      if (hOverlap && (box.y < r.y + 4 && box.y + box.h + 4 > r.y)) return true;
+      if (hOverlap && (box.y < r.y + r.h + 4 && box.y + box.h + 4 > r.y + r.h)) return true;
+      if (vOverlap && (box.x < r.x + 4 && box.x + box.w + 4 > r.x)) return true;
+      if (vOverlap && (box.x < r.x + r.w + 4 && box.x + box.w + 4 > r.x + r.w)) return true;
+    }
+    return false;
+  };
+
+  // Leave room for a moving circle and its outline. Prefer a clear stretch
+  // over the midpoint of a segment crossing another rail or sitting on a zone border.
+  let fallback: Point | undefined;
   for (const seg of segs) {
     const horizontal = seg.a.y === seg.b.y;
-    for (const f of [0.5, 0.35, 0.65, 0.25, 0.75]) {
+    for (const f of [0.5, 0.35, 0.65, 0.25, 0.75, 1, 0]) {
       const mx = seg.a.x + (seg.b.x - seg.a.x) * f;
       const my = seg.a.y + (seg.b.y - seg.a.y) * f;
-      const offset = horizontal ? -13 : w / 2 + 3;
+      const offset = horizontal ? -13 : w / 2 + 5;
       for (const d of [offset, -offset, 0]) {
         const x = horizontal ? mx : mx + d;
         const y = horizontal ? my + d : my;
-        if (!overlaps(x, y)) return place(x, y);
+        if (overlaps(x, y)) continue;
+        const box = { x: x - w / 2, y: y - h / 2, w, h };
+        const onBorder = touchesZoneBorder(box);
+        if (!onBorder) fallback ??= { x, y };
+        const coversWire = routes.some(({ points }) =>
+          points.some((p, i) => i > 0 && segmentIntersectsRect(points[i - 1], p, box, 4))
+        );
+        if (!coversWire && !onBorder) return place(x, y);
       }
     }
   }
 
+  if (fallback) return place(fallback.x, fallback.y);
   const { a, b } = segs[0] ?? { a: pts[0], b: pts[pts.length - 1] };
   const x = (a.x + b.x) / 2;
   const y = (a.y + b.y) / 2;
@@ -919,20 +1087,24 @@ export function routeSceneEdges(params: {
     }
   }
 
-  const { xs: baseXs, ys: baseYs } = buildBaseGridCoords(obstacles, zones);
+  const visibleZones = zones.filter((z) => z.zone.border !== 'none');
+  const zoneById = new Map(zones.map((z) => [z.id, z]));
+  const nodeZoneMap = new Map(nodes.map((n) => [n.id, n.node.zone_id]));
+  const headerObstacles = obstacles.filter((o) => o.id.startsWith('__header_'));
+  const pickCtx: PickSidesContext = { nodeZoneMap, zoneById, headerObstacles };
+
+  const { xs: baseXs, ys: baseYs } = buildBaseGridCoords(obstacles, zones, visibleZones);
   const trackIndex = new UsedTrackIndex();
   const busOccupiedSides = new Set<string>();
-  const placedLabels: Rect[] = [];
-  const routed: RoutedEdge[] = [];
+  const routed: Route[] = [];
 
   // Route structured buses first so their geometric rails claim clean spines before wrap-around edges.
   for (const bus of view.buses ?? []) {
-    routeBus(bus, endpoints, obstacles, baseXs, baseYs, trackIndex, busOccupiedSides, placedLabels, routed);
+    routeBus(bus, endpoints, obstacles, visibleZones, baseXs, baseYs, trackIndex, busOccupiedSides, routed, pickCtx);
   }
 
   // Boundary zones lookup to mark boundary crossings
   const boundaryZones = zones.filter((z) => z.zone.kind === 'boundary');
-  const nodeZoneMap = new Map(nodes.map((n) => [n.id, n.node.zone_id]));
 
   // Pre-count ports per node/side for even distribution
   interface PendingWire {
@@ -969,7 +1141,8 @@ export function routeSceneEdges(params: {
         tone,
         label: e.label,
       },
-      busOccupiedSides
+      busOccupiedSides,
+      pickCtx
     );
     pending.push({
       id: e.id,
@@ -994,7 +1167,7 @@ export function routeSceneEdges(params: {
     const src = endpoints.get(fromId);
     const dst = endpoints.get(toId);
     if (!src || !dst) continue;
-    const { fromSide, toSide } = pickSides(src, dst, { kind: 'relation' }, busOccupiedSides);
+    const { fromSide, toSide } = pickSides(src, dst, { kind: 'relation' }, busOccupiedSides, pickCtx);
     pending.push({
       id: `ix-wire-${ix.id}`,
       from: fromId,
@@ -1078,9 +1251,15 @@ export function routeSceneEdges(params: {
   for (const [, list] of sideGroups) {
     const side = list[0].side;
     const ep = endpoints.get(list[0].nodeId)!;
+    const selfSecondary =
+      side === 'north' || side === 'south'
+        ? ep.rect.y + ep.rect.h / 2
+        : ep.rect.x + ep.rect.w / 2;
     const sorted = [...list].sort((a, b) => {
       if (Math.abs(a.peerPrimary - b.peerPrimary) > 0.5) return a.peerPrimary - b.peerPrimary;
-      if (Math.abs(a.peerSecondary - b.peerSecondary) > 0.5) return a.peerSecondary - b.peerSecondary;
+      const dA = Math.abs(a.peerSecondary - selfSecondary);
+      const dB = Math.abs(b.peerSecondary - selfSecondary);
+      if (Math.abs(dA - dB) > 0.5) return dA - dB;
       return a.wireId.localeCompare(b.wireId);
     });
     const fracs = computePortFractions(
@@ -1141,8 +1320,8 @@ export function routeSceneEdges(params: {
     if (!pts) {
       const startPort = outPortMap.get(w.id)!;
       const endPort = inPortMap.get(w.id)!;
-      const startStub = safeStub(startPort, w.fromSide, obstacles, src.isZone ? '__none__' : src.id);
-      const endStub = safeStub(endPort, w.toSide, obstacles, dst.isZone ? '__none__' : dst.id);
+      const startStub = safeStub(startPort, w.fromSide, obstacles, src.isZone ? '__none__' : src.id, src.isZone);
+      const endStub = safeStub(endPort, w.toSide, obstacles, dst.isZone ? '__none__' : dst.id, dst.isZone);
 
       pts = routeOrthogonalAStar(
         startPort,
@@ -1154,6 +1333,7 @@ export function routeSceneEdges(params: {
         baseXs,
         baseYs,
         obstacles,
+        visibleZones,
         trackIndex,
         w.id,
         src.isZone ? '__none__' : src.id,
@@ -1170,11 +1350,6 @@ export function routeSceneEdges(params: {
       w.kind === 'return' ||
       boundaryZones.some((bz) => (fromZ === bz.id) !== (toZ === bz.id));
 
-    let labelObj: RoutedEdgeLabel | undefined;
-    if (w.label) {
-      labelObj = placeEdgeLabel(w.label, w.tone, pts, placedLabels, obstacles);
-    }
-
     routed.push({
       id: w.id,
       from: w.from,
@@ -1185,26 +1360,32 @@ export function routeSceneEdges(params: {
       bidirectional: w.bidirectional,
       points: pts,
       svgPath: pointsToRoundedSvgPath(pts, 10),
-      label: labelObj,
+      label: w.label ? { text: w.label, tone: w.tone, pts } : undefined,
       sourceEdge: w.sourceEdge,
       intersectionId: w.intersectionId,
       crossesBoundary,
     });
   }
 
-  return routed;
+  // Later routes can cross earlier ones, so place labels only once every path is known.
+  const placedLabels: Rect[] = [];
+  return routed.map(({ label, ...edge }) => ({
+    ...edge,
+    label: label && placeEdgeLabel(label, placedLabels, obstacles, visibleZones, routed),
+  }));
 }
 
 function routeBus(
   bus: WorkflowBusV1,
   endpoints: Map<string, EndpointTarget>,
   obstacles: Obstacle[],
+  visibleZones: PlacedZone[],
   baseXs: number[],
   baseYs: number[],
   trackIndex: UsedTrackIndex,
   busOccupiedSides: Set<string>,
-  placedLabels: Rect[],
-  out: RoutedEdge[]
+  out: Route[],
+  pickCtx?: PickSidesContext
 ) {
   const srcs = bus.sources.map((id) => endpoints.get(id)).filter((x): x is EndpointTarget => !!x);
   const tgts = bus.targets
@@ -1219,7 +1400,22 @@ function routeBus(
     const src = srcs[0];
     const srcBottom = src.rect.y + src.rect.h;
     const minTgtTop = Math.min(...tgts.map((t) => t.ep.rect.y));
-    const railY = srcBottom + (minTgtTop - srcBottom) * 0.55;
+    let railY = srcBottom + (minTgtTop - srcBottom) * 0.55;
+    // Center the horizontal bus rail inside the inter-zone gutter when descending into a lower visible zone.
+    const tgtZoneTop = visibleZones
+      .map((z) => z.rect.y)
+      .find((zy) => zy > srcBottom + 12 && zy < minTgtTop - 8);
+    if (tgtZoneTop !== undefined) {
+      const upperZoneBottom = visibleZones
+        .map((z) => z.rect.y + z.rect.h)
+        .filter((zb) => zb >= srcBottom && zb < tgtZoneTop - 20)
+        .sort((a, b) => b - a)[0];
+      if (upperZoneBottom !== undefined) {
+        railY = (upperZoneBottom + tgtZoneTop) / 2;
+      } else if (Math.abs(railY - tgtZoneTop) < 16) {
+        railY = Math.max(srcBottom + 16, tgtZoneTop - 20);
+      }
+    }
     const allBelow = minTgtTop > srcBottom + 24;
 
     if (allBelow) {
@@ -1254,9 +1450,9 @@ function routeBus(
           const legTone = target.spec.tone ?? target.ep.tone ?? busTone;
           const label =
             idx === 0 && bus.trunk_label
-              ? placeEdgeLabel(bus.trunk_label, busTone, pts, placedLabels, obstacles)
+              ? { text: bus.trunk_label, tone: busTone, pts }
               : target.spec.label
-                ? placeEdgeLabel(target.spec.label, legTone, pts, placedLabels, obstacles)
+                ? { text: target.spec.label, tone: legTone, pts }
                 : undefined;
           out.push({
             id: legId,
@@ -1319,9 +1515,9 @@ function routeBus(
           const legTone = target.spec.tone ?? target.ep.tone ?? busTone;
           const label =
             idx === 0 && bus.trunk_label
-              ? placeEdgeLabel(bus.trunk_label, busTone, pts, placedLabels, obstacles)
+              ? { text: bus.trunk_label, tone: busTone, pts }
               : target.spec.label
-                ? placeEdgeLabel(target.spec.label, legTone, horizSeg, placedLabels, obstacles)
+                ? { text: target.spec.label, tone: legTone, pts: horizSeg }
                 : undefined;
           out.push({
             id: legId,
@@ -1372,7 +1568,7 @@ function routeBus(
           const legTone = tgt.spec.tone ?? busTone;
           const label =
             idx === 0 && bus.trunk_label
-              ? placeEdgeLabel(bus.trunk_label, busTone, pts, placedLabels, obstacles)
+              ? { text: bus.trunk_label, tone: busTone, pts }
               : undefined;
           out.push({
             id: legId,
@@ -1402,13 +1598,13 @@ function routeBus(
       const { fromSide, toSide } =
         bus.kind === 'outcome-bar'
           ? { fromSide: 'south' as Side, toSide: 'north' as Side }
-          : pickSides(src, t.ep, { kind: 'flow', tone: legTone }, busOccupiedSides);
+          : pickSides(src, t.ep, { kind: 'flow', tone: legTone }, busOccupiedSides, pickCtx);
       busOccupiedSides.add(`${src.id}:${fromSide}`);
       busOccupiedSides.add(`${t.ep.id}:${toSide}`);
       const startPort = getPortPoint(src, fromSide, 0.5);
       const endPort = getPortPoint(t.ep, toSide, 0.5);
-      const startStub = safeStub(startPort, fromSide, obstacles, src.isZone ? '__none__' : src.id);
-      const endStub = safeStub(endPort, toSide, obstacles, t.ep.isZone ? '__none__' : t.ep.id);
+      const startStub = safeStub(startPort, fromSide, obstacles, src.isZone ? '__none__' : src.id, src.isZone);
+      const endStub = safeStub(endPort, toSide, obstacles, t.ep.isZone ? '__none__' : t.ep.id, t.ep.isZone);
 
       const pts = routeOrthogonalAStar(
         startPort,
@@ -1420,6 +1616,7 @@ function routeBus(
         baseXs,
         baseYs,
         obstacles,
+        visibleZones,
         trackIndex,
         legId,
         src.isZone ? '__none__' : src.id,
@@ -1428,12 +1625,12 @@ function routeBus(
       );
       trackIndex.addPath(pts, legId, bus.id);
 
-      let label: RoutedEdgeLabel | undefined;
+      let label: LabelRequest | undefined;
       if (!trunkLabelPlaced && bus.trunk_label) {
-        label = placeEdgeLabel(bus.trunk_label, busTone, pts, placedLabels, obstacles);
+        label = { text: bus.trunk_label, tone: busTone, pts };
         trunkLabelPlaced = true;
       } else if (t.spec.label) {
-        label = placeEdgeLabel(t.spec.label, legTone, pts, placedLabels, obstacles);
+        label = { text: t.spec.label, tone: legTone, pts };
       }
 
       out.push({
@@ -1456,8 +1653,10 @@ export function reportScene(scene: LayoutScene): LayoutReport {
   let wiresThroughNodes = 0;
   let overlappingSegments = 0;
   let microJogs = 0;
+  let zoneBorderGrazes = 0;
   let bends = 0;
   let crossings = 0;
+  const visibleZones = scene.zones.filter((z) => z.zone.border !== 'none');
 
   // Check every edge segment against every non-endpoint node interior (inset by 1px)
   const segments: Array<{ edgeId: string; busId?: string; from: string; to: string; a: Point; b: Point }> = [];
@@ -1471,6 +1670,7 @@ export function reportScene(scene: LayoutScene): LayoutReport {
       const a = pts[i];
       const b = pts[i + 1];
       segments.push({ edgeId: edge.id, busId: edge.busId, from: edge.from, to: edge.to, a, b });
+      zoneBorderGrazes += zoneBorderGrazeCount(a, b, visibleZones, 15);
 
       for (const n of scene.nodes) {
         // Endpoint nodes are allowed to touch at exact port boundary, never slice through interior
@@ -1548,6 +1748,7 @@ export function reportScene(scene: LayoutScene): LayoutReport {
     wiresThroughNodes,
     overlappingSegments,
     microJogs,
+    zoneBorderGrazes,
     bends,
     centerErrorPx: Number(centerErrorPx.toFixed(4)),
   };

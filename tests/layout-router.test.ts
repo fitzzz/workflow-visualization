@@ -78,7 +78,7 @@ test('Inspector content never expands or reflows a card, visible structural rows
   }
 });
 
-test('wiresThroughNodes === 0, overlappingSegments === 0, and microJogs === 0 across all example catalog views and Legacy Plan at regular (1440px) and compact (390px)', () => {
+test('wiresThroughNodes === 0, overlappingSegments === 0, microJogs === 0, and zoneBorderGrazes === 0 across all example catalog views and Legacy Plan at regular (1440px) and compact (390px)', () => {
   const catalog = loadExampleCatalog();
   const legacyDoc = fromPlanDiagramV1(LEGACY_PLAN_FIXTURE, { id: 'legacy-plan', title: 'Legacy Plan' });
   const allDocs = [...catalog, legacyDoc];
@@ -107,6 +107,11 @@ test('wiresThroughNodes === 0, overlappingSegments === 0, and microJogs === 0 ac
           rep.microJogs,
           0,
           `Expected 0 microJogs on ${doc.id}/${view.id} (${cfg.sizeClass}), got ${rep.microJogs}`
+        );
+        assert.equal(
+          rep.zoneBorderGrazes,
+          0,
+          `Expected 0 zoneBorderGrazes on ${doc.id}/${view.id} (${cfg.sizeClass}), got ${rep.zoneBorderGrazes}`
         );
         assert.ok(rep.nodeCount > 0, `Expected placed nodes on ${doc.id}/${view.id}`);
         assert.ok(rep.edgeCount > 0, `Expected routed edges on ${doc.id}/${view.id}`);
@@ -283,6 +288,25 @@ test('tracks arrangement with manifold and collector buses lays out 4 vertical l
   assert.equal(reportScene(scene).wiresThroughNodes, 0);
 });
 
+test('the return label clears the collector junction and other wires at both sizes', () => {
+  const doc = loadExampleCatalog().find((d) => d.id === 'support-inbox-manifold')!;
+  for (const sizeClass of ['regular', 'compact'] as const) {
+    const scene = layoutView(doc.views[doc.root_view], { sizeClass, containerWidth: sizeClass === 'compact' ? 390 : 1440 });
+    const { x, y, w, h } = scene.edges.find((edge) => edge.label?.text === 'Unclear')!.label!;
+    for (const { id, points } of scene.edges) {
+      for (let i = 1; i < points.length; i++) {
+        const a = points[i - 1];
+        const b = points[i];
+        assert.ok(
+          Math.max(a.x, b.x) <= x - w / 2 - 4 || Math.min(a.x, b.x) >= x + w / 2 + 4 ||
+          Math.max(a.y, b.y) <= y - h / 2 - 4 || Math.min(a.y, b.y) >= y + h / 2 + 4,
+          `${sizeClass}: return label hides ${id}`
+        );
+      }
+    }
+  }
+});
+
 test('hub center spines stay razor-straight and perimeter portals align to uniform rail edges and hub rows', () => {
   const catalog = loadExampleCatalog();
   const nav = catalog.find((d) => d.id === 'robotics-navigation-hub')!;
@@ -363,5 +387,58 @@ test('styles/tokens.css and src/dom/painter.ts use only the locked --wv-fs-* fon
     painter,
     /['"]font-size['"]\s*:\s*['"]?\d|\.fontSize\s*=\s*['"]?\d/,
     'src/dom/painter.ts must not hardcode raw numeric font-size literals'
+  );
+});
+
+test('spatial routing conventions keep cross-stage arrivals vertical, direct neighbors straight, and header-blocked sidecars clear of collector rails', () => {
+  const catalog = loadExampleCatalog();
+
+  // 1. Cross-stage downward arrival & zone-border-clear loop label in CI/CD pipeline
+  const cicd = catalog.find((d) => d.id === 'cicd-release-pipeline')!;
+  const cicdScene = layoutView(cicd.views[cicd.root_view], { sizeClass: 'regular', containerWidth: 1440 });
+  const rolledBack = cicdScene.nodes.find((n) => n.id === 'out-rolled-back')!;
+  const rbkEdge = cicdScene.edges.find((e) => e.id === 'e-rbk-out')!;
+  assert.equal(
+    rbkEdge.points[rbkEdge.points.length - 1].y,
+    rolledBack.rect.y,
+    'Instant Traffic Drain -> Rolled Back Safely must arrive cleanly on north face'
+  );
+  const loopEdge = cicdScene.edges.find((e) => e.id === 'e-req-loop')!;
+  const outcomesZone = cicdScene.zones.find((z) => z.id === 'z-outcomes')!;
+  assert.ok(
+    loopEdge.label && loopEdge.label.y - loopEdge.label.h / 2 > outcomesZone.rect.y + outcomesZone.rect.h + 4,
+    'NEW TAG loop label must sit completely clear of Stage 3 bottom border'
+  );
+
+  // 2. Direct neighbor straight spine & zero crossings in Payments Tiers
+  const pay = catalog.find((d) => d.id === 'payments-architecture-tiers')!;
+  const payScene = layoutView(pay.views[pay.root_view], { sizeClass: 'regular', containerWidth: 1440 });
+  const directLedger = payScene.edges.find((e) => e.id === 'ep-8')!;
+  assert.equal(directLedger.points.length, 2, 'Double-Entry Ledger -> Immutable Audit Log must be a straight 0-bend wire');
+  assert.equal(directLedger.points[0].y, directLedger.points[1].y);
+  assert.equal(reportScene(payScene).crossings, 0, 'Payments tiers should route with zero crossings');
+
+  // 3. Header-blocked sidecar exits east cleanly & Unclear never crosses Inbox Zero collector legs
+  const sup = catalog.find((d) => d.id === 'support-inbox-manifold')!;
+  const supScene = layoutView(sup.views[sup.root_view], { sizeClass: 'regular', containerWidth: 1440 });
+  const verifyNode = supScene.nodes.find((n) => n.id === 'sup-return-verify')!;
+  for (const eid of ['es-14', 'es-15']) {
+    const edge = supScene.edges.find((e) => e.id === eid)!;
+    assert.equal(
+      edge.points[0].x,
+      verifyNode.rect.x + verifyNode.rect.w,
+      `${eid} must exit east around the header pill instead of firing north into BACK TO SUPPORT SERVER`
+    );
+  }
+  const unclear = supScene.edges.find((e) => e.id === 'es-15')!;
+  const collectorLegs = supScene.edges.filter((e) => e.busId === 'bus-sup-collector');
+  const maxCollectorX = Math.max(...collectorLegs.flatMap((e) => e.points.map((p) => p.x)));
+  const unclearVerticalXs = unclear.points
+    .slice(1)
+    .filter((p, i) => Math.abs(p.x - unclear.points[i].x) < 0.5 && Math.abs(p.y - unclear.points[i].y) > 40)
+    .map((p) => p.x);
+  assert.ok(
+    unclearVerticalXs.length > 0 && unclearVerticalXs.every((x) => x > maxCollectorX + 20),
+    'Unclear return wire must route cleanly outside the Inbox Zero collector rail'
   );
 });

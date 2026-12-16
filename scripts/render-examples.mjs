@@ -19,9 +19,9 @@ const MIME = {
   '.woff2': 'font/woff2',
 };
 
-// Every example renders at one uniform 1600px width and exact 100% canvas scale so box typography
+// Every example renders at one uniform 1720px width and exact 100% canvas scale so box typography
 // stays visually identical across every screenshot in the GitHub gallery.
-const UNIFORM_WIDTH = 1600;
+const UNIFORM_WIDTH = 1720;
 
 const EXAMPLES = [
   { file: '01-robotics-fleet-hub.json', docId: 'robotics-fleet-hub', slug: '01-robotics-fleet-hub', waitSelector: '[data-wv-node="flight-control-core"]' },
@@ -122,14 +122,11 @@ async function main() {
       await page.waitForSelector(ex.waitSelector);
       const zoomPct = await page.evaluate(async () => {
         await document.fonts.ready;
-        // Finish the entrance and capture the same staggered packet positions every run.
-        for (const animation of document.getAnimations()) {
-          if (animation.animationName === 'wv-arrive') animation.finish();
-          if (animation.animationName === 'wv-flow') {
-            animation.pause();
-            animation.currentTime = 0;
-          }
-        }
+        // Freeze the SVG clock at a repeatable point on every branch.
+        for (const animation of document.querySelector('.wv-stage').getAnimations()) animation.finish();
+        const svg = document.querySelector('.wv-svg-layer');
+        svg.pauseAnimations();
+        svg.setCurrentTime(0);
         const frame = document.querySelector('.wv-root').getBoundingClientRect();
         if (frame.top < 0 || frame.left < 0 || frame.right > innerWidth || frame.bottom > innerHeight) {
           throw new Error(`Clipped viewer frame: ${frame.width}x${frame.height} in ${innerWidth}x${innerHeight}`);

@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 import assert from 'node:assert/strict';
 import { createServer } from 'node:http';
+import { renderStandaloneHtml } from '../src/dom/export-html.ts';
 import { existsSync, readFileSync } from 'node:fs';
 import { dirname, extname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -115,49 +116,99 @@ async function checkCardStyles(page, label) {
 
 async function checkMotion(page, label) {
   const result = await page.evaluate(() => {
-    const viewer = window.__WV_CONTROLLER;
-    const edges = [...document.querySelectorAll('[data-wv-edge]')];
-    const broken = edges.filter((edge, i) => {
-      const line = edge.querySelector('path[marker-end]');
-      const packet = edge.querySelector('.wv-wire-packet');
-      if (!packet || line.getAttribute('d') !== packet.getAttribute('d') || packet.hasAttribute('marker-end')) return true;
-      const style = getComputedStyle(packet);
-      const [animation] = packet.getAnimations();
-      return style.stroke !== getComputedStyle(line).stroke || style.strokeLinecap !== 'round' ||
-        style.strokeDasharray !== '6px, 275px' || style.animationName !== 'wv-flow' ||
-        style.animationDuration !== '5s' || style.animationTimingFunction !== 'linear' ||
-        style.animationIterationCount !== 'infinite' || Math.abs(parseFloat(style.animationDelay) + i * 0.47) > 0.001 ||
-        animation.playState !== 'running';
-    }).map((edge) => edge.dataset.wvEdge);
-    // A telemetry refresh must not restart every wire at the beginning of its cycle.
-    const start = document.timeline.currentTime - 1200;
-    for (const packet of document.querySelectorAll('.wv-wire-packet')) packet.getAnimations()[0].startTime = start;
-    const id = edges[0].dataset.wvEdge;
-    viewer.setLive({ at: '2026-12-16T00:00:00Z', edges: { [id]: { blocked: true } } });
+    const svg = document.querySelector('.wv-svg-layer');
+    const canvas = getComputedStyle(document.querySelector('.wv-root')).backgroundColor;
+    const edges = [...svg.querySelectorAll('[data-wv-edge]')];
+    const ballFor = (id) => svg.querySelector(`[data-wv-ball="${id}"]`);
+    const routes = edges.map((edge) => {
+      const id = edge.dataset.wvEdge;
+      const path = edge.querySelector('path');
+      const ball = ballFor(id);
+      const motion = ball.querySelector('animateMotion');
+      const ref = motion.querySelector('mpath').getAttribute('href');
+      const halo = svg.querySelector(`use[href="${ref}"]`);
+      const style = getComputedStyle(ball);
+      if (document.querySelector(ref) !== path || edge.querySelectorAll('[d]').length !== 1 ||
+          motion.hasAttribute('path') || motion.getAttribute('repeatCount') !== 'indefinite' ||
+          motion.getAttribute('dur') !== '4s' || ball.getAttribute('r') !== '3' ||
+          style.fill !== getComputedStyle(path).stroke || style.stroke !== canvas || style.strokeWidth !== '1.6px' ||
+          getComputedStyle(halo).stroke !== canvas || getComputedStyle(halo).strokeWidth !== '6px') {
+        throw new Error(`Invalid wire marker or halo: ${id}`);
+      }
+      return { id, path, ball, begin: parseFloat(motion.getAttribute('begin')) };
+    });
+    for (const bus of ['bus-sup-manifold', 'bus-sup-collector']) {
+      const phases = routes.filter(({ id }) => id.startsWith(bus)).map(({ begin }) => begin);
+      if (new Set(phases).size !== 4) throw new Error(`Missing stagger on ${bus}`);
+    }
+
+    // Sample the actual animated transform, including the rounded bends.
+    svg.pauseAnimations();
+    let maxError = 0;
+    for (const t of [0, 0.9, 2.1, 3.6]) {
+      svg.setCurrentTime(t);
+      for (const { path, ball, begin } of routes) {
+        const fraction = ((t - begin) % 4) / 4;
+        const expected = path.getPointAtLength(path.getTotalLength() * fraction);
+        const actual = ball.getCTM();
+        maxError = Math.max(maxError, Math.hypot(actual.e - expected.x, actual.f - expected.y));
+      }
+    }
+
+    const blocked = routes[0].id;
+    const before = routes.slice(1).map(({ ball }) => ball.getCTM());
+    window.__WV_CONTROLLER.setLive({ at: '2026-12-16T00:00:00Z', edges: { [blocked]: { blocked: true } } });
+    const continuous = routes.slice(1).every(({ id }, i) => {
+      const m = ballFor(id).getCTM();
+      return Math.hypot(m.e - before[i].e, m.f - before[i].f) < 1;
+    });
+    svg.unpauseAnimations();
     const stage = getComputedStyle(document.querySelector('.wv-stage'));
     return {
-      entrance: [stage.animationName, stage.animationDuration],
-      broken,
-      continuous: [...document.querySelectorAll('.wv-wire-packet')].every((p) =>
-        Math.abs(p.getAnimations()[0].startTime - start) < 1),
-      blockedPacket: !!document.querySelector(`[data-wv-edge="${id}"] .wv-wire-packet`),
-      livePackets: document.querySelectorAll('.wv-wire-packet').length,
+      entrance: [stage.animationName, stage.animationDuration], maxError, continuous,
+      blockedBall: !!ballFor(blocked), liveBalls: svg.querySelectorAll('.wv-wire-ball').length,
       edges: edges.length,
     };
   });
   assert.deepEqual(result.entrance, ['wv-arrive', '0.32s']);
-  assert.deepEqual(result.broken, [], `[${label}] Invalid packet`);
-  assert.equal(result.blockedPacket, false);
-  assert.ok(result.continuous, `[${label}] Packet animation restarted on live update`);
-  assert.equal(result.livePackets, result.edges - 1);
-  await page.emulateMedia({ reducedMotion: 'reduce' });
-  const reduced = await page.evaluate(() => {
-    const style = (selector) => getComputedStyle(document.querySelector(selector));
-    return [style('.wv-stage').animationName, style('.wv-wire-packet').animationName,
-      style('.wv-wire-packet').display, style('.wv-node').transitionDuration];
+  assert.ok(result.maxError < 1, `[${label}] Marker drifted ${result.maxError}px off its path`);
+  assert.equal(result.blockedBall, false);
+  assert.ok(result.continuous, `[${label}] Moving markers jumped on live update`);
+  assert.equal(result.liveBalls, result.edges - 1);
+  for (const media of [{ reducedMotion: 'reduce' }, { media: 'print', reducedMotion: 'no-preference' }]) {
+    await page.emulateMedia(media);
+    const reduced = await page.evaluate(() => {
+      const style = (selector) => getComputedStyle(document.querySelector(selector));
+      return [style('.wv-stage').animationName, style('.wv-wire-ball').display, style('.wv-node').transitionDuration];
+    });
+    assert.deepEqual(reduced, ['none', 'none', '0s'], `[${label}] Reduced motion or print`);
+  }
+  await page.emulateMedia({ media: 'screen', reducedMotion: 'no-preference' });
+}
+
+async function checkStandalone(browser) {
+  const doc = JSON.parse(readFileSync(join(pkgRoot, 'examples/04-support-inbox-manifold.json'), 'utf8'));
+  const html = renderStandaloneHtml(doc, {
+    embedScript: readFileSync(join(pkgRoot, 'dist/embed.iife.js'), 'utf8'),
+    cssText: readFileSync(join(pkgRoot, 'styles/tokens.css'), 'utf8'),
   });
-  assert.deepEqual(reduced, ['none', 'none', 'none', '0s'], `[${label}] Reduced motion`);
-  await page.emulateMedia({ reducedMotion: 'no-preference' });
+  const page = await browser.newPage();
+  const errors = [];
+  page.on('pageerror', (err) => errors.push(String(err)));
+  await page.setContent(html);
+  assert.deepEqual(errors, [], 'The bundled script must survive embedding in HTML');
+  const moved = await page.evaluate(() => {
+    const svg = document.querySelector('.wv-svg-layer');
+    const ball = svg.querySelector('.wv-wire-ball');
+    svg.pauseAnimations();
+    svg.setCurrentTime(0);
+    const start = ball.getCTM();
+    svg.setCurrentTime(1);
+    const next = ball.getCTM();
+    return Math.hypot(next.e - start.e, next.f - start.f);
+  });
+  assert.ok(moved > 0, 'Exported wire ball should move');
+  await page.close();
 }
 
 async function checkZoneHues(page, label) {
@@ -198,7 +249,7 @@ async function checkZoneHues(page, label) {
           const wire = edge.querySelector('[marker-end]');
           const arrow = document.querySelector(wire.getAttribute('marker-end').slice(4, -1) + ' path');
           const stroke = getComputedStyle(wire).stroke;
-          if (stroke !== getComputedStyle(arrow).fill || stroke !== getComputedStyle(edge.querySelector('.wv-wire-packet')).stroke ||
+          if (stroke !== getComputedStyle(arrow).fill || stroke !== getComputedStyle(document.querySelector(`[data-wv-ball="edge-${id}"]`)).fill ||
               (id !== 'obsidian' && stroke !== getComputedStyle(group.querySelector('rect')).stroke)) {
             throw new Error(`Inconsistent ${id} wire in ${theme} theme`);
           }
@@ -488,7 +539,7 @@ async function runViewportChecks(browser, url, viewport, label) {
 
   const topoCheck = await page.evaluate(() => ({
     focalCount: document.querySelectorAll('.wv-node[data-surface="focal"][data-hue="sapphire"]').length,
-    wires: [...document.querySelectorAll('[data-wv-edge][data-hue="sapphire"] path[marker-end]')].map((wire) => {
+    wires: [...document.querySelectorAll('[data-wv-edge][data-hue="sapphire"] [marker-end]')].map((wire) => {
       const arrow = document.querySelector(wire.getAttribute('marker-end').slice(4, -1) + ' path');
       return getComputedStyle(wire).stroke === getComputedStyle(arrow).fill;
     }),
@@ -516,6 +567,8 @@ async function runViewportChecks(browser, url, viewport, label) {
   assert.ok(manifoldCheck.pills.includes('DAMAGE / REFUND'), `[${label}] Expected DAMAGE / REFUND manifold label`);
   assert.ok(manifoldCheck.pills.includes('LOST PARCEL'), `[${label}] Expected LOST PARCEL manifold label`);
 
+  await checkMotion(page, label);
+
   // 9. Clinical Triage & Payments Tiers
   await page.click('[data-example-target="clinical-triage-flow"]');
   await page.waitForSelector('[data-wv-node="med-red-flag"]');
@@ -524,7 +577,6 @@ async function runViewportChecks(browser, url, viewport, label) {
   await page.click('[data-example-target="payments-architecture-tiers"]');
   await page.waitForSelector('[data-wv-node="double-entry-ledger"]');
   await checkOverflow('payments-architecture-tiers');
-  await checkMotion(page, label);
 
   // 10. Legacy Plan v1 (Guarded mode) and data-note-anchor parity
   await page.click('[data-example-target="legacy-plan-v1"]');
@@ -568,6 +620,7 @@ async function main() {
       args: ['--no-sandbox', '--disable-setuid-sandbox'],
     });
 
+    await checkStandalone(browser);
     await runViewportChecks(browser, url, { width: 1440, height: 900 }, '1440x900');
     await runViewportChecks(browser, url, { width: 390, height: 844 }, '390x844');
   } finally {

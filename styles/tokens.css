@@ -492,15 +492,17 @@
   from { translate: 2% 2%; scale: 0.96; opacity: 0.4; }
 }
 
-.wv-wire-packet {
-  stroke-linecap: round;
-  stroke-dasharray: 6 275;
-  animation: wv-flow 5s linear infinite;
+.wv-wire-halo,
+.wv-wire-ball {
+  stroke: var(--wv-canvas-bg);
+  stroke-width: 6;
 }
 
-@keyframes wv-flow {
-  from { stroke-dashoffset: 281; }
-  to { stroke-dashoffset: 0; }
+.wv-wire-ball {
+  r: var(--wv-ball-radius, 3px);
+  stroke-width: 1.6;
+  vector-effect: non-scaling-stroke;
+  pointer-events: none;
 }
 
 .wv-stage[data-gesturing="true"] {
@@ -1486,11 +1488,10 @@
 
 /* Reduced motion */
 @media (prefers-reduced-motion: reduce), print {
-  .wv-stage,
-  .wv-wire-packet {
+  .wv-stage {
     animation: none;
   }
-  .wv-wire-packet {
+  .wv-wire-ball {
     display: none;
   }
   .wv-node,

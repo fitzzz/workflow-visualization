@@ -59,7 +59,7 @@ Four-tier horizontal architecture (`layout: "tiers"`, `direction: "LR"`) combini
 - **Coordinate-free semantic graphs (`schemas/workflow-graph.v1.schema.json`):** Authors and agents describe meaning, never pixel coordinates; deterministic layout guarantees zero wires through nodes across desktop (`1440px`+) and mobile (`390px`).
 - **Multi-altitude focus & zoom:** Clicking a group centers that group on the dotted canvas (`<= 1.0px` center error) with cross-team intersection pathways and smooth cursor-anchored wheel zoom and pan.
 - **Centered cards** show an uppercase eyebrow and title. Click to inspect summaries, badges, facts, rules and references. On a drillable hub card, the title opens the linked view and the eyebrow opens its Inspector.
-- **Semantic color and motion** distinguish navy triggers, dashed blue handoffs, white decision diamonds and warm amber exceptions. Packets flow along unblocked wires. Reduced motion disables packets, transitions and the entrance animation.
+- **Semantic color and motion** distinguish navy triggers, dashed blue handoffs, white decision diamonds and warm amber exceptions. A moving dot traces each unblocked wire from its source to the arrowhead. Staggered dots follow each branch through shared rails, and a narrow gap separates crossing wires. Print and reduced motion hide the dots and disable transitions and the entrance animation.
 - **Focal zones** default to sapphire with `surface: "focal"`. Set `hue` to `sapphire`, `indigo`, `emerald`, `burgundy`, `amber`, `slate` or `obsidian`. The first six adapt to light and dark themes. Obsidian stays dark.
 - **Workflow layouts** include swimlanes, labeled manifolds, collectors, routine schedules, ensembles and external boundaries. Safety strips, trace playback and KPI panels keep operational details within reach.
 - **Legacy diagram adapter:** Lossless `fromPlanDiagramV1` / `toPlanDiagramV1` conversion with `data-note-anchor` parity.
@@ -99,7 +99,7 @@ Serve the repository over any local static HTTP server (for example `python3 -m 
 - `npm test`: Runs Node unit tests across schema validation, deterministic layout/routing, legacy plan adapter, and trace/diff logic.
 - `npm run examples:screenshots` renders every workflow in `examples/*.json` at a 1600px viewport width and 100% canvas zoom. Each PNG is 1600px wide and uses the same [six type tokens](.ai/rules/ui-design-language.md#locked-even-integer-type-scale).
 - `npm run verify:agnosticism`: Enforces core domain agnosticism, zero network calls in `src/`/`styles/`, zero U+2014 em dashes, and `<= 45 KB` gzipped IIFE bundle size.
-- `npm run verify:chromium` checks typography, frame and card bounds, semantic colors, wire geometry, motion preferences and interactions in `examples/index.html` at `1440x900` and `390x844`.
+- `npm run verify:chromium` checks standalone HTML export, typography, frame and card bounds, semantic colors, wire geometry, animated marker positions, motion preferences and interactions in `examples/index.html` at `1440x900` and `390x844`.
 - `npm run docs:build`: Regenerates [AGENTS.md](AGENTS.md) and [.ai/rules/index.md](.ai/rules/index.md).
 - `npm run docs:check`: Validates autonomous repository marker, front matter, symlinks, link integrity, and README freshness.
 - `npm run verify`: Runs every verification gate in sequence.

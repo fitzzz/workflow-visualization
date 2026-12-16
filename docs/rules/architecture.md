@@ -35,13 +35,16 @@ schemas/workflow-graph.v1.schema.json
 2. **Domain Agnosticism:** Core directories (`src/schema`, `src/core`, `src/dom`, `src/react`, `src/embed`) must never reference host apps, example brand names, or business-vertical nouns. Example workflows belong exclusively under `examples/`.
 3. **Offline-Safe Rendering:** `src/` and `styles/` must contain zero network requests, CDN URLs, or external font imports (only the standard `http://www.w3.org/2000/svg` namespace URI and local relative SIL OFL 1.1 `.woff2` font files under `styles/fonts/` are allowed).
 4. **Routing and Centering Guarantees:**
-   - `reportScene(scene)` enforces `wiresThroughNodes === 0`, `overlappingSegments === 0`, and `microJogs === 0` across all supported layouts (`hub`, `flow`, `tiers`, `topology`) at both `1440px` (`regular`) and `390px` (`compact`).
+   - `reportScene(scene)` enforces `wiresThroughNodes === 0`, `overlappingSegments === 0`, `microJogs === 0`, and `zoneBorderGrazes === 0` (`>= 15px` parallel clearance from visible zone borders) across all supported layouts (`hub`, `flow`, `tiers`, `topology`) at both `1440px` (`regular`) and `390px` (`compact`).
+   - `src/core/router.ts` routes cross-stage downward transitions onto `north` faces, avoids header-blocked `north` exits on sidecar cards, keeps direct collinear neighbors straight at `0.5` port slots while offsetting outer wrap-arounds, and keeps edge labels clear of visible zone borders.
    - `hub` layouts place `center_node_id` at `(0, 0)`, snap satellites and perimeter portals onto uniform column/row rails, and `computeCameraFit` centers the hub within `<= 1.0px` even with asymmetric viewport insets.
    - `zoomAboutPoint` preserves the world point directly under the pointer cursor.
 5. **Rendering and measurements**
    - `src/core/text.ts` and `src/core/metrics.ts` measure visible card rows using the same type scale as `styles/tokens.css`. Summary and badge changes leave geometry intact. The Inspector reads both authored and live metadata.
-   - `src/dom/painter.ts` paints wire halos, strokes and moving packets from one routed path. Only the base stroke owns arrowheads. Motion leaves the camera transform intact and respects reduced motion.
-   - `scripts/render-examples.mjs` checks exact 100% camera scale and frame bounds, finishes the stage entrance and freezes packet positions for repeatable 1600px-wide PNGs.
+   - `src/core/router.ts` places labels after all routes are known, preferring spans that leave the wires and moving dots visible. The preferred segment for a manifold label stays on its own branch.
+   - `src/dom/painter.ts` emits one path per wire with a viewer-scoped ID. SVG `use` references it for the crossing halo. A separate layer above the wires uses `animateMotion` and `mpath` to move one outlined circle along each unblocked path. Bus legs have distinct start offsets on a shared SVG clock. The camera compensates for zoom to keep dots readable.
+   - `renderStandaloneHtml` escapes closing script tags inside the bundled viewer before embedding it. Chromium exercises the exported HTML with the built IIFE and samples the SVG clock.
+   - `scripts/render-examples.mjs` checks exact 100% camera scale and frame bounds, finishes the stage entrance and freezes the SVG clock for repeatable uniform-width PNGs.
 6. **Bundle and Packaging Contract:**
    - `scripts/build.mjs` compiles ESM subpaths (`dist/index.js`, `schema.js`, `core.js`, `dom.js`, `adapters-plan-v1.js`, `react.js`), a minified zero-CDN IIFE (`dist/embed.iife.js`), a self-contained offline `dist/viewer.html`, and copies `styles/fonts/` to `dist/fonts/`.
    - `dist/embed.iife.js` must remain `<= 45 KB` gzipped.

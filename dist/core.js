@@ -1605,13 +1605,53 @@ function pointsToRoundedSvgPath(pts, radius = 10) {
   d += ` L ${last.x.toFixed(1)} ${last.y.toFixed(1)}`;
   return d;
 }
-function pickSides(src, dst, edge, busOccupiedSides) {
+function zoneBorderGrazeCount(a, b, visibleZones, minGap = 15, minLen = 14) {
+  let grazes = 0;
+  const horiz = Math.abs(a.y - b.y) < 0.5;
+  const vert = Math.abs(a.x - b.x) < 0.5;
+  const minOv = Math.min(8, minLen);
+  if (horiz) {
+    const x1 = Math.min(a.x, b.x);
+    const x2 = Math.max(a.x, b.x);
+    if (x2 - x1 < minLen)
+      return 0;
+    for (const z of visibleZones) {
+      const r = z.rect;
+      if (Math.min(x2, r.x + r.w) - Math.max(x1, r.x) <= minOv)
+        continue;
+      if (Math.abs(a.y - r.y) < minGap || Math.abs(a.y - (r.y + r.h)) < minGap) {
+        grazes++;
+      }
+    }
+  } else if (vert) {
+    const y1 = Math.min(a.y, b.y);
+    const y2 = Math.max(a.y, b.y);
+    if (y2 - y1 < minLen)
+      return 0;
+    for (const z of visibleZones) {
+      const r = z.rect;
+      if (Math.min(y2, r.y + r.h) - Math.max(y1, r.y) <= minOv)
+        continue;
+      if (Math.abs(a.x - r.x) < minGap || Math.abs(a.x - (r.x + r.w)) < minGap) {
+        grazes++;
+      }
+    }
+  }
+  return grazes;
+}
+function pickSides(src, dst, edge, busOccupiedSides, ctx) {
   const sCx = src.rect.x + src.rect.w / 2;
   const sCy = src.rect.y + src.rect.h / 2;
   const dCx = dst.rect.x + dst.rect.w / 2;
   const dCy = dst.rect.y + dst.rect.h / 2;
   const dx = dCx - sCx;
   const dy = dCy - sCy;
+  const fromZoneId = !src.isZone ? ctx?.nodeZoneMap?.get(src.id) : undefined;
+  const toZoneId = !dst.isZone ? ctx?.nodeZoneMap?.get(dst.id) : undefined;
+  const fromZone = fromZoneId ? ctx?.zoneById?.get(fromZoneId) : undefined;
+  const toZone = toZoneId ? ctx?.zoneById?.get(toZoneId) : undefined;
+  const crossStageDown = !!(fromZone && toZone && fromZone.id !== toZone.id && fromZone.rect.y + fromZone.rect.h <= toZone.rect.y + 8);
+  const crossStageUp = !!(fromZone && toZone && fromZone.id !== toZone.id && toZone.rect.y + toZone.rect.h <= fromZone.rect.y + 8);
   if ((!edge.port_hint || edge.port_hint === "auto") && edge.kind !== "loop" && !src.isZone && !dst.isZone && (src.isHub || dst.isHub)) {
     const vertGap = Math.abs(dy) - (src.rect.h + dst.rect.h) / 2;
     if (vertGap >= 24) {
@@ -1638,9 +1678,15 @@ function pickSides(src, dst, edge, busOccupiedSides) {
       fromSide = "east";
     }
   } else if (src.isZone) {
-    fromSide = Math.abs(dy) >= Math.abs(dx) ? dy >= 0 ? "south" : "north" : dx >= 0 ? "east" : "west";
+    if (dst.rect.y >= src.rect.y + src.rect.h - 4 && dCx >= src.rect.x && dCx <= src.rect.x + src.rect.w) {
+      fromSide = "south";
+    } else if (dst.rect.y + dst.rect.h <= src.rect.y + 4 && dCx >= src.rect.x && dCx <= src.rect.x + src.rect.w) {
+      fromSide = "north";
+    } else {
+      fromSide = Math.abs(dy) >= Math.abs(dx) ? dy >= 0 ? "south" : "north" : dx >= 0 ? "east" : "west";
+    }
   } else if (edge.kind === "loop") {
-    fromSide = dy <= 0 ? "north" : "south";
+    fromSide = crossStageUp ? "south" : dy <= 0 ? "north" : "south";
   } else if (Math.abs(dx) >= Math.abs(dy) * 0.85) {
     fromSide = dx >= 0 ? "east" : "west";
   } else {
@@ -1651,10 +1697,15 @@ function pickSides(src, dst, edge, busOccupiedSides) {
     toSide = "west";
   } else if (dst.isDecision && src.isZone && dy > 0) {
     toSide = Math.abs(dx) > dst.rect.w * 1.5 && dx > 0 ? "west" : "north";
+  } else if (crossStageDown && (!edge.port_hint || edge.port_hint === "auto")) {
+    toSide = "north";
   } else if (Math.abs(dx) >= Math.abs(dy) * 0.85) {
     toSide = dx >= 0 ? "west" : "east";
   } else {
     toSide = dy >= 0 ? "north" : "south";
+  }
+  if (!src.isZone && !src.isDecision && (!edge.port_hint || edge.port_hint === "auto") && fromSide === "north" && ctx?.headerObstacles?.some((h) => h.rect.x < src.rect.x + src.rect.w && h.rect.x + h.rect.w > src.rect.x && src.rect.y >= h.rect.y && src.rect.y - (h.rect.y + h.rect.h) < 36)) {
+    fromSide = dx < -src.rect.w * 1.2 ? "west" : "east";
   }
   if (busOccupiedSides && (!edge.port_hint || edge.port_hint === "auto")) {
     if (!src.isDecision && busOccupiedSides.has(`${src.id}:${fromSide}`)) {
@@ -1693,6 +1744,9 @@ function computePortFractions(target, side, otherCenters) {
   if (n === 2) {
     const d0 = otherCenters[0] - selfCenter;
     const d1 = otherCenters[1] - selfCenter;
+    if (Math.abs(d0) < 1 && Math.abs(d1) < 1) {
+      return [0.5, 0.76];
+    }
     if (Math.abs(d0) < 1 && Math.abs(d1) >= 8) {
       return [0.5, d1 > 0 ? 0.76 : 0.24];
     }
@@ -1712,9 +1766,10 @@ function stepOut(pt, side, dist) {
     return { x: pt.x, y: pt.y - dist };
   return { x: pt.x, y: pt.y + dist };
 }
-function safeStub(port, side, obstacles, selfId) {
+function safeStub(port, side, obstacles, selfId, isZone = false) {
   const ignore = new Set([selfId]);
-  for (const [d, pad] of [[14, 8], [14, 2], [10, 4], [6, 2]]) {
+  const tries = isZone ? [[22, 8], [18, 6], [14, 4], [8, 2]] : [[16, 8], [14, 2], [10, 4], [6, 2]];
+  for (const [d, pad] of tries) {
     const cand = stepOut(port, side, d);
     const hits = obstacles.some((o) => !ignore.has(o.id) && (rectContainsPoint(o.rect, cand.x, cand.y, pad) || segmentIntersectsRect(port, cand, o.rect, 1)));
     if (!hits)
@@ -1769,7 +1824,7 @@ class MinHeap {
     return top;
   }
 }
-function buildBaseGridCoords(obstacles, zones) {
+function buildBaseGridCoords(obstacles, zones, visibleZones) {
   const rawX = [];
   const rawY = [];
   let minX = Infinity;
@@ -1778,19 +1833,6 @@ function buildBaseGridCoords(obstacles, zones) {
   let maxY = -Infinity;
   for (const obs of obstacles) {
     const r = obs.rect;
-    rawX.push(r.x - 14, r.x + r.w + 14);
-    rawY.push(r.y - 14, r.y + r.h + 14);
-    if (r.x < minX)
-      minX = r.x;
-    if (r.x + r.w > maxX)
-      maxX = r.x + r.w;
-    if (r.y < minY)
-      minY = r.y;
-    if (r.y + r.h > maxY)
-      maxY = r.y + r.h;
-  }
-  for (const z of zones) {
-    const r = z.rect;
     rawX.push(r.x - 16, r.x + r.w + 16);
     rawY.push(r.y - 16, r.y + r.h + 16);
     if (r.x < minX)
@@ -1802,6 +1844,51 @@ function buildBaseGridCoords(obstacles, zones) {
     if (r.y + r.h > maxY)
       maxY = r.y + r.h;
   }
+  for (const z of zones) {
+    const r = z.rect;
+    rawX.push(r.x - 24, r.x + r.w + 24);
+    rawY.push(r.y - 24, r.y + r.h + 24);
+    if (r.x < minX)
+      minX = r.x;
+    if (r.x + r.w > maxX)
+      maxX = r.x + r.w;
+    if (r.y < minY)
+      minY = r.y;
+    if (r.y + r.h > maxY)
+      maxY = r.y + r.h;
+  }
+  for (let i = 0;i < visibleZones.length; i++) {
+    const a = visibleZones[i].rect;
+    for (let j = i + 1;j < visibleZones.length; j++) {
+      const b = visibleZones[j].rect;
+      const vGap1 = b.y - (a.y + a.h);
+      const vGap2 = a.y - (b.y + b.h);
+      if (vGap1 >= 24 && vGap1 <= 120) {
+        const mid = (a.y + a.h + b.y) / 2;
+        rawY.push(mid);
+        if (vGap1 >= 42)
+          rawY.push(mid - 7, mid + 7);
+      } else if (vGap2 >= 24 && vGap2 <= 120) {
+        const mid = (b.y + b.h + a.y) / 2;
+        rawY.push(mid);
+        if (vGap2 >= 42)
+          rawY.push(mid - 7, mid + 7);
+      }
+      const hGap1 = b.x - (a.x + a.w);
+      const hGap2 = a.x - (b.x + b.w);
+      if (hGap1 >= 24 && hGap1 <= 120) {
+        const mid = (a.x + a.w + b.x) / 2;
+        rawX.push(mid);
+        if (hGap1 >= 42)
+          rawX.push(mid - 7, mid + 7);
+      } else if (hGap2 >= 24 && hGap2 <= 120) {
+        const mid = (b.x + b.w + a.x) / 2;
+        rawX.push(mid);
+        if (hGap2 >= 42)
+          rawX.push(mid - 7, mid + 7);
+      }
+    }
+  }
   if (!Number.isFinite(minX)) {
     minX = 0;
     maxX = 400;
@@ -1810,34 +1897,40 @@ function buildBaseGridCoords(obstacles, zones) {
   }
   rawX.push(minX - 24, minX - 40, minX - 56, minX - 72, maxX + 24, maxX + 40, maxX + 56, maxX + 72);
   rawY.push(minY - 24, minY - 40, minY - 56, minY - 72, maxY + 24, maxY + 40, maxY + 56, maxY + 72);
+  const nearZoneBorderX = (x) => visibleZones.some((z) => Math.abs(x - z.rect.x) < 16 || Math.abs(x - (z.rect.x + z.rect.w)) < 16);
+  const nearZoneBorderY = (y) => visibleZones.some((z) => Math.abs(y - z.rect.y) < 16 || Math.abs(y - (z.rect.y + z.rect.h)) < 16);
   const xs1 = dedupeSorted(rawX, 5);
   const ys1 = dedupeSorted(rawY, 5);
   const extraX = [];
   const extraY = [];
-  const addGutterLanes = (vals, out) => {
+  const addGutterLanes = (vals, out, isNearBorder) => {
     for (let i = 0;i < vals.length - 1; i++) {
       const a = vals[i];
       const b = vals[i + 1];
       const gap = b - a;
       if (gap > 16) {
         const mid = (a + b) / 2;
-        out.push(mid);
+        if (!isNearBorder(mid))
+          out.push(mid);
         for (const step of [12, 24, 36]) {
           if (mid - step >= a + 8 && mid + step <= b - 8) {
-            out.push(mid - step, mid + step);
+            if (!isNearBorder(mid - step))
+              out.push(mid - step);
+            if (!isNearBorder(mid + step))
+              out.push(mid + step);
           }
         }
       }
     }
   };
-  addGutterLanes(xs1, extraX);
-  addGutterLanes(ys1, extraY);
+  addGutterLanes(xs1, extraX, nearZoneBorderX);
+  addGutterLanes(ys1, extraY, nearZoneBorderY);
   return {
     xs: dedupeSorted([...xs1, ...extraX], 4),
     ys: dedupeSorted([...ys1, ...extraY], 4)
   };
 }
-function routeOrthogonalAStar(startPort, startStub, endStub, endPort, fromSide, toSide, baseXs, baseYs, obstacles, trackIndex, edgeId, srcId, dstId, busId) {
+function routeOrthogonalAStar(startPort, startStub, endStub, endPort, fromSide, toSide, baseXs, baseYs, obstacles, visibleZones, trackIndex, edgeId, srcId, dstId, busId) {
   const evalDirect = (pts) => {
     const clean = simplifyOrthogonal(pts);
     if (countMicroJogs(clean) > 0)
@@ -1849,13 +1942,15 @@ function routeOrthogonalAStar(startPort, startStub, endStub, endPort, fromSide, 
         ignore.add(srcId);
       if (i === clean.length - 2)
         ignore.add(dstId);
-      if (segmentBlocked(clean[i], clean[i + 1], obstacles, 4, ignore))
+      if (segmentBlocked(clean[i], clean[i + 1], obstacles, 6, ignore))
         return null;
       if (i === 0 && segmentBlocked(clean[i], clean[i + 1], obstacles.filter((o) => o.id === srcId), -1))
         return null;
       if (i === clean.length - 2 && segmentBlocked(clean[i], clean[i + 1], obstacles.filter((o) => o.id === dstId), -1))
         return null;
       if (trackIndex.overlapCount(clean[i], clean[i + 1], edgeId, busId, 6) > 0)
+        return null;
+      if (zoneBorderGrazeCount(clean[i], clean[i + 1], visibleZones, 15) > 0)
         return null;
       crossings += trackIndex.crossingCount(clean[i], clean[i + 1], edgeId, busId);
     }
@@ -2005,8 +2100,9 @@ function routeOrthogonalAStar(startPort, startStub, endStub, endPort, fromSide, 
         const segLen = Math.abs(pB.x - pA.x) + Math.abs(pB.y - pA.y);
         const bend = nDir !== uDir ? 48 : 0;
         const cr = trackIndex.crossingCount(pA, pB, edgeId, busId);
+        const gz = zoneBorderGrazeCount(pA, pB, visibleZones, 15, 1);
         const v = stateId(vxi, vyi, nDir);
-        const nd = gU + segLen + bend + ov * 2500 + cr * 64;
+        const nd = gU + segLen + bend + ov * 2500 + cr * 64 + gz * 1200;
         if (nd < dist[v]) {
           dist[v] = nd;
           parent[v] = u;
@@ -2029,7 +2125,7 @@ function routeOrthogonalAStar(startPort, startStub, endStub, endPort, fromSide, 
     path.reverse();
     return simplifyOrthogonal([startPort, startStub, ...path, endStub, endPort]);
   };
-  return runSearch(6, false, 6) ?? runSearch(4, false, 5) ?? runSearch(2, false, 4) ?? runSearch(2, true, 4) ?? simplifyOrthogonal([
+  return runSearch(12, false, 6) ?? runSearch(6, false, 6) ?? runSearch(4, false, 5) ?? runSearch(2, false, 4) ?? runSearch(2, true, 4) ?? simplifyOrthogonal([
     startPort,
     startStub,
     { x: xs[0], y: startStub.y },
@@ -2039,7 +2135,7 @@ function routeOrthogonalAStar(startPort, startStub, endStub, endPort, fromSide, 
     endPort
   ]);
 }
-function placeEdgeLabel(text, tone, pts, placedLabels, obstacles) {
+function placeEdgeLabel({ text, tone, pts }, placedLabels, obstacles, visibleZones, routes) {
   const w = edgeLabelWidth(text);
   const h = 16;
   const segs = [];
@@ -2077,20 +2173,46 @@ function placeEdgeLabel(text, tone, pts, placedLabels, obstacles) {
     placedLabels.push({ x: x - w / 2, y: y - h / 2, w, h });
     return { text, x, y, w, h, tone };
   };
+  const touchesZoneBorder = (box) => {
+    for (const z of visibleZones) {
+      const r = z.rect;
+      const hOverlap = box.x < r.x + r.w + 4 && box.x + box.w + 4 > r.x;
+      const vOverlap = box.y < r.y + r.h + 4 && box.y + box.h + 4 > r.y;
+      if (hOverlap && (box.y < r.y + 4 && box.y + box.h + 4 > r.y))
+        return true;
+      if (hOverlap && (box.y < r.y + r.h + 4 && box.y + box.h + 4 > r.y + r.h))
+        return true;
+      if (vOverlap && (box.x < r.x + 4 && box.x + box.w + 4 > r.x))
+        return true;
+      if (vOverlap && (box.x < r.x + r.w + 4 && box.x + box.w + 4 > r.x + r.w))
+        return true;
+    }
+    return false;
+  };
+  let fallback;
   for (const seg of segs) {
     const horizontal = seg.a.y === seg.b.y;
-    for (const f of [0.5, 0.35, 0.65, 0.25, 0.75]) {
+    for (const f of [0.5, 0.35, 0.65, 0.25, 0.75, 1, 0]) {
       const mx = seg.a.x + (seg.b.x - seg.a.x) * f;
       const my = seg.a.y + (seg.b.y - seg.a.y) * f;
-      const offset = horizontal ? -13 : w / 2 + 3;
+      const offset = horizontal ? -13 : w / 2 + 5;
       for (const d of [offset, -offset, 0]) {
         const x = horizontal ? mx : mx + d;
         const y = horizontal ? my + d : my;
-        if (!overlaps(x, y))
+        if (overlaps(x, y))
+          continue;
+        const box = { x: x - w / 2, y: y - h / 2, w, h };
+        const onBorder = touchesZoneBorder(box);
+        if (!onBorder)
+          fallback ??= { x, y };
+        const coversWire = routes.some(({ points }) => points.some((p, i) => i > 0 && segmentIntersectsRect(points[i - 1], p, box, 4)));
+        if (!coversWire && !onBorder)
           return place(x, y);
       }
     }
   }
+  if (fallback)
+    return place(fallback.x, fallback.y);
   const { a, b } = segs[0] ?? { a: pts[0], b: pts[pts.length - 1] };
   const x = (a.x + b.x) / 2;
   const y = (a.y + b.y) / 2;
@@ -2157,16 +2279,19 @@ function routeSceneEdges(params) {
       });
     }
   }
-  const { xs: baseXs, ys: baseYs } = buildBaseGridCoords(obstacles, zones);
+  const visibleZones = zones.filter((z) => z.zone.border !== "none");
+  const zoneById = new Map(zones.map((z) => [z.id, z]));
+  const nodeZoneMap = new Map(nodes.map((n) => [n.id, n.node.zone_id]));
+  const headerObstacles = obstacles.filter((o) => o.id.startsWith("__header_"));
+  const pickCtx = { nodeZoneMap, zoneById, headerObstacles };
+  const { xs: baseXs, ys: baseYs } = buildBaseGridCoords(obstacles, zones, visibleZones);
   const trackIndex = new UsedTrackIndex;
   const busOccupiedSides = new Set;
-  const placedLabels = [];
   const routed = [];
   for (const bus of view.buses ?? []) {
-    routeBus(bus, endpoints, obstacles, baseXs, baseYs, trackIndex, busOccupiedSides, placedLabels, routed);
+    routeBus(bus, endpoints, obstacles, visibleZones, baseXs, baseYs, trackIndex, busOccupiedSides, routed, pickCtx);
   }
   const boundaryZones = zones.filter((z) => z.zone.kind === "boundary");
-  const nodeZoneMap = new Map(nodes.map((n) => [n.id, n.node.zone_id]));
   const pending = [];
   for (const e of view.edges) {
     const src = endpoints.get(e.from);
@@ -2180,7 +2305,7 @@ function routeSceneEdges(params) {
       port_hint: e.port_hint,
       tone,
       label: e.label
-    }, busOccupiedSides);
+    }, busOccupiedSides, pickCtx);
     pending.push({
       id: e.id,
       from: e.from,
@@ -2203,7 +2328,7 @@ function routeSceneEdges(params) {
     const dst = endpoints.get(toId);
     if (!src || !dst)
       continue;
-    const { fromSide, toSide } = pickSides(src, dst, { kind: "relation" }, busOccupiedSides);
+    const { fromSide, toSide } = pickSides(src, dst, { kind: "relation" }, busOccupiedSides, pickCtx);
     pending.push({
       id: `ix-wire-${ix.id}`,
       from: fromId,
@@ -2272,11 +2397,14 @@ function routeSceneEdges(params) {
   for (const [, list] of sideGroups) {
     const side = list[0].side;
     const ep = endpoints.get(list[0].nodeId);
+    const selfSecondary = side === "north" || side === "south" ? ep.rect.y + ep.rect.h / 2 : ep.rect.x + ep.rect.w / 2;
     const sorted = [...list].sort((a, b) => {
       if (Math.abs(a.peerPrimary - b.peerPrimary) > 0.5)
         return a.peerPrimary - b.peerPrimary;
-      if (Math.abs(a.peerSecondary - b.peerSecondary) > 0.5)
-        return a.peerSecondary - b.peerSecondary;
+      const dA = Math.abs(a.peerSecondary - selfSecondary);
+      const dB = Math.abs(b.peerSecondary - selfSecondary);
+      if (Math.abs(dA - dB) > 0.5)
+        return dA - dB;
       return a.wireId.localeCompare(b.wireId);
     });
     const fracs = computePortFractions(ep, side, sorted.map((s) => s.peerPrimary));
@@ -2328,18 +2456,14 @@ function routeSceneEdges(params) {
     if (!pts) {
       const startPort = outPortMap.get(w.id);
       const endPort = inPortMap.get(w.id);
-      const startStub = safeStub(startPort, w.fromSide, obstacles, src.isZone ? "__none__" : src.id);
-      const endStub = safeStub(endPort, w.toSide, obstacles, dst.isZone ? "__none__" : dst.id);
-      pts = routeOrthogonalAStar(startPort, startStub, endStub, endPort, w.fromSide, w.toSide, baseXs, baseYs, obstacles, trackIndex, w.id, src.isZone ? "__none__" : src.id, dst.isZone ? "__none__" : dst.id, w.busId);
+      const startStub = safeStub(startPort, w.fromSide, obstacles, src.isZone ? "__none__" : src.id, src.isZone);
+      const endStub = safeStub(endPort, w.toSide, obstacles, dst.isZone ? "__none__" : dst.id, dst.isZone);
+      pts = routeOrthogonalAStar(startPort, startStub, endStub, endPort, w.fromSide, w.toSide, baseXs, baseYs, obstacles, visibleZones, trackIndex, w.id, src.isZone ? "__none__" : src.id, dst.isZone ? "__none__" : dst.id, w.busId);
     }
     trackIndex.addPath(pts, w.id, w.busId);
     const fromZ = nodeZoneMap.get(w.from);
     const toZ = nodeZoneMap.get(w.to);
     const crossesBoundary = w.kind === "handoff" || w.kind === "return" || boundaryZones.some((bz) => fromZ === bz.id !== (toZ === bz.id));
-    let labelObj;
-    if (w.label) {
-      labelObj = placeEdgeLabel(w.label, w.tone, pts, placedLabels, obstacles);
-    }
     routed.push({
       id: w.id,
       from: w.from,
@@ -2350,15 +2474,19 @@ function routeSceneEdges(params) {
       bidirectional: w.bidirectional,
       points: pts,
       svgPath: pointsToRoundedSvgPath(pts, 10),
-      label: labelObj,
+      label: w.label ? { text: w.label, tone: w.tone, pts } : undefined,
       sourceEdge: w.sourceEdge,
       intersectionId: w.intersectionId,
       crossesBoundary
     });
   }
-  return routed;
+  const placedLabels = [];
+  return routed.map(({ label, ...edge }) => ({
+    ...edge,
+    label: label && placeEdgeLabel(label, placedLabels, obstacles, visibleZones, routed)
+  }));
 }
-function routeBus(bus, endpoints, obstacles, baseXs, baseYs, trackIndex, busOccupiedSides, placedLabels, out) {
+function routeBus(bus, endpoints, obstacles, visibleZones, baseXs, baseYs, trackIndex, busOccupiedSides, out, pickCtx) {
   const srcs = bus.sources.map((id) => endpoints.get(id)).filter((x) => !!x);
   const tgts = bus.targets.map((t) => ({ spec: t, ep: endpoints.get(t.id) })).filter((x) => !!x.ep);
   if (srcs.length === 0 || tgts.length === 0)
@@ -2368,7 +2496,16 @@ function routeBus(bus, endpoints, obstacles, baseXs, baseYs, trackIndex, busOccu
     const src = srcs[0];
     const srcBottom = src.rect.y + src.rect.h;
     const minTgtTop = Math.min(...tgts.map((t) => t.ep.rect.y));
-    const railY = srcBottom + (minTgtTop - srcBottom) * 0.55;
+    let railY = srcBottom + (minTgtTop - srcBottom) * 0.55;
+    const tgtZoneTop = visibleZones.map((z) => z.rect.y).find((zy) => zy > srcBottom + 12 && zy < minTgtTop - 8);
+    if (tgtZoneTop !== undefined) {
+      const upperZoneBottom = visibleZones.map((z) => z.rect.y + z.rect.h).filter((zb) => zb >= srcBottom && zb < tgtZoneTop - 20).sort((a, b) => b - a)[0];
+      if (upperZoneBottom !== undefined) {
+        railY = (upperZoneBottom + tgtZoneTop) / 2;
+      } else if (Math.abs(railY - tgtZoneTop) < 16) {
+        railY = Math.max(srcBottom + 16, tgtZoneTop - 20);
+      }
+    }
     const allBelow = minTgtTop > srcBottom + 24;
     if (allBelow) {
       const trunkStart = { x: src.rect.x + src.rect.w / 2, y: srcBottom };
@@ -2399,7 +2536,7 @@ function routeBus(bus, endpoints, obstacles, baseXs, baseYs, trackIndex, busOccu
           const legId = `${bus.id}-leg-${idx}`;
           trackIndex.addPath(pts, legId, bus.id);
           const legTone = target.spec.tone ?? target.ep.tone ?? busTone;
-          const label = idx === 0 && bus.trunk_label ? placeEdgeLabel(bus.trunk_label, busTone, pts, placedLabels, obstacles) : target.spec.label ? placeEdgeLabel(target.spec.label, legTone, pts, placedLabels, obstacles) : undefined;
+          const label = idx === 0 && bus.trunk_label ? { text: bus.trunk_label, tone: busTone, pts } : target.spec.label ? { text: target.spec.label, tone: legTone, pts } : undefined;
           out.push({
             id: legId,
             from: src.id,
@@ -2454,7 +2591,7 @@ function routeBus(bus, endpoints, obstacles, baseXs, baseYs, trackIndex, busOccu
           const legId = `${bus.id}-leg-${idx}`;
           trackIndex.addPath(pts, legId, bus.id);
           const legTone = target.spec.tone ?? target.ep.tone ?? busTone;
-          const label = idx === 0 && bus.trunk_label ? placeEdgeLabel(bus.trunk_label, busTone, pts, placedLabels, obstacles) : target.spec.label ? placeEdgeLabel(target.spec.label, legTone, horizSeg, placedLabels, obstacles) : undefined;
+          const label = idx === 0 && bus.trunk_label ? { text: bus.trunk_label, tone: busTone, pts } : target.spec.label ? { text: target.spec.label, tone: legTone, pts: horizSeg } : undefined;
           out.push({
             id: legId,
             from: src.id,
@@ -2500,7 +2637,7 @@ function routeBus(bus, endpoints, obstacles, baseXs, baseYs, trackIndex, busOccu
           const legId = `${bus.id}-leg-${idx}`;
           trackIndex.addPath(pts, legId, bus.id);
           const legTone = tgt.spec.tone ?? busTone;
-          const label = idx === 0 && bus.trunk_label ? placeEdgeLabel(bus.trunk_label, busTone, pts, placedLabels, obstacles) : undefined;
+          const label = idx === 0 && bus.trunk_label ? { text: bus.trunk_label, tone: busTone, pts } : undefined;
           out.push({
             id: legId,
             from: src.id,
@@ -2524,21 +2661,21 @@ function routeBus(bus, endpoints, obstacles, baseXs, baseYs, trackIndex, busOccu
     for (const t of tgts) {
       const legId = `${bus.id}-leg-${legIdx++}`;
       const legTone = t.spec.tone ?? (bus.kind === "collector" ? busTone : t.ep.tone ?? busTone);
-      const { fromSide, toSide } = bus.kind === "outcome-bar" ? { fromSide: "south", toSide: "north" } : pickSides(src, t.ep, { kind: "flow", tone: legTone }, busOccupiedSides);
+      const { fromSide, toSide } = bus.kind === "outcome-bar" ? { fromSide: "south", toSide: "north" } : pickSides(src, t.ep, { kind: "flow", tone: legTone }, busOccupiedSides, pickCtx);
       busOccupiedSides.add(`${src.id}:${fromSide}`);
       busOccupiedSides.add(`${t.ep.id}:${toSide}`);
       const startPort = getPortPoint(src, fromSide, 0.5);
       const endPort = getPortPoint(t.ep, toSide, 0.5);
-      const startStub = safeStub(startPort, fromSide, obstacles, src.isZone ? "__none__" : src.id);
-      const endStub = safeStub(endPort, toSide, obstacles, t.ep.isZone ? "__none__" : t.ep.id);
-      const pts = routeOrthogonalAStar(startPort, startStub, endStub, endPort, fromSide, toSide, baseXs, baseYs, obstacles, trackIndex, legId, src.isZone ? "__none__" : src.id, t.ep.isZone ? "__none__" : t.ep.id, bus.id);
+      const startStub = safeStub(startPort, fromSide, obstacles, src.isZone ? "__none__" : src.id, src.isZone);
+      const endStub = safeStub(endPort, toSide, obstacles, t.ep.isZone ? "__none__" : t.ep.id, t.ep.isZone);
+      const pts = routeOrthogonalAStar(startPort, startStub, endStub, endPort, fromSide, toSide, baseXs, baseYs, obstacles, visibleZones, trackIndex, legId, src.isZone ? "__none__" : src.id, t.ep.isZone ? "__none__" : t.ep.id, bus.id);
       trackIndex.addPath(pts, legId, bus.id);
       let label;
       if (!trunkLabelPlaced && bus.trunk_label) {
-        label = placeEdgeLabel(bus.trunk_label, busTone, pts, placedLabels, obstacles);
+        label = { text: bus.trunk_label, tone: busTone, pts };
         trunkLabelPlaced = true;
       } else if (t.spec.label) {
-        label = placeEdgeLabel(t.spec.label, legTone, pts, placedLabels, obstacles);
+        label = { text: t.spec.label, tone: legTone, pts };
       }
       out.push({
         id: legId,
@@ -2559,8 +2696,10 @@ function reportScene(scene) {
   let wiresThroughNodes = 0;
   let overlappingSegments = 0;
   let microJogs = 0;
+  let zoneBorderGrazes = 0;
   let bends = 0;
   let crossings = 0;
+  const visibleZones = scene.zones.filter((z) => z.zone.border !== "none");
   const segments = [];
   for (const edge of scene.edges) {
     const pts = edge.points;
@@ -2571,6 +2710,7 @@ function reportScene(scene) {
       const a = pts[i];
       const b = pts[i + 1];
       segments.push({ edgeId: edge.id, busId: edge.busId, from: edge.from, to: edge.to, a, b });
+      zoneBorderGrazes += zoneBorderGrazeCount(a, b, visibleZones, 15);
       for (const n of scene.nodes) {
         const inset = n.id === edge.from || n.id === edge.to ? -1.5 : -0.5;
         if (segmentIntersectsRect(a, b, n.rect, inset)) {
@@ -2644,6 +2784,7 @@ function reportScene(scene) {
     wiresThroughNodes,
     overlappingSegments,
     microJogs,
+    zoneBorderGrazes,
     bends,
     centerErrorPx: Number(centerErrorPx.toFixed(4))
   };
