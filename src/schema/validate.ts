@@ -31,6 +31,7 @@ const ZONE_ARRANGES = new Set(['flow', 'row', 'column', 'tracks']);
 const ZONE_PLACEMENTS = new Set(['stack', 'beside']);
 const ZONE_COLUMNS = new Set(['left', 'center', 'right']);
 const ZONE_SURFACES = new Set(['default', 'focal']);
+const ZONE_HUES = new Set(['sapphire', 'indigo', 'emerald', 'burgundy', 'amber', 'slate', 'obsidian']);
 const NODE_KINDS = new Set([
   'hub',
   'group',
@@ -486,6 +487,7 @@ export function validateDocument(
           'beside_zone_id',
           'column',
           'surface',
+          'hue',
           'order',
         ]),
         zp
@@ -515,6 +517,9 @@ export function validateDocument(
       }
       if (z.surface !== undefined && (typeof z.surface !== 'string' || !ZONE_SURFACES.has(z.surface))) {
         err('enum', `${zp}.surface`, 'Invalid zone.surface.');
+      }
+      if (z.hue !== undefined && (typeof z.hue !== 'string' || !ZONE_HUES.has(z.hue))) {
+        err('enum', `${zp}.hue`, 'Invalid zone.hue.');
       }
       if (z.order !== undefined && (!Number.isInteger(z.order) || (z.order as number) < 0)) {
         err('type', `${zp}.order`, 'zone.order must be a non-negative integer.');

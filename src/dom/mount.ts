@@ -353,11 +353,28 @@ export function mountWorkflowViewer(
     controller.setView(nextDocId, nextViewId, { focusNodeId: nextFocus, pushHistory: true });
   };
 
-  const handleNodeClick = (pn: PlacedNode, el: HTMLElement) => {
+  const inspectNode = (pn: PlacedNode, el: HTMLElement | null) => {
+    const { node } = pn;
+    selectedNodeId = node.id;
+    activeSafetyItemId = null;
+    options.onSelect?.({ nodeId: node.id, node });
+    inspectorPayload = {
+      kind: 'node',
+      title: node.label,
+      subtitle: node.summary,
+      node,
+      placedNode: pn,
+      anchorRect: el?.getBoundingClientRect(),
+    };
+    repaintOverlays();
+    syncPanelSlot();
+  };
+
+  const handleNodeClick = (pn: PlacedNode, el: HTMLElement, inspectOnly = false) => {
     const node = pn.node;
 
     // On hub views, clicking a drillable group/unit/portal navigates directly (centered on that target!)
-    if (scene?.view.layout === 'hub' && node.drill_to && pn.id !== scene.view.center_node_id) {
+    if (!inspectOnly && scene?.view.layout === 'hub' && node.drill_to && pn.id !== scene.view.center_node_id) {
       const resolved = catalog.resolveTarget(node.drill_to.target, activeDocId);
       if (resolved) {
         handleDrill(node.drill_to.target, node.drill_to.view_id, node.drill_to.focus_node_id);
@@ -373,26 +390,7 @@ export function mountWorkflowViewer(
       return;
     }
 
-    selectedNodeId = node.id;
-    activeSafetyItemId = null;
-    options.onSelect?.({ nodeId: node.id, node });
-
-    const badges: string[] = [node.kind];
-    if (node.notify) badges.push(`notify: ${node.notify}`);
-    if (node.standby) badges.push('standby');
-
-    inspectorPayload = {
-      kind: 'node',
-      title: node.label,
-      subtitle: node.summary,
-      badges,
-      node,
-      placedNode: pn,
-      anchorRect: el.getBoundingClientRect(),
-    };
-
-    repaintOverlays();
-    syncPanelSlot();
+    inspectNode(pn, el);
   };
 
   const handleSafetyItemClick = (strip: WorkflowStripV1, item: WorkflowStripItemV1) => {
@@ -510,6 +508,7 @@ export function mountWorkflowViewer(
       container: inspectorEl,
       viewport: viewportEl,
       payload: inspectorPayload,
+      live: liveState,
       doc: activeDoc,
       resolveRef: options.resolveRef,
       renderDetailExtras: options.slots?.renderDetailExtras,
@@ -542,6 +541,16 @@ export function mountWorkflowViewer(
     const width = container.clientWidth || 1024;
     sizeClass = computeSizeClass(width);
     root.setAttribute('data-size', sizeClass);
+
+    // Replay the entrance on navigation only. Pan, resize and live updates stay still.
+    if (scene && scene.view !== view) {
+      for (const animation of stageEl.getAnimations?.() ?? []) {
+        if (animation instanceof CSSAnimation && animation.animationName === 'wv-arrive') {
+          animation.currentTime = 0;
+          animation.play();
+        }
+      }
+    }
 
     scene = layoutView(view, {
       sizeClass,
@@ -612,7 +621,7 @@ export function mountWorkflowViewer(
       if (pn.node.drill_to) {
         handleDrill(pn.node.drill_to.target, pn.node.drill_to.view_id, pn.node.drill_to.focus_node_id);
       } else {
-        const el = nodesLayer.querySelector<HTMLElement>(`[data-wv-node="${nodeId}"]`);
+        const el = nodesLayer.querySelector<HTMLElement>(`[data-wv-node="${CSS.escape(nodeId)}"]`);
         if (el) handleNodeClick(pn, el);
       }
     },
@@ -795,20 +804,8 @@ export function mountWorkflowViewer(
       }
       const pn = scene.nodes.find((n) => n.id === nodeId);
       if (!pn) return;
-      selectedNodeId = nodeId;
-      options.onSelect?.({ nodeId, node: pn.node });
-      const el = nodesLayer.querySelector<HTMLElement>(`[data-wv-node="${nodeId}"]`);
-      inspectorPayload = {
-        kind: 'node',
-        title: pn.node.label,
-        subtitle: pn.node.summary,
-        badges: [pn.node.kind],
-        node: pn.node,
-        placedNode: pn,
-        anchorRect: el?.getBoundingClientRect(),
-      };
-      repaintOverlays();
-      syncPanelSlot();
+      const el = nodesLayer.querySelector<HTMLElement>(`[data-wv-node="${CSS.escape(nodeId)}"]`);
+      inspectNode(pn, el);
     },
 
     centerOn(nodeId) {

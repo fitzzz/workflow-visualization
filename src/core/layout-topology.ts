@@ -43,7 +43,8 @@ function layoutTopologyZone(
   colWidth: number,
   compact: boolean
 ): TopologyZoneBlock {
-  const padX = 18;
+  // Match the 8px grid so snapping the card width keeps both insets equal.
+  const padX = 16;
   const headerHeight = zone.kind === 'boundary' ? 44 : 38;
   const padTop = headerHeight + 12;
   const padBottom = 18;
@@ -124,7 +125,8 @@ export function buildTopologyLayout(
 
   const colWidths: Record<ZoneColumn, number> = compact
     ? { left: 320, center: 320, right: 320 }
-    : { left: 344, center: 376, right: 368 };
+    // Leave the right rail room for a 14px title and a 12px monospace schedule.
+    : { left: 360, center: 376, right: 408 };
 
   const zoneGapY = 24;
   const colGapX = 104;

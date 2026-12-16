@@ -60,6 +60,189 @@ function startStaticServer(rootDir) {
   });
 }
 
+async function checkCardStyles(page, label) {
+  const styles = await page.evaluate(() => {
+    const style = (selector) => getComputedStyle(document.querySelector(selector));
+    const card = (id) => {
+      const selector = `[data-wv-node="${id}"]`;
+      const box = style(selector);
+      return [box.backgroundColor, box.borderColor, box.borderStyle,
+        style(selector + ' .wv-node-label').color, style(selector + ' .wv-node-eyebrow').color];
+    };
+    const frame = style('.wv-root');
+    const diamond = style('.wv-diamond path');
+    const wire = style('[data-wv-edge="e-pol-blk"] [marker-end]');
+    return {
+      frame: [frame.backgroundColor, frame.borderColor, frame.borderRadius],
+      trigger: card('git-tag-push'),
+      step: card('unit-contracts'),
+      handoff: card('cve-scan'),
+      exception: card('out-blocked'),
+      diamond: [diamond.fill, diamond.stroke, diamond.strokeWidth],
+      wire: [wire.stroke, wire.strokeDasharray],
+    };
+  });
+  const white = 'rgb(255, 255, 255)';
+  const ink = 'rgb(23, 25, 28)';
+  const navy = 'rgb(18, 36, 58)';
+  const border = 'rgb(184, 202, 221)';
+  const slate = 'rgb(89, 113, 138)';
+  assert.deepEqual(styles, {
+    frame: ['rgb(248, 251, 254)', 'rgb(204, 217, 230)', '7px'],
+    trigger: [navy, navy, 'solid', white, 'rgb(197, 212, 228)'],
+    step: [white, border, 'solid', ink, slate],
+    handoff: [white, border, 'dashed', 'rgb(23, 86, 147)', slate],
+    exception: ['rgb(255, 252, 247)', 'rgb(229, 197, 156)', 'solid', ink, 'rgb(137, 82, 14)'],
+    diamond: [white, 'rgb(101, 149, 194)', '1.35px'],
+    wire: ['rgb(200, 113, 39)', '5px, 4px'],
+  }, `[${label}] Semantic palette`);
+
+  const step = page.locator('[data-wv-node="unit-contracts"]');
+  await step.hover();
+  assert.deepEqual(await step.evaluate((el) => {
+    for (const animation of el.getAnimations()) animation.finish();
+    const style = getComputedStyle(el);
+    return [style.color, style.borderColor];
+  }), ['rgb(0, 95, 201)', 'rgb(8, 116, 220)']);
+  const diamond = page.locator('[data-wv-node="policy-gate"]');
+  await diamond.hover();
+  assert.deepEqual(await diamond.locator('path').evaluate((path) => {
+    for (const animation of path.getAnimations()) animation.finish();
+    const style = getComputedStyle(path);
+    return [style.fill, style.stroke];
+  }), ['rgb(242, 249, 255)', 'rgb(45, 134, 223)']);
+}
+
+async function checkMotion(page, label) {
+  const result = await page.evaluate(() => {
+    const viewer = window.__WV_CONTROLLER;
+    const edges = [...document.querySelectorAll('[data-wv-edge]')];
+    const broken = edges.filter((edge, i) => {
+      const line = edge.querySelector('path[marker-end]');
+      const packet = edge.querySelector('.wv-wire-packet');
+      if (!packet || line.getAttribute('d') !== packet.getAttribute('d') || packet.hasAttribute('marker-end')) return true;
+      const style = getComputedStyle(packet);
+      const [animation] = packet.getAnimations();
+      return style.stroke !== getComputedStyle(line).stroke || style.strokeLinecap !== 'round' ||
+        style.strokeDasharray !== '6px, 275px' || style.animationName !== 'wv-flow' ||
+        style.animationDuration !== '5s' || style.animationTimingFunction !== 'linear' ||
+        style.animationIterationCount !== 'infinite' || Math.abs(parseFloat(style.animationDelay) + i * 0.47) > 0.001 ||
+        animation.playState !== 'running';
+    }).map((edge) => edge.dataset.wvEdge);
+    // A telemetry refresh must not restart every wire at the beginning of its cycle.
+    const start = document.timeline.currentTime - 1200;
+    for (const packet of document.querySelectorAll('.wv-wire-packet')) packet.getAnimations()[0].startTime = start;
+    const id = edges[0].dataset.wvEdge;
+    viewer.setLive({ at: '2026-12-16T00:00:00Z', edges: { [id]: { blocked: true } } });
+    const stage = getComputedStyle(document.querySelector('.wv-stage'));
+    return {
+      entrance: [stage.animationName, stage.animationDuration],
+      broken,
+      continuous: [...document.querySelectorAll('.wv-wire-packet')].every((p) =>
+        Math.abs(p.getAnimations()[0].startTime - start) < 1),
+      blockedPacket: !!document.querySelector(`[data-wv-edge="${id}"] .wv-wire-packet`),
+      livePackets: document.querySelectorAll('.wv-wire-packet').length,
+      edges: edges.length,
+    };
+  });
+  assert.deepEqual(result.entrance, ['wv-arrive', '0.32s']);
+  assert.deepEqual(result.broken, [], `[${label}] Invalid packet`);
+  assert.equal(result.blockedPacket, false);
+  assert.ok(result.continuous, `[${label}] Packet animation restarted on live update`);
+  assert.equal(result.livePackets, result.edges - 1);
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  const reduced = await page.evaluate(() => {
+    const style = (selector) => getComputedStyle(document.querySelector(selector));
+    return [style('.wv-stage').animationName, style('.wv-wire-packet').animationName,
+      style('.wv-wire-packet').display, style('.wv-node').transitionDuration];
+  });
+  assert.deepEqual(reduced, ['none', 'none', 'none', '0s'], `[${label}] Reduced motion`);
+  await page.emulateMedia({ reducedMotion: 'no-preference' });
+}
+
+async function checkZoneHues(page, label) {
+  // Read the final border colors immediately after toggling the theme.
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  const palettes = await page.evaluate(() => {
+    const viewer = window.__WV_CONTROLLER;
+    const hues = ['sapphire', 'indigo', 'emerald', 'burgundy', 'amber', 'slate', 'obsidian'];
+    const palettes = { light: {}, dark: {} };
+    // Keep each topology within the schema's eight-zone limit.
+    for (const ids of [['default', ...hues], ['standard']]) {
+      const zones = ids.map((id) => ({
+        id, kind: 'stage', label: id, note: 'Note',
+        surface: id === 'standard' ? 'default' : 'focal',
+        hue: id === 'default' ? undefined : id === 'standard' ? 'indigo' : id,
+      }));
+      const nodes = zones.flatMap(({ id }) => [
+        { id: id + '-active', kind: 'unit', zone_id: id, label: 'Active', summary: 'Summary' },
+        { id: id + '-idle', kind: 'unit', zone_id: id, label: 'Idle', standby: true },
+      ]);
+      const edges = ids.map((id) => ({ id: 'edge-' + id, from: id + '-active', to: id + '-idle' }));
+      viewer.setDocument({
+        schema_version: 'workflow.v1', title: 'Zone colors', id: 'colors', root_view: 'view',
+        views: { view: { id: 'view', title: 'Zones', layout: 'topology', zones, nodes, edges } },
+      });
+      for (const theme of ['light', 'dark']) {
+        viewer.setTheme(theme);
+        for (const { id, hue, surface } of zones) {
+          const group = document.querySelector(`[data-wv-zone="${id}"]`);
+          const card = document.querySelector(`[data-wv-node="${id}-active"]`);
+          const idle = document.querySelector(`[data-wv-node="${id}-idle"]`);
+          for (const el of [group, ...group.children, card, idle]) {
+            if (el.dataset.hue !== (hue ?? 'sapphire') || el.dataset.surface !== (surface === 'focal' ? 'focal' : undefined)) {
+              throw new Error(`Unexpected palette on ${id} ${el.tagName}`);
+            }
+          }
+          const edge = document.querySelector(`[data-wv-edge="edge-${id}"]`);
+          const wire = edge.querySelector('[marker-end]');
+          const arrow = document.querySelector(wire.getAttribute('marker-end').slice(4, -1) + ' path');
+          const stroke = getComputedStyle(wire).stroke;
+          if (stroke !== getComputedStyle(arrow).fill || stroke !== getComputedStyle(edge.querySelector('.wv-wire-packet')).stroke ||
+              (id !== 'obsidian' && stroke !== getComputedStyle(group.querySelector('rect')).stroke)) {
+            throw new Error(`Inconsistent ${id} wire in ${theme} theme`);
+          }
+          palettes[theme][id] = {
+            panel: getComputedStyle(group.querySelector('rect')).fill,
+            header: getComputedStyle(group.querySelector('.wv-zone-header')).fill,
+            card: getComputedStyle(card).backgroundColor,
+            title: getComputedStyle(card.querySelector('.wv-node-label')).color,
+            border: getComputedStyle(card).borderColor,
+            standby: getComputedStyle(idle).borderColor,
+            dashed: getComputedStyle(idle).borderStyle,
+          };
+        }
+      }
+    }
+    return [palettes.light, palettes.dark];
+  });
+  const [light, dark] = palettes;
+  for (const colors of palettes) {
+    assert.deepEqual(colors.default, colors.sapphire, `[${label}] Default focal palette`);
+    assert.deepEqual(colors.standard, colors.indigo, `[${label}] Explicit non-focal palette`);
+    assert.equal(new Set(Object.values(colors).map((c) => c.panel)).size, 7);
+    for (const c of Object.values(colors)) {
+      assert.notEqual(c.panel, c.header);
+      assert.notEqual(c.panel, c.card);
+      assert.notEqual(c.card, c.border);
+      assert.equal(c.dashed, 'dashed');
+    }
+  }
+  for (const [id, c] of Object.entries(light)) {
+    if (id === 'obsidian') continue;
+    assert.equal(c.card, 'rgb(255, 255, 255)');
+    assert.equal(c.title, 'rgb(23, 25, 28)');
+    for (const key of ['panel', 'card', 'title', 'border', 'header', 'standby']) {
+      assert.notEqual(c[key], dark[id][key], `[${label}] ${id} ${key} must change with the theme`);
+    }
+  }
+  assert.deepEqual(light.obsidian, dark.obsidian);
+  const { panel, card, border, standby } = light.obsidian;
+  assert.deepEqual([panel, card, border, standby], [
+    'rgb(20, 23, 29)', 'rgb(32, 37, 46)', 'rgb(60, 69, 84)', 'rgb(79, 91, 110)',
+  ]);
+}
+
 async function runViewportChecks(browser, url, viewport, label) {
   const context = await browser.newContext({ viewport });
   const page = await context.newPage();
@@ -84,21 +267,46 @@ async function runViewportChecks(browser, url, viewport, label) {
   }
 
   const checkOverflow = async (stage) => {
-    const metrics = await page.evaluate(() => {
+    const metrics = await page.evaluate((checkFit) => {
+      const viewport = document.querySelector('.wv-viewport').getBoundingClientRect();
+      for (const a of document.querySelector('.wv-stage').getAnimations()) a.finish();
       const { report, camera } = window.__WV_CONTROLLER.getState();
       const clipped = [];
       const unexpectedTitles = [];
+      if (checkFit) {
+        for (const el of document.querySelectorAll('.wv-node, .wv-guard-box, .wv-edge-pill, .wv-world-strip, .wv-zone-header, .wv-zone-note')) {
+          const r = el.getBoundingClientRect();
+          if (r.left < viewport.left || r.top < viewport.top || r.right > viewport.right || r.bottom > viewport.bottom) {
+            clipped.push([el.textContent, 'outside viewport']);
+          }
+        }
+      }
+      const fontSizes = new Set([...document.querySelectorAll('.wv-root *')].map((el) => getComputedStyle(el).fontSize));
+      for (const guard of document.querySelectorAll('.wv-guard-box')) {
+        if (guard.offsetHeight > parseFloat(guard.style.minHeight) || guard.scrollWidth > guard.clientWidth) {
+          clipped.push([guard.textContent, guard.className]);
+        }
+      }
       for (const card of document.querySelectorAll('[data-wv-node]')) {
         const box = card.getBoundingClientRect();
         const id = card.getAttribute('data-wv-node');
         const kind = card.dataset.kind;
         const title = getComputedStyle(card.querySelector('.wv-node-label'));
-        const size = kind === 'hub' ? '15px' : '13.5px';
+        const size = kind === 'hub' ? '16px' : '14px';
+        const style = getComputedStyle(card);
+        if (style.textAlign !== 'center' || style.alignItems !== 'center' ||
+            card.querySelector('.wv-badge, .wv-node-summary, .wv-live-badge')) {
+          unexpectedTitles.push([id, 'Expected a centered card without prose or badges']);
+        }
+        const eyebrow = card.querySelector('.wv-node-eyebrow');
+        if (kind === 'decision' ? eyebrow : !eyebrow || getComputedStyle(eyebrow).fontSize !== '10px') {
+          unexpectedTitles.push([id, 'Unexpected eyebrow']);
+        }
         const weight = kind === 'hub' ? '600' : kind === 'decision' ? '520' : '575';
         if (title.fontSize !== size || title.fontWeight !== weight) {
           unexpectedTitles.push([id, title.fontSize, title.fontWeight]);
         }
-        for (const row of card.querySelectorAll('.wv-node-label, .wv-node-eyebrow, .wv-node-summary, .wv-node-schedule, .wv-badge, .wv-live-badge, .wv-member-chip')) {
+        for (const row of card.querySelectorAll('.wv-node-label, .wv-node-eyebrow, .wv-node-schedule, .wv-node-arrow, .wv-ensemble-row')) {
           const r = row.getBoundingClientRect();
           if (r.left < box.left || r.top < box.top || r.right > box.right || r.bottom > box.bottom ||
               row.scrollWidth > row.clientWidth + 1 || row.scrollHeight > row.clientHeight + 1) {
@@ -115,13 +323,15 @@ async function runViewportChecks(browser, url, viewport, label) {
         overlaps: report.overlappingSegments,
         jogs: report.microJogs,
         clipped,
+        unexpectedSizes: [...fontSizes].filter((size) => !['10px', '12px', '14px', '16px', '18px', '20px'].includes(size)),
         unexpectedTitles,
         mixedCaseEdges: [...document.querySelectorAll('.wv-edge-pill')]
           .filter((el) => getComputedStyle(el).textTransform !== 'uppercase')
           .map((el) => el.textContent),
       };
-    });
-    assert.deepEqual(metrics.clipped, [], `[${label}/${stage}] Card text outside its bounds`);
+    }, stage !== 'wheel zoom');
+    assert.deepEqual(metrics.clipped, [], `[${label}/${stage}] Clipped content`);
+    assert.deepEqual(metrics.unexpectedSizes, [], `[${label}/${stage}] Font sizes outside the locked scale`);
     assert.deepEqual(metrics.unexpectedTitles, [], `[${label}/${stage}] Unexpected card typography`);
     assert.deepEqual(metrics.mixedCaseEdges, [], `[${label}/${stage}] Edge labels must be uppercase`);
     assert.equal(metrics.wires, 0, `[${label}/${stage}] Wire through a card`);
@@ -134,6 +344,14 @@ async function runViewportChecks(browser, url, viewport, label) {
     );
   };
   await checkOverflow('robotics-fleet-hub');
+  const drillable = page.locator('[data-wv-node="sub-navigation"]');
+  assert.equal(await drillable.locator('.wv-node-arrow').textContent(), '↗');
+  await drillable.locator('.wv-node-eyebrow').click();
+  const details = await page.locator('.wv-inspector').textContent();
+  for (const text of ['Conflict-free multi-agent routing', 'Computes deadlock-free trajectories', 'Live', 'Open Workflow']) {
+    assert.ok(details.includes(text), `[${label}] Missing drillable card details: ${text}`);
+  }
+  await page.click('.wv-inspector-close');
 
   // 1. Drill from Robotics Fleet Hub -> Path Planner Subsystem Hub (clicking canvas node)
   await page.click('[data-wv-node="sub-navigation"]');
@@ -167,6 +385,11 @@ async function runViewportChecks(browser, url, viewport, label) {
   await page.waitForSelector('[data-wv-node="policy-gate"]');
   await page.waitForSelector('[data-wv-kpi="policy-pass"]');
   await checkOverflow('cicd-release-pipeline');
+  await checkCardStyles(page, label);
+  assert.equal(await page.locator('[data-wv-node="out-blocked"] .wv-node-eyebrow').textContent(), 'EXCEPTION');
+  await page.click('[data-wv-node="git-tag-push"]');
+  assert.ok((await page.locator('.wv-inspector').textContent()).includes('v2.18.4'));
+  await page.click('.wv-inspector-close');
 
   const splitCheck = await page.evaluate(() => {
     const canvas = document.querySelector('.wv-canvas-pane').getBoundingClientRect();
@@ -189,7 +412,7 @@ async function runViewportChecks(browser, url, viewport, label) {
   const path = page.locator('[data-wv-node="policy-gate"] .wv-diamond path');
   assert.equal((await path.getAttribute('d')).match(/Q/g)?.length, 4);
   assert.equal(await page.locator('[data-wv-node="git-tag-push"] .wv-node-eyebrow').textContent(), 'TRIGGER');
-  assert.equal(await page.locator('[data-wv-node="canary-shadow"] .wv-node-eyebrow').textContent(), 'STANDBY');
+  assert.equal(await page.locator('[data-wv-node="canary-shadow"] .wv-node-eyebrow').textContent(), 'EXCEPTION');
 
   const typography = await page.evaluate(() =>
     ['.wv-node-eyebrow', '[data-kind="trigger"] .wv-node-label', '[data-kind="decision"] .wv-node-label',
@@ -201,13 +424,13 @@ async function runViewportChecks(browser, url, viewport, label) {
   );
   const compact = (await page.locator('.wv-root').getAttribute('data-size')) === 'compact';
   assert.deepEqual(typography, [
-    ['Geist Mono', compact ? '9.5px' : '10px', '500'],
-    ['Inter Variable', '13.5px', '575'],
-    ['Inter Variable', '13.5px', '520'],
-    ['Geist Mono', compact ? '9.5px' : '10px', '520'],
-    ['Geist Mono', '11.5px', '550'],
-    ['Inter Variable', '11.5px', '400'],
-    ['Geist Mono', '11.5px', '500'],
+    ['Geist Mono', '10px', '500'],
+    ['Inter Variable', '14px', '575'],
+    ['Inter Variable', '14px', '520'],
+    ['Geist Mono', '10px', '520'],
+    ['Geist Mono', '12px', '550'],
+    ['Inter Variable', '12px', '400'],
+    ['Geist Mono', '12px', '500'],
     ['Inter Variable', '12px', '500'],
     ['Geist Mono', compact ? '18px' : '20px', '550'],
   ], `[${label}] Unexpected workflow typography`);
@@ -217,6 +440,7 @@ async function runViewportChecks(browser, url, viewport, label) {
   await page.waitForSelector('.wv-inspector');
   const inspectorText = await page.locator('.wv-inspector').textContent();
   assert.ok(inspectorText && inspectorText.includes('Hard policy violation?'), `[${label}] Inspector must display decision title`);
+  assert.ok(inspectorText.includes('4 gates'), `[${label}] Missing authored badge`);
   assert.ok(inspectorText.includes('Zero critical CVEs in image'), `[${label}] Inspector must display rule predicates`);
   await page.click('.wv-inspector-close');
 
@@ -255,6 +479,7 @@ async function runViewportChecks(browser, url, viewport, label) {
   await page.waitForSelector('[data-wv-node="core-shadow-rec"][data-standby="true"]');
   await page.waitForSelector('[data-wv-node="cron-archive"] .wv-node-schedule');
   await checkOverflow('streaming-topology-routines');
+  assert.equal(await page.locator('[data-wv-node="core-shadow-rec"] .wv-node-eyebrow').textContent(), 'STANDBY');
 
   await page.click('#theme-toggle');
   assert.equal(await page.locator('.wv-root').getAttribute('data-wv-theme'), 'dark');
@@ -262,11 +487,18 @@ async function runViewportChecks(browser, url, viewport, label) {
   await page.click('#theme-toggle');
 
   const topoCheck = await page.evaluate(() => ({
-    focalCount: document.querySelectorAll('[data-surface="focal"]').length,
+    focalCount: document.querySelectorAll('.wv-node[data-surface="focal"][data-hue="sapphire"]').length,
+    wires: [...document.querySelectorAll('[data-wv-edge][data-hue="sapphire"] path[marker-end]')].map((wire) => {
+      const arrow = document.querySelector(wire.getAttribute('marker-end').slice(4, -1) + ' path');
+      return getComputedStyle(wire).stroke === getComputedStyle(arrow).fill;
+    }),
+    labels: document.querySelectorAll('.wv-edge-pill[data-hue="sapphire"]').length,
     schedCount: document.querySelectorAll('.wv-node-schedule').length,
   }));
+  assert.deepEqual(topoCheck.wires, [true, true, true], `[${label}] Focal arrows must match the wire color`);
+  assert.equal(topoCheck.labels, 3);
   assert.ok(topoCheck.focalCount >= 6, `[${label}] Expected >= 6 focal core cards`);
-  assert.ok(topoCheck.schedCount >= 5, `[${label}] Expected >= 5 scheduled routine badges`);
+  assert.ok(topoCheck.schedCount >= 5, `[${label}] Expected >= 5 routine schedules`);
 
   // 8. Support Inbox Manifold (multi-band swimlane + 1-to-4 vertical fan-out + dashed portal + sidecar)
   await page.click('[data-example-target="support-inbox-manifold"]');
@@ -274,6 +506,7 @@ async function runViewportChecks(browser, url, viewport, label) {
   await page.waitForSelector('[data-wv-node="sup-inbox-zero"]');
   await page.waitForSelector('[data-wv-node="sup-return-verify"]');
   await checkOverflow('support-inbox-manifold');
+  assert.equal(await page.locator('.wv-ensemble-row').textContent(), 'Policy Model + Vision Audit');
 
   const manifoldCheck = await page.evaluate(() => ({
     watchdogs: document.querySelectorAll('[data-wv-safety-item]').length,
@@ -291,6 +524,7 @@ async function runViewportChecks(browser, url, viewport, label) {
   await page.click('[data-example-target="payments-architecture-tiers"]');
   await page.waitForSelector('[data-wv-node="double-entry-ledger"]');
   await checkOverflow('payments-architecture-tiers');
+  await checkMotion(page, label);
 
   // 10. Legacy Plan v1 (Guarded mode) and data-note-anchor parity
   await page.click('[data-example-target="legacy-plan-v1"]');
@@ -311,6 +545,7 @@ async function runViewportChecks(browser, url, viewport, label) {
     });
   });
   await checkOverflow('long labels');
+  await checkZoneHues(page, label);
 
   assert.deepEqual(consoleErrors, [], `[${label}] Console errors detected: ${consoleErrors.join('; ')}`);
   assert.deepEqual(pageErrors, [], `[${label}] Page errors detected: ${pageErrors.join('; ')}`);

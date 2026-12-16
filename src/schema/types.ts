@@ -27,6 +27,14 @@ export type ZoneArrange = 'flow' | 'row' | 'column' | 'tracks';
 export type ZonePlacement = 'stack' | 'beside';
 export type ZoneColumn = 'left' | 'center' | 'right';
 export type ZoneSurface = 'default' | 'focal';
+export type ZoneHue =
+  | 'sapphire'
+  | 'indigo'
+  | 'emerald'
+  | 'burgundy'
+  | 'amber'
+  | 'slate'
+  | 'obsidian';
 
 export type NodeKind =
   | 'hub'
@@ -142,6 +150,7 @@ export interface WorkflowZoneV1 {
   beside_zone_id?: string;
   column?: ZoneColumn;
   surface?: ZoneSurface;
+  hue?: ZoneHue;
   order?: number;
 }
 

@@ -1,6 +1,6 @@
 # workflow-visualization
 
-Application-agnostic, offline-safe, zoomable workflow and hierarchy viewer package (`~39 KB` gzipped IIFE bundle, zero runtime dependencies, React + custom element + WKWebView bridge).
+Application-agnostic, offline-safe, zoomable workflow and hierarchy viewer package (`~42 KB` gzipped IIFE bundle, zero runtime dependencies, React + custom element + WKWebView bridge).
 
 Authors and agents write **coordinate-free semantic JSON** (`workflow.v1`). The deterministic layout kernel and orthogonal router compute zero-overlap geometry (`wiresThroughNodes === 0`) across desktop (`1440px`+) and mobile (`390px`) automatically.
 
@@ -12,13 +12,13 @@ Every screenshot below is rendered directly from a coordinate-free JSON file in 
 
 ### 1. Multi-Band Swimlanes, 1-to-N Labeled Manifold & External Portal Sidecar
 **Domain: E-Commerce Support Automation** · [examples/04-support-inbox-manifold.json](examples/04-support-inbox-manifold.json)
-Stacked swimlanes (`Step 1` -> `Step 2` -> dashed external `Carrier Portal Pool` + green `Back to Support Server` sidecar), 1-to-4 vertical labeled fan-out manifold (`arrange: "tracks"` + `manifold`), right-side `collector` convergence into `Inbox Zero`, and bottom interactive watchdog chips.
+Stacked swimlanes (`Step 1` -> `Step 2` -> dashed external `Carrier Portal Pool` + `Back to Support Server` sidecar), 1-to-4 vertical labeled fan-out manifold (`arrange: "tracks"` + `manifold`), right-side `collector` convergence into `Inbox Zero`, and bottom interactive watchdog chips.
 
 ![Support Inbox & Carrier Portal Manifold](examples/screenshots/04-support-inbox-manifold.png)
 
 ### 2. Three-Column System Topology & Scheduled Routines
 **Domain: Media Streaming Platform** · [examples/03-streaming-topology-routines.json](examples/03-streaming-topology-routines.json)
-`layout: "topology"` pairing dashed external edge workers and direct APIs on the left, a high-contrast dark focal core stack (`surface: "focal"`) with a dashed shadow/standby slot in the center, and scheduled `routine` cards with right-aligned cron badges on the right.
+`layout: "topology"` pairing dashed external edge workers and direct APIs on the left, a sapphire focal stack (`surface: "focal"`) with a dashed shadow/standby slot in the center, and scheduled `routine` cards with right-aligned schedules on the right.
 
 ![Media Streaming Topology & Scheduled Routines](examples/screenshots/03-streaming-topology-routines.png)
 
@@ -36,7 +36,7 @@ Drilled subsystem hub centered with `0.00px` error (`layout: "hub"`), surrounded
 
 ### 5. Organization-Wide Hub & Spoke Overview
 **Domain: Autonomous Fleet Operations** · [examples/01-robotics-fleet-hub.json](examples/01-robotics-fleet-hub.json)
-Top-level hub connecting a central control plane to 8 operating subsystems with directional flow arcs and one-click drill-down (`Open ->`).
+Top-level hub connecting a central control plane to 8 operating subsystems with directional flow arcs and one-click drill-down (↗).
 
 ![Autonomous Fulfillment Fleet Hub](examples/screenshots/01-robotics-fleet-hub.png)
 
@@ -58,8 +58,10 @@ Four-tier horizontal architecture (`layout: "tiers"`, `direction: "LR"`) combini
 
 - **Coordinate-free semantic graphs (`schemas/workflow-graph.v1.schema.json`):** Authors and agents describe meaning, never pixel coordinates; deterministic layout guarantees zero wires through nodes across desktop (`1440px`+) and mobile (`390px`).
 - **Multi-altitude focus & zoom:** Clicking a group centers that group on the dotted canvas (`<= 1.0px` center error) with cross-team intersection pathways and smooth cursor-anchored wheel zoom and pan.
-- **Calm monochrome-first design language:** Crisp `#fbfcfe` dot-grid canvas, white hairline `#cfd6df` cards with uppercase `Geist Mono` eyebrows, rounded warm-cream decision diamonds, dashed standby/fallback cards, neutral slate `#8a99ad` wires with uncontained branch labels, obsidian `#17191c` focal stacks, and quiet hairline safety rails and KPI split panels (with a matching dark theme).
-- **Rich flowchart & topology primitives:** Multi-band swimlanes, vertical 1-to-N labeled fan-out manifolds (`arrange: "tracks"` + `manifold` / `collector` buses), 3-column system topology & scheduled routines (`layout: "topology"`, `surface: "focal"`, right-aligned `schedule` badges), decision diamonds, parallel/ensemble gates, dashed external boundaries with return sidecars, safety-net strips, progressive disclosure on click, trace playback, and a declarative bottom KPI dashboard slot.
+- **Centered cards** show an uppercase eyebrow and title. Click to inspect summaries, badges, facts, rules and references. On a drillable hub card, the title opens the linked view and the eyebrow opens its Inspector.
+- **Semantic color and motion** distinguish navy triggers, dashed blue handoffs, white decision diamonds and warm amber exceptions. Packets flow along unblocked wires. Reduced motion disables packets, transitions and the entrance animation.
+- **Focal zones** default to sapphire with `surface: "focal"`. Set `hue` to `sapphire`, `indigo`, `emerald`, `burgundy`, `amber`, `slate` or `obsidian`. The first six adapt to light and dark themes. Obsidian stays dark.
+- **Workflow layouts** include swimlanes, labeled manifolds, collectors, routine schedules, ensembles and external boundaries. Safety strips, trace playback and KPI panels keep operational details within reach.
 - **Legacy diagram adapter:** Lossless `fromPlanDiagramV1` / `toPlanDiagramV1` conversion with `data-note-anchor` parity.
 
 ## Quick Start
@@ -95,9 +97,9 @@ Serve the repository over any local static HTTP server (for example `python3 -m 
 
 - `npm run build`: Builds `dist/` ESM subpaths, `dist/embed.iife.js`, and self-contained `dist/viewer.html`.
 - `npm test`: Runs Node unit tests across schema validation, deterministic layout/routing, legacy plan adapter, and trace/diff logic.
-- `npm run examples:screenshots` renders every workflow in `examples/*.json` at a 1600px viewport width and 100% canvas zoom. The Retina PNGs in `examples/screenshots/` share the same [six font sizes](.ai/rules/ui-design-language.md#locked-type-scale).
+- `npm run examples:screenshots` renders every workflow in `examples/*.json` at a 1600px viewport width and 100% canvas zoom. Each PNG is 1600px wide and uses the same [six type tokens](.ai/rules/ui-design-language.md#locked-even-integer-type-scale).
 - `npm run verify:agnosticism`: Enforces core domain agnosticism, zero network calls in `src/`/`styles/`, zero U+2014 em dashes, and `<= 45 KB` gzipped IIFE bundle size.
-- `npm run verify:chromium` checks rendered typography, card overflow, wire geometry and interactions in `examples/index.html` at `1440x900` and `390x844`.
+- `npm run verify:chromium` checks typography, frame and card bounds, semantic colors, wire geometry, motion preferences and interactions in `examples/index.html` at `1440x900` and `390x844`.
 - `npm run docs:build`: Regenerates [AGENTS.md](AGENTS.md) and [.ai/rules/index.md](.ai/rules/index.md).
 - `npm run docs:check`: Validates autonomous repository marker, front matter, symlinks, link integrity, and README freshness.
 - `npm run verify`: Runs every verification gate in sequence.

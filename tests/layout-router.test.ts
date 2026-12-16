@@ -6,6 +6,7 @@ import { fileURLToPath } from 'node:url';
 import { fromPlanDiagramV1, type LegacyPlanDiagramV1 } from '../src/adapters/plan-v1.ts';
 import { computeCameraFit, zoomAboutPoint } from '../src/core/camera.ts';
 import { layoutView } from '../src/core/layout.ts';
+import { estimateNodeSize } from '../src/core/metrics.ts';
 import { reportScene } from '../src/core/router.ts';
 import type { WorkflowDocumentV1, WorkflowViewV1 } from '../src/schema/types.ts';
 
@@ -59,6 +60,23 @@ function loadExampleCatalog(): WorkflowDocumentV1[] {
     .sort()
     .map((f) => JSON.parse(readFileSync(join(dir, f), 'utf8')) as WorkflowDocumentV1);
 }
+
+test('Inspector content never expands or reflows a card, visible structural rows do', () => {
+  const base = { kind: 'step', label: 'Review', id: 'review' } as const;
+  const rich = {
+    ...base, summary: 'Details '.repeat(30), badges: ['Pending', 'Queued', 'Check'],
+    notify: 'alert' as const, inline_fallback: { label: 'Retry', summary: 'Try later' },
+  };
+  for (const compact of [false, true]) {
+    const size = estimateNodeSize(base, { compact });
+    assert.equal(size.h, compact ? 56 : 64);
+    assert.deepEqual(estimateNodeSize(rich, { compact }), size);
+    const ensemble = { ...rich, kind: 'ensemble' as const, members: ['First', 'Second'] };
+    assert.ok(estimateNodeSize(ensemble, { compact }).h > size.h);
+    const schedule = 'Weekdays 12:00 and 15:30 UTC';
+    assert.ok(estimateNodeSize({ ...rich, schedule }, { compact }).w > size.w);
+  }
+});
 
 test('wiresThroughNodes === 0, overlappingSegments === 0, and microJogs === 0 across all example catalog views and Legacy Plan at regular (1440px) and compact (390px)', () => {
   const catalog = loadExampleCatalog();
@@ -223,6 +241,11 @@ test('topology layout arranges left, focal center, and right routine columns cle
   assert.ok(leftZone.rect.x + leftZone.rect.w < centerZone.rect.x, 'Left column must sit left of center focal column');
   assert.ok(centerZone.rect.x + centerZone.rect.w < rightZone.rect.x, 'Center focal column must sit left of right routines column');
   assert.equal(centerZone.zone.surface, 'focal');
+  assert.equal(centerZone.zone.hue, 'sapphire');
+  for (const { node, rect } of scene.nodes) {
+    const zone = scene.zones.find((z) => z.id === node.zone_id)!.rect;
+    assert.equal(rect.x - zone.x, zone.x + zone.w - rect.x - rect.w, `Unequal insets around ${node.id}`);
+  }
   for (const zone of [centerZone, rightZone]) {
     const cards = scene.nodes.filter((n) => n.node.zone_id === zone.id);
     const bottom = Math.max(...cards.map(({ rect }) => rect.y + rect.h));
@@ -315,15 +338,17 @@ test('styles/tokens.css and src/dom/painter.ts use only the locked --wv-fs-* fon
   const css = readFileSync(join(pkgRoot, 'styles/tokens.css'), 'utf8');
   const painter = readFileSync(join(pkgRoot, 'src/dom/painter.ts'), 'utf8');
 
-  const tokens = Array.from(css.matchAll(/--wv-fs-(\w+):\s*(\d+(?:\.\d+)?px);/g), (m) => [m[1], m[2]]);
+  const tokens = Array.from(css.matchAll(/--wv-fs-([\w-]+)\s*:\s*([^;}]+)/g), (m) => [m[1], m[2]]);
+  for (const [name, size] of tokens) {
+    assert.match(size, /^\d*[02468]px$/, `--wv-fs-${name} must be an even integer in px`);
+  }
   assert.deepEqual(tokens, [
     ['eyebrow', '10px'],
-    ['body', '11.5px'],
+    ['body', '12px'],
     ['chrome', '12px'],
-    ['title', '13.5px'],
-    ['hub', '15px'],
+    ['title', '14px'],
+    ['hub', '16px'],
     ['kpi', '20px'],
-    ['eyebrow', '9.5px'],
     ['kpi', '18px'],
   ]);
 

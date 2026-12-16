@@ -50,6 +50,7 @@
           "actor": "control-plane",
           "tone": "anchor",
           "surface": "focal",
+          "hue": "sapphire",
           "border": "solid",
           "column": "center",
           "order": 2

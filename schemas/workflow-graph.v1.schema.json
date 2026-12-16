@@ -132,6 +132,7 @@
         "beside_zone_id": { "$ref": "#/$defs/id" },
         "column": { "enum": ["left", "center", "right"] },
         "surface": { "enum": ["default", "focal"] },
+        "hue": { "enum": ["sapphire", "indigo", "emerald", "burgundy", "amber", "slate", "obsidian"] },
         "order": { "type": "integer", "minimum": 0 }
       }
     },

@@ -29,7 +29,7 @@ Keep domain language consistent across JSON Schema (`schemas/workflow-graph.v1.s
 | --- | --- | --- | --- |
 | `WorkflowDocumentV1` | Aggregate Root | Top-level semantic graph document (`schema_version: 'workflow.v1'`) containing actors, tabs, and views | DiagramDoc, FlowConfig, Map |
 | `WorkflowViewV1` | Entity | Single renderable altitude (`layout: 'hub' \| 'flow' \| 'tiers' \| 'topology'`) with zones, nodes, edges, buses, intersections, strips, and optional panel | Canvas, Page, Screen |
-| `WorkflowZoneV1` | Entity | Semantic container grouping nodes (`stage`, `boundary`, or `lane`; optional `arrange: 'tracks'`, `column`, `surface: 'focal'`) | Swimlane, Box, GroupBox |
+| `WorkflowZoneV1` | Entity | Semantic container grouping nodes (`stage`, `boundary`, or `lane`; optional `arrange: 'tracks'`, `column`, `surface: 'focal'`, `hue: ZoneHue`) | Swimlane, Box, GroupBox |
 | `WorkflowNodeV1` | Entity | Semantic unit (`hub`, `group`, `unit`, `trigger`, `step`, `decision`, `ensemble`, `outcome`, `terminal`, `portal`, `routine`; optional `schedule`) | Card, Vertex, Block |
 | `WorkflowEdgeV1` | Value Object | Directed semantic connection (`flow`, `branch`, `handoff`, `fallback`, `return`, `loop`, `relation`) | Link, Wire, Connector |
 | `WorkflowBusV1` | Value Object | Shared multi-target trunk (`splitter`, `collector`, `outcome-bar`, `manifold`) | Fanout, JoinBar |

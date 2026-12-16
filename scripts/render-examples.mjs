@@ -115,14 +115,27 @@ async function main() {
       const height = computeExact100ViewportHeight(ex.file);
       const context = await browser.newContext({
         viewport: { width: UNIFORM_WIDTH, height },
-        deviceScaleFactor: 2,
+        deviceScaleFactor: 1,
       });
       const page = await context.newPage();
       await page.goto(`${baseUrl}?embed=1&doc=${encodeURIComponent(ex.docId)}`, { waitUntil: 'networkidle' });
       await page.waitForSelector(ex.waitSelector);
-      await page.evaluate(() => document.fonts.ready);
-      await page.waitForTimeout(200);
-      const zoomPct = await page.evaluate(() => Math.round(window.__WV_CONTROLLER.getState().camera.scale * 100));
+      const zoomPct = await page.evaluate(async () => {
+        await document.fonts.ready;
+        // Finish the entrance and capture the same staggered packet positions every run.
+        for (const animation of document.getAnimations()) {
+          if (animation.animationName === 'wv-arrive') animation.finish();
+          if (animation.animationName === 'wv-flow') {
+            animation.pause();
+            animation.currentTime = 0;
+          }
+        }
+        const frame = document.querySelector('.wv-root').getBoundingClientRect();
+        if (frame.top < 0 || frame.left < 0 || frame.right > innerWidth || frame.bottom > innerHeight) {
+          throw new Error(`Clipped viewer frame: ${frame.width}x${frame.height} in ${innerWidth}x${innerHeight}`);
+        }
+        return window.__WV_CONTROLLER.getState().camera.scale * 100;
+      });
       if (zoomPct !== 100) {
         throw new Error(`Expected 100% scale for ${ex.slug} at ${UNIFORM_WIDTH}x${height}, got ${zoomPct}%`);
       }

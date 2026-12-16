@@ -2,12 +2,12 @@
 
 # workflow-visualization
 
-`workflow-visualization` is an MIT-licensed, application-agnostic, offline-safe, zoomable workflow and hierarchy viewer package (`~39 KB` gzipped IIFE bundle, zero runtime dependencies).
+`workflow-visualization` is an MIT-licensed, application-agnostic, offline-safe, zoomable workflow and hierarchy viewer package (`~42 KB` gzipped IIFE bundle, zero runtime dependencies).
 
 ## Non-Negotiables
 
 - **Single generated entrypoint:** Never edit `AGENTS.md` by hand and never create `CLAUDE.md`. Update `.ai/guidelines/`, `.ai/rules/`, or `docs/` front matter and run `npm run docs:build`.
-- **UI model assignment (locked):** Whenever the primary workspace agent is Antigravity (`agy`), always delegate UI, visual design, CSS, and layout styling changes to a `GPT-6.3-Astra XHigh` subagent (`codex exec -m gpt-6.3-astra -c model_reasoning_effort=xhigh`) instead of styling directly with the primary model. Follow the locked monochrome-first design language in `.ai/rules/ui-design-language.md` and `docs/product/vision-and-preferences.md`.
+- **UI model assignment (locked):** Whenever the primary workspace agent is Antigravity (`agy`), always delegate UI, visual design, CSS, and layout styling changes to a `GPT-6.3-Astra XHigh` subagent launched as a live visible `herdr-app` / `hc` terminal (never hidden `codex exec`). Follow the locked design language in `.ai/rules/ui-design-language.md` and `docs/product/vision-and-preferences.md`.
 - **Proactive defect ownership (fix, do not punt):** Inside authorized scope, when you diagnose a clear, preventable defect (layout bug, routing overlap, schema drift, test or tooling failure), fix it immediately with tests instead of offering a workaround or asking permission. Keep reserved human-authority gates in `docs/operations/human-in-the-loop.md` intact.
 - **Zero code/doc drift:** Any change to schema, architecture, exports, scripts, or capabilities must update the matching guide and `README.md` in the same change.
 - **Core agnosticism and zero-network invariants:** `src/` and `styles/` must stay domain-agnostic, zero-runtime-dependency, offline-safe (no `fetch`, `XMLHttpRequest`, or external URLs), free of Unicode `U+2014` em dashes, and within the `45 KB` gzipped IIFE bundle budget.

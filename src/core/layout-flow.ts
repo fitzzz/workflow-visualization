@@ -10,7 +10,8 @@ import type {
   WorkflowViewV1,
   WorkflowZoneV1,
 } from '../schema/types.ts';
-import { estimateGuardSize, estimateNodeSize, measureTextWidth, snap8 } from './metrics.ts';
+import { estimateGuardSize, estimateNodeSize, snap8 } from './metrics.ts';
+import { edgeLabelWidth } from './text.ts';
 
 export interface FlowLayoutResult {
   zones: PlacedZone[];
@@ -54,7 +55,7 @@ function layoutZoneContents(
   const gapAfter = new Map<string, number>();
   for (const { from, to, label } of view.edges) {
     if (label && nodeSet.has(from) && nodeSet.has(to)) {
-      const pillWidth = measureTextWidth(label.toUpperCase(), 10, true, 0.05) + 8;
+      const pillWidth = edgeLabelWidth(label);
       gapAfter.set(from, Math.max(gapX, gapAfter.get(from) ?? 0, pillWidth + 20));
     }
   }
@@ -62,7 +63,7 @@ function layoutZoneContents(
     for (const id of bus.sources) {
       for (const target of bus.targets) {
         if (target.label && nodeSet.has(id) && nodeSet.has(target.id)) {
-          const pillWidth = measureTextWidth(target.label.toUpperCase(), 10, true, 0.05) + 8;
+          const pillWidth = edgeLabelWidth(target.label);
           gapAfter.set(id, Math.max(gapAfter.get(id) ?? 0, pillWidth + 48));
         }
       }
@@ -132,7 +133,7 @@ function layoutZoneContents(
 
   if (arrange === 'column') {
     let curY = padTop;
-    let maxColW = 240;
+    let maxColW = 208;
     for (const n of nodes) {
       const sz = sizes.get(n.id)!;
       if (sz.w > maxColW) maxColW = sz.w;

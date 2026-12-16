@@ -19,7 +19,7 @@ import type {
   WorkflowViewV1,
 } from '../schema/types.ts';
 import { computeCameraFit } from './camera.ts';
-import { measureTextWidth } from './metrics.ts';
+import { BODY_SIZE, edgeLabelWidth, measureTextWidth, zoneHeaderWidth } from './text.ts';
 
 type Side = 'east' | 'west' | 'north' | 'south';
 
@@ -774,8 +774,7 @@ function placeEdgeLabel(
   placedLabels: Rect[],
   obstacles: Obstacle[]
 ): RoutedEdgeLabel {
-  // Reserve the regular uppercase pill, including tracking and 4px on each side.
-  const w = measureTextWidth(text.toUpperCase(), 10, true, 0.05) + 8;
+  const w = edgeLabelWidth(text);
   const h = 16;
 
   // Candidate segments sorted by length descending (prefer straight interior segments)
@@ -908,11 +907,11 @@ export function routeSceneEdges(params: {
 
   // Keep wires and their labels clear of the actual header text and sidecar tags.
   for (const { id, zone, rect } of zones) {
-    const w = Math.min(rect.w - 20, measureTextWidth(zone.label.toUpperCase(), 11.5, true, 0.06) + 24);
+    const w = Math.min(rect.w - 20, zoneHeaderWidth(zone.label) + 24);
     const x = rect.x + (zone.surface === 'focal' ? (rect.w - w) / 2 : 10);
     obstacles.push({ id: `__header_${id}`, rect: { x, y: rect.y + 8, w, h: 24 } });
     if (zone.note) {
-      const noteW = measureTextWidth(zone.note, 11.5) + 8;
+      const noteW = measureTextWidth(zone.note, BODY_SIZE) + 8;
       obstacles.push({
         id: `__note_${id}`,
         rect: { x: rect.x + rect.w - noteW - 10, y: rect.y + 10, w: noteW, h: 20 },

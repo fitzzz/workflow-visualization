@@ -112,4 +112,16 @@ test('validator enforces decision gate, ensemble, hub center, cycle, topology, m
   const manRes = validateDocument(badManifold);
   assert.equal(manRes.valid, false);
   assert.ok(manRes.errors.some((e) => e.code === 'manifold-targets'));
+
+  // Valid and invalid zone.hue values
+  for (const hue of ['sapphire', 'indigo', 'emerald', 'burgundy', 'amber', 'slate', 'obsidian'] as const) {
+    const validHueDoc = structuredClone(topo);
+    validHueDoc.views['streaming-topology'].zones!.find((z) => z.id === 'z-playback-core')!.hue = hue;
+    assert.equal(validateDocument(validHueDoc).valid, true, `Expected hue "${hue}" to validate`);
+  }
+  const badHueDoc = structuredClone(topo);
+  (badHueDoc.views['streaming-topology'].zones!.find((z) => z.id === 'z-playback-core') as unknown as Record<string, unknown>).hue = 'neon';
+  const hueRes = validateDocument(badHueDoc);
+  assert.equal(hueRes.valid, false);
+  assert.ok(hueRes.errors.some((e) => e.path.endsWith('.hue')));
 });

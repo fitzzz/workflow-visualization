@@ -13,7 +13,7 @@ export function createDotGrid(): DotGridHandle {
   const layer = (color: string) => {
     const el = document.createElement('div');
     el.className = 'wv-dot-layer';
-    el.style.backgroundImage = `radial-gradient(circle, var(${color}) 0.92px, transparent 1.15px)`;
+    el.style.backgroundImage = `radial-gradient(circle, var(${color}) 0.85px, transparent 1.08px)`;
     wrap.appendChild(el);
     return el;
   };
@@ -21,7 +21,7 @@ export function createDotGrid(): DotGridHandle {
   const major = layer('--wv-dot-major');
 
   const update = ({ scale, tx, ty }: CameraState) => {
-    const step = 17 * Math.max(0.1, scale);
+    const step = 16 * Math.max(0.1, scale);
     // Keep the two octaves anchored to the same world origin while panning.
     const paint = (el: HTMLElement, pitch: number, alpha: number) => {
       el.style.backgroundSize = `${pitch}px ${pitch}px`;

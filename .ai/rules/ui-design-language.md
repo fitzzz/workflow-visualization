@@ -10,33 +10,47 @@ paths:
 
 ## Mandatory UI Model Delegation (Locked)
 
-- Whenever the primary workspace agent is Antigravity (`agy`), ALWAYS delegate UI, CSS, visual styling, and layout presentation changes to a `GPT-6.3-Astra XHigh` subagent (`codex exec -m gpt-6.3-astra -c model_reasoning_effort=xhigh`). Never silently substitute another model for UI work.
+When Antigravity (`agy`) is the primary workspace agent, delegate all UI, CSS, visual styling and layout presentation work to `GPT-6.3-Astra XHigh`. Launch a **live, visible** terminal in `herdr-app` via `hc` with native routing. Never use a hidden `codex exec` or silently substitute a different model.
 
-## Locked Workflow Canvas Design Language
+## Locked workflow canvas
 
-- **Canvas & frame:** Crisp off-white `#fbfcfe` surface inside a `1px solid #dce1e7` frame (`border-radius: 7px`) with a calm neutral dot grid (`#c4cfdf` dots, zero tinted radial glow).
-- **Node cards:** Pure white `#ffffff` fill, `1px solid #cfd6df` hairline border, soft elevation (`0 2px 4px rgba(19, 39, 59, 0.035)`), `border-radius: 6px`, hover `#7b98be`. Never regress to loud pastel card fills or rainbow colored borders/titles.
-- **Card text** uses `#17191c` for titles and `#606670` for summaries. Eyebrows sit `5px` above the title (`2px` in compact views) with a `1.45` line height. Use `#6e7886` by default, `#1464ce` for external/handoff/portal, `#c62e32` for negative/alert, and `#0f766e` for positive/terminal.
-- **Decision diamonds:** Rounded-vertex SVG `<path>` diamond (`#fffbef` fill, `#d8b770` stroke, `1.25px`, hover `#bf851b`) with centered `#17191c` text.
-- **Fallback & standby cards:** `1px dashed #cfd6df` border on `#fcfdff` surface.
-- **Wires & branch labels** pair neutral slate `#8a99ad` orthogonal wires (`1.3px`, dashed `4 4` for fallback/negative/loop/relation) with borderless uppercase `#667282` labels on `#fbfcfe`.
-- **Cohesive extensions:**
-  - Multi-band swimlanes & boundaries: subtle `#f8f9fb` panels with `1px solid #e2e6ec` (or `1.25px dashed #b9c4d4` for external boundaries) and quiet mono headers.
-  - Focal topology core (`surface: "focal"`): refined obsidian `#17191c` container with hairline dark inner cards and dashed standby slots.
-  - Safety/watchdog strips & KPI split panels: calm hairline `#f8f9fb`/`#ffffff` surfaces (`1px solid #e7e9ec`), white hairline chips, and `#17191c` tabular `Geist Mono` metrics.
-- **Verification:** Re-render screenshots via `npm run examples:screenshots` and inspect both desktop (`1440x900`) and mobile (`390x844`) after every visual change.
+The reference applies to the diagram alone. Keep the viewer independent of host names, data and surrounding application controls.
 
-## Locked type scale
+- Use a `#f8fbfe` canvas in a `1px solid #ccd9e6` frame with a 7px radius. At 100% zoom, draw `#58769738` dots on a 16px grid over `radial-gradient(ellipse at center, #e6f4ff88, transparent 64%)`.
+- Center each standard card with `text-align: center` and `align-items: center`. Put a `#59718a` uppercase 10px Geist Mono eyebrow above a `#17191c` 14px Inter Variable title (16px for hubs). Use a 4px gap (2px compact). Allow long titles to wrap.
+- Keep summaries, authored and live badges, notifications, fallback descriptions, rules, facts and source links in the Inspector. Exclude them from card measurements. Retain the live status dot, right-aligned mono schedule beside routine titles and a centered, muted member line joined by ` + ` below ensemble titles.
+- Use white cards with a `1px solid #b8cadd` border, 6px radius and `0 2px 5px rgba(37, 74, 112, 0.055)` shadow. Hover changes text to `#005fc9` and border to `#0874dc`.
+- Triggers use `#12243a` fill and border, a white title and a `#c5d4e4` eyebrow.
+- Drill targets, portals and external nodes use a dashed `#b8cadd` border and `#175693` title with an inline ↗. Never use an Open badge.
+- Negative and fallback cards use an EXCEPTION eyebrow in `#89520e`, a `#fffcf7` surface, `#e5c59c` border and dashed `#c87127` incoming wires. Keep independent standby slots dashed.
+- Decisions show only the centered question inside a white SVG diamond with a 1.35px `#6595c2` stroke. Hover changes the fill to `#f2f9ff` and stroke to `#2d86df`.
+- Use rounded orthogonal wires with a 4px halo, a 1.6px base stroke and borderless uppercase branch labels. Every unblocked wire gets one round 3.6px `.wv-wire-packet` on the same path. Animate dash array `6 275` from offset 281 to 0 over 5s, linear and infinite, staggered by `-0.47s` per wire. Keep arrowheads on the base wire.
+- Animate `.wv-stage` on entry and navigation from 96% scale and 40% opacity over 0.32s with ease-out. Disable motion and hide packets for reduced motion and print.
+- Keep hairline swimlanes, dashed external boundaries, safety strips and KPI panels quiet. Retain high contrast in the dark theme.
 
-Use the bundled Inter Variable and Geist Mono fonts with automatic optical sizing and antialiasing. Every CSS font size, SVG text size and inline text size must use one of these six tokens from `styles/tokens.css`. Only the eyebrow and KPI tokens change in compact views.
+Run `npm run verify` at both browser sizes (1440x900 and 390x844). Rebuild and inspect all seven 1600px-wide examples at 100% zoom with `npm run examples:screenshots`.
+
+## Focal zones and ZoneHue
+
+A zone with `surface: "focal"` defaults to `sapphire`. The six royal hues are `sapphire`, `indigo`, `emerald`, `burgundy`, `amber` and `slate`. Use one hue for the panel, header, card borders, eyebrows, live dots, connecting wires, arrowheads and labels. Keep blocked and active states distinct. An explicit `hue` also works on a standard zone and preserves its header alignment.
+
+- In light mode, use a luminous tinted panel with a crisp outline, white elevated cards, `#17191c` titles and a dashed, lightly tinted standby card.
+- In dark mode, use deep jewel tones, lighter card fills, luminous borders and high-contrast text. Switching themes must update the SVG and HTML layers together.
+- Only an explicit `hue: "obsidian"` uses the fixed dark palette in both themes. Use `#14171d` for the panel, `#20252e` for cards, `#3c4554` for their borders and `#4f5b6e` for dashed standby borders. Keep the wires legible against the surrounding canvas.
+
+Set `data-hue` on the zone group, rectangles, header, note and cards. Add `data-surface="focal"` only for focal zones. Scope palette properties in `styles/tokens.css`.
+
+## Locked even-integer type scale
+
+Use the bundled Inter Variable and Geist Mono fonts with automatic optical sizing and antialiasing. Every CSS font size, SVG text size and inline text size must use one of these six tokens from `styles/tokens.css`. Use even integer pixel sizes only. Half pixels, other fractions and odd integers are forbidden for font sizes. Only the KPI token changes in compact views.
 
 | Token | Regular | Compact | Typography and use |
 | --- | --- | --- | --- |
-| `--wv-fs-eyebrow` | 10px | 9.5px | Uppercase Geist Mono, weight 500 to 550, tracking 0.06em. Use for eyebrows, badges, member chips, guard and section headings, safety titles and KPI metadata. Edge labels use weight 520 and tracking 0.05em. |
-| `--wv-fs-body` | 11.5px | 11.5px | Inter Variable 400 with 1.38 line height for prose, guards, legends, notes and tables. Use Geist Mono 500 for telemetry, schedules, values and code references. Zone headers use uppercase Geist Mono 550 with 0.06em tracking. |
+| `--wv-fs-eyebrow` | 10px | 10px | Uppercase Geist Mono, weight 500 to 550, tracking 0.06em. Use for eyebrows, Inspector badges, guard and section headings, safety titles and KPI metadata. Edge labels use weight 520 and tracking 0.05em. |
+| `--wv-fs-body` | 12px | 12px | Inter Variable 400 with 1.38 line height for prose, ensemble members, guards, legends, notes and tables. Use Geist Mono 500 for telemetry, schedules, values and code references. Zone headers use uppercase Geist Mono 550 with 0.06em tracking. |
 | `--wv-fs-chrome` | 12px | 12px | Inter Variable 500 for buttons, tabs, playback controls, safety chips, guard prompts, strip labels and KPI labels. |
-| `--wv-fs-title` | 13.5px | 13.5px | Inter Variable 575 with 1.28 line height and -0.01em tracking for standard card titles. Decisions use weight 520 and 1.32 line height. Inspector titles use weight 600. |
-| `--wv-fs-hub` | 15px | 15px | Inter Variable 600 with 1.25 line height and -0.015em tracking for hub titles only. |
+| `--wv-fs-title` | 14px | 14px | Inter Variable 575 with 1.28 line height and -0.01em tracking for standard card titles. Decisions use weight 520 and 1.32 line height. Inspector titles use weight 600. |
+| `--wv-fs-hub` | 16px | 16px | Inter Variable 600 with 1.25 line height and -0.015em tracking for hub titles and the gallery heading. |
 | `--wv-fs-kpi` | 20px | 18px | Geist Mono 550 with tabular numerals and -0.03em tracking for KPI values. |
 
-Keep the text measurements in `src/core/metrics.ts` aligned with these line heights and letter spacing. Measure uppercase labels as displayed while preserving the original text in the document.
+Keep the text measurements in `src/core/text.ts` and `src/core/metrics.ts` aligned with these line heights and letter spacing. Measure uppercase labels as displayed while preserving the original text in the document.

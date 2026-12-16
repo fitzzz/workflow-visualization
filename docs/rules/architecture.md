@@ -38,7 +38,11 @@ schemas/workflow-graph.v1.schema.json
    - `reportScene(scene)` enforces `wiresThroughNodes === 0`, `overlappingSegments === 0`, and `microJogs === 0` across all supported layouts (`hub`, `flow`, `tiers`, `topology`) at both `1440px` (`regular`) and `390px` (`compact`).
    - `hub` layouts place `center_node_id` at `(0, 0)`, snap satellites and perimeter portals onto uniform column/row rails, and `computeCameraFit` centers the hub within `<= 1.0px` even with asymmetric viewport insets.
    - `zoomAboutPoint` preserves the world point directly under the pointer cursor.
-5. **Bundle and Packaging Contract:**
+5. **Rendering and measurements**
+   - `src/core/text.ts` and `src/core/metrics.ts` measure visible card rows using the same type scale as `styles/tokens.css`. Summary and badge changes leave geometry intact. The Inspector reads both authored and live metadata.
+   - `src/dom/painter.ts` paints wire halos, strokes and moving packets from one routed path. Only the base stroke owns arrowheads. Motion leaves the camera transform intact and respects reduced motion.
+   - `scripts/render-examples.mjs` checks exact 100% camera scale and frame bounds, finishes the stage entrance and freezes packet positions for repeatable 1600px-wide PNGs.
+6. **Bundle and Packaging Contract:**
    - `scripts/build.mjs` compiles ESM subpaths (`dist/index.js`, `schema.js`, `core.js`, `dom.js`, `adapters-plan-v1.js`, `react.js`), a minified zero-CDN IIFE (`dist/embed.iife.js`), a self-contained offline `dist/viewer.html`, and copies `styles/fonts/` to `dist/fonts/`.
    - `dist/embed.iife.js` must remain `<= 45 KB` gzipped.
    - `react` is an optional `peerDependency` (`>=18`) and stays externalized in `dist/react.js`.

@@ -67,15 +67,14 @@ function centerCameraOnPoint(worldPoint, scale, viewport) {
   };
 }
 
-// src/core/metrics.ts
+// src/core/text.ts
+var EYEBROW_SIZE = 10;
+var BODY_SIZE = 12;
+var TITLE_SIZE = 14;
+var HUB_SIZE = 16;
 var NARROW = new Set(["i", "l", "I", "!", ".", ",", ":", ";", "|", "'", "`", "j", "t", "f", "r"]);
 var WIDE = new Set(["m", "w", "M", "@", "%", "&", "Q", "O", "G", "D", "H", "N", "U"]);
-var BODY_SIZE = 11.5;
-var BODY_LINE_HEIGHT = BODY_SIZE * 1.38;
-function snap8(value) {
-  return Math.round(value / 8) * 8;
-}
-function measureTextWidth(text, fontSize = 13, mono = false, trackingEm = 0) {
+function measureTextWidth(text, fontSize = TITLE_SIZE, mono = false, trackingEm = 0) {
   if (!text)
     return 0;
   let units = 0;
@@ -100,7 +99,22 @@ function measureTextWidth(text, fontSize = 13, mono = false, trackingEm = 0) {
   }
   return Math.ceil(units * fontSize);
 }
-function wrapTextLines(text, maxWidth, fontSize = 13, mono = false, trackingEm = 0) {
+function edgeLabelWidth(text) {
+  return measureTextWidth(text.toUpperCase(), EYEBROW_SIZE, true, 0.05) + 8;
+}
+function zoneHeaderWidth(text) {
+  return measureTextWidth(text.toUpperCase(), BODY_SIZE, true, 0.06);
+}
+function isHandoff(node) {
+  return node.kind !== "decision" && (!!node.drill_to || node.kind === "portal" || node.tone === "external");
+}
+
+// src/core/metrics.ts
+var BODY_LINE_HEIGHT = BODY_SIZE * 1.38;
+function snap8(value) {
+  return Math.round(value / 8) * 8;
+}
+function wrapTextLines(text, maxWidth, fontSize = TITLE_SIZE, mono = false, trackingEm = 0) {
   const lines = [];
   let current = "";
   for (const word of text.split(/\s+/).filter(Boolean)) {
@@ -124,79 +138,50 @@ function wrapTextLines(text, maxWidth, fontSize = 13, mono = false, trackingEm =
     lines.push(current);
   return lines;
 }
-function chipHeight(labels, width, members = false) {
-  let height = 0;
-  let used = 0;
-  let rowH = 0;
-  for (const label of labels) {
-    const text = label.toUpperCase();
-    const w = measureTextWidth(text, 10, true, 0.06) + 12;
-    const gap = used ? members ? 16 : 4 : 0;
-    if (used && used + gap + w > width) {
-      height += rowH + 4;
-      used = 0;
-      rowH = 0;
-    }
-    used += (used ? gap : 0) + w;
-    rowH = Math.max(rowH, 4 + 13 * wrapTextLines(text, width - 12, 10, true, 0.06).length);
-  }
-  return height + rowH;
-}
 function estimateNodeSize(node, opts) {
   const compact = !!opts?.compact;
   const hub = node.kind === "hub" || opts?.isHubCenter;
   const decision = node.kind === "decision";
-  const labelSize = node.kind === "hub" ? 15 : 13.5;
+  const labelSize = node.kind === "hub" ? HUB_SIZE : TITLE_SIZE;
+  const tracking = node.kind === "hub" ? -0.015 : -0.01;
   const labelLineHeight = labelSize * (node.kind === "hub" ? 1.25 : decision ? 1.32 : 1.28);
-  const labelW = measureTextWidth(node.label, labelSize);
-  const visualW = node.visual_key ? 28 : 0;
+  const labelW = measureTextWidth(node.label, labelSize, false, tracking);
+  const visualW = (node.visual_key ? 26 : 0) + (isHandoff(node) ? 20 : 0);
   const scheduleW = node.schedule ? measureTextWidth(node.schedule, BODY_SIZE, true) : 0;
   let w;
   if (decision) {
-    w = snap8(Math.max(compact ? 152 : 176, Math.min(224, labelW + 72)));
+    w = snap8(Math.max(compact ? 160 : 200, Math.min(224, labelW + 72)));
   } else if (opts?.fixedWidth) {
     w = snap8(opts.fixedWidth);
   } else if (hub) {
     w = compact ? 184 : 208;
   } else if (node.kind === "portal") {
-    w = snap8(Math.max(176, Math.min(248, labelW + 32)));
+    w = snap8(Math.max(176, Math.min(272, labelW + visualW + 32)));
   } else if (node.kind === "routine" || node.schedule) {
-    w = snap8(Math.max(compact ? 248 : 288, Math.min(compact ? 312 : 360, labelW + scheduleW + 40)));
+    w = snap8(Math.max(compact ? 248 : 288, Math.min(compact ? 312 : 360, labelW + visualW + scheduleW + 40)));
   } else if (node.kind === "ensemble") {
     w = compact ? 200 : 224;
   } else {
-    const satellite = node.kind === "unit" || node.kind === "group";
-    const base = compact ? 160 : satellite ? 192 : node.summary ? 200 : 176;
-    w = snap8(Math.max(base, Math.min(compact ? 184 : 232, labelW + visualW + 30)));
+    w = snap8(Math.max(compact ? 160 : 192, Math.min(compact ? 184 : 232, labelW + visualW + 32)));
   }
-  const innerW = decision ? Math.floor(w * 0.66) : w - 28;
+  const innerW = decision ? Math.floor(w * 0.66) : w - (compact ? 20 : 28);
   const headW = innerW - visualW;
-  const schedule = Math.min(scheduleW, headW * 0.48);
-  const labelLines = wrapTextLines(node.label, headW - (schedule ? schedule + 8 : 0), labelSize);
+  const schedule = Math.min(scheduleW, innerW * 0.48);
+  const titleW = headW - (schedule ? schedule + 6 : 0);
+  const labelLines = wrapTextLines(node.label, titleW, labelSize, false, tracking);
   const scheduleLines = node.schedule ? wrapTextLines(node.schedule, schedule, BODY_SIZE, true).length : 0;
-  let contentH = Math.max(labelLines.length * labelLineHeight, scheduleLines * BODY_LINE_HEIGHT, visualW ? 20 : 0);
-  if (node.summary && !decision) {
-    contentH += 3 + wrapTextLines(node.summary, innerW, BODY_SIZE).length * BODY_LINE_HEIGHT;
-  }
+  let contentH = Math.max(labelLines.length * labelLineHeight, scheduleLines * BODY_LINE_HEIGHT, node.visual_key ? 20 : 0);
+  const gap = compact ? 2 : 4;
   if (node.kind === "ensemble" && node.members?.length) {
-    contentH += 5 + chipHeight(node.members, innerW, true);
+    contentH += gap + wrapTextLines(node.members.join(" + "), innerW, BODY_SIZE).length * BODY_LINE_HEIGHT;
   }
-  const badges = node.badges?.slice(0, 2) ?? [];
-  if (node.inline_fallback)
-    badges.push(`Fallback: ${node.inline_fallback.label}`);
-  if (node.notify)
-    badges.push(node.notify);
-  if (node.drill_to && node.kind !== "portal")
-    badges.push("Open →");
-  if (badges.length)
-    contentH += 5 + chipHeight(badges, innerW);
-  const h = decision ? Math.max(compact ? 96 : 120, 2 * contentH + 24) : Math.max(hub ? 88 : compact ? 64 : 76, 18 + 14.5 + 5 + contentH);
+  const h = decision ? Math.max(compact ? 96 : 112, 3 * contentH) : Math.max((compact ? 56 : 64) + (hub ? 8 : 0), (compact ? 12 : 18) + EYEBROW_SIZE * 1.4 + gap + contentH);
   return { w, h: Math.ceil(h / 8) * 8 };
 }
 function estimateGuardSize(label, items, width) {
-  const title = wrapTextLines(`${label.toUpperCase()} (${items.length})`, width - 20, 10, true, 0.06).length;
+  const title = wrapTextLines(`${label.toUpperCase()} (${items.length})`, width - 20, EYEBROW_SIZE, true, 0.06).length;
   const lines = items.reduce((n, item) => n + wrapTextLines(item, width - 33, BODY_SIZE).length, 0);
-  return { w: snap8(width), h: Math.ceil((17 + title * 14 + lines * BODY_LINE_HEIGHT) / 8) * 8 };
+  return { w: snap8(width), h: Math.ceil((17 + title * EYEBROW_SIZE * 1.4 + lines * BODY_LINE_HEIGHT) / 8) * 8 };
 }
 
 // src/core/layout-flow.ts
@@ -211,7 +196,7 @@ function layoutZoneContents(zone, nodes, view, zoneStrips, compact) {
   const gapAfter = new Map;
   for (const { from, to, label } of view.edges) {
     if (label && nodeSet.has(from) && nodeSet.has(to)) {
-      const pillWidth = measureTextWidth(label.toUpperCase(), 10, true, 0.05) + 8;
+      const pillWidth = edgeLabelWidth(label);
       gapAfter.set(from, Math.max(gapX, gapAfter.get(from) ?? 0, pillWidth + 20));
     }
   }
@@ -219,7 +204,7 @@ function layoutZoneContents(zone, nodes, view, zoneStrips, compact) {
     for (const id of bus.sources) {
       for (const target of bus.targets) {
         if (target.label && nodeSet.has(id) && nodeSet.has(target.id)) {
-          const pillWidth = measureTextWidth(target.label.toUpperCase(), 10, true, 0.05) + 8;
+          const pillWidth = edgeLabelWidth(target.label);
           gapAfter.set(id, Math.max(gapAfter.get(id) ?? 0, pillWidth + 48));
         }
       }
@@ -284,7 +269,7 @@ function layoutZoneContents(zone, nodes, view, zoneStrips, compact) {
   }
   if (arrange === "column") {
     let curY = padTop;
-    let maxColW = 240;
+    let maxColW = 208;
     for (const n of nodes) {
       const sz = sizes.get(n.id);
       if (sz.w > maxColW)
@@ -856,7 +841,7 @@ function buildHubLayout(view, sizeClass, showIntersections = true) {
     byId.set(pn.id, pn);
   };
   const sizes = satellites.length > 0 ? satellites.map(getSatSize) : rawSatSizes;
-  const labelGap = Math.max(48, ...view.edges.map((e) => measureTextWidth(e.label?.toUpperCase() ?? "", 10, true, 0.05) + 28));
+  const labelGap = Math.max(48, ...view.edges.map((e) => edgeLabelWidth(e.label ?? "") + 20));
   const maxSatH = Math.max(80, ...sizes.map((sz) => sz.h));
   const colGap = snap16Up(Math.max(compact ? 224 : 248, ...sizes.map((sz) => sz.w + (compact ? 48 : labelGap))));
   const rowStep = snap16Up(Math.max(compact ? 112 : 128, maxSatH + (compact ? 36 : 40)));
@@ -1243,7 +1228,7 @@ function resolveZoneColumn(zone, index) {
   return "right";
 }
 function layoutTopologyZone(zone, nodes, zoneStrips, colWidth, compact) {
-  const padX = 18;
+  const padX = 16;
   const headerHeight = zone.kind === "boundary" ? 44 : 38;
   const padTop = headerHeight + 12;
   const padBottom = 18;
@@ -1308,7 +1293,7 @@ function buildTopologyLayout(view, sizeClass) {
   zonesToPlace.forEach((z, idx) => {
     columns[resolveZoneColumn(z, idx)].push(z);
   });
-  const colWidths = compact ? { left: 320, center: 320, right: 320 } : { left: 344, center: 376, right: 368 };
+  const colWidths = compact ? { left: 320, center: 320, right: 320 } : { left: 360, center: 376, right: 408 };
   const zoneGapY = 24;
   const colGapX = 104;
   const colOrder = ["left", "center", "right"];
@@ -2056,7 +2041,7 @@ function routeOrthogonalAStar(startPort, startStub, endStub, endPort, fromSide, 
   ]);
 }
 function placeEdgeLabel(text, tone, pts, placedLabels, obstacles) {
-  const w = measureTextWidth(text.toUpperCase(), 10, true, 0.05) + 8;
+  const w = edgeLabelWidth(text);
   const h = 16;
   const segs = [];
   for (let i = 0;i < pts.length - 1; i++) {
@@ -2162,11 +2147,11 @@ function routeSceneEdges(params) {
     ...strips.map((s) => ({ id: `__strip_${s.id}`, rect: s.rect }))
   ];
   for (const { id, zone, rect } of zones) {
-    const w = Math.min(rect.w - 20, measureTextWidth(zone.label.toUpperCase(), 11.5, true, 0.06) + 24);
+    const w = Math.min(rect.w - 20, zoneHeaderWidth(zone.label) + 24);
     const x = rect.x + (zone.surface === "focal" ? (rect.w - w) / 2 : 10);
     obstacles.push({ id: `__header_${id}`, rect: { x, y: rect.y + 8, w, h: 24 } });
     if (zone.note) {
-      const noteW = measureTextWidth(zone.note, 11.5) + 8;
+      const noteW = measureTextWidth(zone.note, BODY_SIZE) + 8;
       obstacles.push({
         id: `__note_${id}`,
         rect: { x: rect.x + rect.w - noteW - 10, y: rect.y + 10, w: noteW, h: 20 }
@@ -2906,14 +2891,14 @@ function createDotGrid() {
   const layer = (color) => {
     const el = document.createElement("div");
     el.className = "wv-dot-layer";
-    el.style.backgroundImage = `radial-gradient(circle, var(${color}) 0.92px, transparent 1.15px)`;
+    el.style.backgroundImage = `radial-gradient(circle, var(${color}) 0.85px, transparent 1.08px)`;
     wrap.appendChild(el);
     return el;
   };
   const minor = layer("--wv-dot-color");
   const major = layer("--wv-dot-major");
   const update = ({ scale, tx, ty }) => {
-    const step = 17 * Math.max(0.1, scale);
+    const step = 16 * Math.max(0.1, scale);
     const paint = (el, pitch, alpha) => {
       el.style.backgroundSize = `${pitch}px ${pitch}px`;
       el.style.backgroundPosition = `${tx % pitch - pitch / 2}px ${ty % pitch - pitch / 2}px`;
@@ -3248,14 +3233,15 @@ function attachGestures(opts) {
 var SVG_NS = "http://www.w3.org/2000/svg";
 var WIRE_COLORS = {
   normal: "var(--wv-wire)",
+  exception: "var(--wv-exception-wire)",
   highlighted: "var(--wv-tone-internal)",
   blocked: "var(--wv-tone-negative)",
-  active: "var(--wv-ink)"
+  active: "var(--wv-wire-active)"
 };
 function eyebrow(node) {
   if (node.standby)
     return "STANDBY";
-  if (node.kind === "portal" || node.tone === "external" && ["step", "unit", "outcome"].includes(node.kind))
+  if (isHandoff(node))
     return "HANDOFF";
   if (node.kind === "group")
     return "SUBSYSTEM";
@@ -3310,14 +3296,21 @@ function paintWorld(params) {
     } catch {}
   }
   visualCleanups.length = 0;
+  const flowStart = svgLayer.querySelector(".wv-wire-packet")?.getAnimations?.()[0]?.startTime;
   svgLayer.textContent = "";
   nodesLayer.textContent = "";
   pillsLayer.textContent = "";
   const hasFilter = highlightedNodeIds !== null && highlightedNodeIds.size > 0;
   const defs = svgEl("defs");
-  for (const [tone, color] of Object.entries(WIRE_COLORS)) {
+  const arrows = new Map;
+  function arrowFor(state, hue) {
+    const key = hue ?? state;
+    const existing = arrows.get(key);
+    if (existing)
+      return existing;
+    const id = `${markerPrefix}-arr-${arrows.size}`;
     const marker = svgEl("marker", {
-      id: `${markerPrefix}-arr-${tone}`,
+      id,
       viewBox: "0 0 10 10",
       refX: 9.5,
       refY: 5,
@@ -3325,124 +3318,164 @@ function paintWorld(params) {
       markerHeight: 5.5,
       orient: "auto-start-reverse"
     });
-    const path = svgEl("path", { d: "M 0 1.2 L 9.5 5 L 0 8.8 z", fill: color });
+    if (hue)
+      marker.setAttribute("data-hue", hue);
+    const path = svgEl("path", { d: "M 0 1.2 L 9.5 5 L 0 8.8 z", fill: WIRE_COLORS[state] });
     marker.appendChild(path);
     defs.appendChild(marker);
+    const ref = `url(#${id})`;
+    arrows.set(key, ref);
+    return ref;
   }
   svgLayer.appendChild(defs);
-  const focalZoneIds = new Set;
+  const palettes = new Map;
   const zonesGroup = svgEl("g", { "data-wv-layer": "zones" });
   for (const pz of scene.zones) {
     const { x, y, w, h } = pz.rect;
     const isBoundary = pz.zone.kind === "boundary";
     const isFocal = pz.zone.surface === "focal";
     const sidecar = !isBoundary && !isFocal && pz.zone.placement === "beside";
+    const hue = pz.zone.hue ?? (isFocal ? "sapphire" : undefined);
+    const attrs = {};
     if (isFocal)
-      focalZoneIds.add(pz.id);
+      attrs["data-surface"] = "focal";
+    if (hue) {
+      attrs["data-hue"] = hue;
+      palettes.set(pz.id, attrs);
+    }
+    const group = svgEl("g", { "data-wv-zone": pz.id, ...attrs });
+    zonesGroup.appendChild(group);
     const border = pz.zone.border ?? (isBoundary ? "dashed" : "solid");
-    const surface = isFocal ? "focal" : isBoundary ? "boundary" : "zone";
-    const stroke = sidecar ? "var(--wv-card-border)" : `var(--wv-${surface}-border)`;
-    if (border !== "none" || isFocal) {
+    const surface = isBoundary ? "boundary" : "zone";
+    const stroke = hue ? "var(--wv-hue-line)" : sidecar ? "var(--wv-card-border)" : `var(--wv-${surface}-border)`;
+    if (border !== "none" || hue) {
       const rect = svgEl("rect", {
+        ...attrs,
         x,
         y,
         width: w,
         height: h,
         rx: 7,
-        fill: `var(--wv-surface-${surface})`,
+        fill: hue ? "var(--wv-hue-bed)" : `var(--wv-surface-${surface})`,
         stroke: border === "none" ? "none" : stroke,
-        "stroke-width": isBoundary ? 1.25 : 1
+        "stroke-width": isFocal || isBoundary ? 1.25 : 1
       });
       if (border === "dashed")
         rect.setAttribute("stroke-dasharray", "5 4");
-      zonesGroup.appendChild(rect);
+      group.appendChild(rect);
     }
     const tag = !isFocal && (isBoundary || sidecar);
     const text = pz.zone.label.toUpperCase();
     if (tag) {
-      zonesGroup.appendChild(svgEl("rect", {
+      group.appendChild(svgEl("rect", {
+        ...attrs,
         x: x + 14,
         y: y + 10,
-        width: Math.min(w - 28, Math.ceil(text.length * 7.59) + 18),
+        width: Math.min(w - 28, zoneHeaderWidth(text) + 18),
         height: 22,
         rx: 5,
-        fill: sidecar ? "var(--wv-ink)" : "var(--wv-surface)",
-        stroke: sidecar ? "var(--wv-ink)" : "var(--wv-border)"
+        fill: sidecar && !hue ? "var(--wv-ink)" : "var(--wv-surface)",
+        stroke: hue ? "var(--wv-card-border)" : sidecar ? "var(--wv-ink)" : "var(--wv-border)"
       }));
     }
     const header = svgEl("text", {
+      ...attrs,
       class: "wv-zone-header",
       x: isFocal ? x + w / 2 : x + (tag ? 23 : 14),
       y: y + (tag ? 25 : 23),
       "text-anchor": isFocal ? "middle" : "start",
-      fill: isFocal ? "#ffffff" : sidecar ? "var(--wv-bg)" : isBoundary ? "var(--wv-ink)" : "var(--wv-ink-muted)",
+      fill: hue ? "var(--wv-hue-ink)" : sidecar ? "var(--wv-bg)" : isBoundary ? "var(--wv-ink)" : "var(--wv-ink-muted)",
       "font-size": "var(--wv-fs-body)",
       "font-weight": 550,
       "font-family": "var(--wv-font-mono)",
       "letter-spacing": "0.06em"
     });
     header.textContent = text;
-    zonesGroup.appendChild(header);
+    group.appendChild(header);
     if (pz.zone.note) {
       const note = svgEl("text", {
+        ...attrs,
         class: "wv-zone-note",
         x: x + w - 14,
         y: y + (tag ? 25 : 23),
         "text-anchor": "end",
-        fill: isFocal ? "#9ba3af" : "var(--wv-ink-muted)",
+        fill: "var(--wv-ink-muted)",
         "font-size": "var(--wv-fs-body)",
         "font-family": "var(--wv-font-sans)"
       });
       note.textContent = pz.zone.note;
-      zonesGroup.appendChild(note);
+      group.appendChild(note);
     }
   }
   svgLayer.appendChild(zonesGroup);
-  const edgesGroup = svgEl("g", { "data-wv-layer": "edges" });
+  if (palettes.size) {
+    for (const { node, cx, cy } of scene.nodes) {
+      const zoneId = node.zone_id ?? scene.zones.find(({ rect }) => cx >= rect.x && cx <= rect.x + rect.w && cy >= rect.y && cy <= rect.y + rect.h)?.id;
+      const palette = zoneId && palettes.get(zoneId);
+      if (palette)
+        palettes.set(node.id, palette);
+    }
+  }
+  const exceptions = new Set(scene.nodes.filter(({ node }) => node.tone === "negative").map(({ id }) => id));
   for (const edge of scene.edges) {
+    if (edge.kind === "fallback" || edge.tone === "negative")
+      exceptions.add(edge.to);
+  }
+  const edgesGroup = svgEl("g", { "data-wv-layer": "edges" });
+  for (const [idx, edge] of scene.edges.entries()) {
     const isHighlighted = highlightedEdgeIds !== null ? highlightedEdgeIds.has(edge.id) : hasFilter ? highlightedNodeIds.has(edge.from) && highlightedNodeIds.has(edge.to) : false;
     const isDimmed = hasFilter && !isHighlighted;
     const liveEdge = live?.edges?.[edge.id];
-    const state = liveEdge?.blocked ? "blocked" : liveEdge?.active || params.tracing && isHighlighted ? "active" : isHighlighted ? "highlighted" : "normal";
-    const arrow = `url(#${markerPrefix}-arr-${state})`;
+    const exception = exceptions.has(edge.to);
+    const state = liveEdge?.blocked ? "blocked" : liveEdge?.active || params.tracing && isHighlighted ? "active" : isHighlighted ? "highlighted" : exception ? "exception" : "normal";
+    const from = palettes.get(edge.from);
+    const to = palettes.get(edge.to);
+    const palette = to?.["data-surface"] ? to : from ?? to;
+    const hue = state === "normal" ? palette?.["data-hue"] : undefined;
+    const arrow = arrowFor(state, hue);
     const g = svgEl("g", {
       "data-wv-edge": edge.id,
       opacity: isDimmed ? 0.16 : 1
     });
-    const halo = svgEl("path", {
+    if (hue)
+      g.setAttribute("data-hue", hue);
+    const route = {
       d: edge.svgPath,
       fill: "none",
-      stroke: "var(--wv-canvas-bg)",
-      "stroke-width": 3.5,
       "stroke-linecap": "round",
       "stroke-linejoin": "round",
       "vector-effect": "non-scaling-stroke"
-    });
-    g.appendChild(halo);
-    const wireAttrs = {
-      d: edge.svgPath,
-      fill: "none",
-      stroke: WIRE_COLORS[state],
-      "stroke-width": state === "normal" ? 1.3 : 1.8,
-      "stroke-linecap": "round",
-      "stroke-linejoin": "round",
-      "vector-effect": "non-scaling-stroke",
-      "marker-end": arrow
     };
-    if (edge.bidirectional) {
-      wireAttrs["marker-start"] = arrow;
-    }
-    if (edge.style === "dashed" || liveEdge?.blocked) {
-      wireAttrs["stroke-dasharray"] = "4 4";
+    g.appendChild(svgEl("path", { ...route, stroke: "var(--wv-canvas-bg)", "stroke-width": 4 }));
+    const stroke = WIRE_COLORS[state];
+    const glow = state === "active" || state === "highlighted";
+    const wire = svgEl("path", {
+      ...route,
+      stroke,
+      "stroke-width": glow ? 2.4 : 1.6,
+      opacity: glow ? 1 : 0.64,
+      "marker-end": arrow
+    });
+    if (edge.bidirectional)
+      wire.setAttribute("marker-start", arrow);
+    if (exception || edge.style === "dashed" || liveEdge?.blocked) {
+      wire.setAttribute("stroke-dasharray", "5 4");
     } else if (edge.style === "dotted") {
-      wireAttrs["stroke-dasharray"] = "2.5 3.5";
+      wire.setAttribute("stroke-dasharray", "2.5 3.5");
     }
-    g.appendChild(svgEl("path", wireAttrs));
+    g.appendChild(wire);
+    if (!liveEdge?.blocked) {
+      const packet = svgEl("path", { ...route, class: "wv-wire-packet", stroke, "stroke-width": 3.6 });
+      packet.style.animationDelay = `${-idx * 0.47}s`;
+      g.appendChild(packet);
+    }
     edgesGroup.appendChild(g);
     if (edge.label) {
       const pill = document.createElement("div");
       pill.className = "wv-edge-pill";
-      pill.setAttribute("data-tone", liveEdge?.blocked ? "negative" : edge.label.tone);
+      if (hue)
+        pill.setAttribute("data-hue", hue);
+      pill.setAttribute("data-tone", liveEdge?.blocked ? "negative" : exception ? "exception" : edge.label.tone);
       if (isDimmed)
         pill.setAttribute("data-dimmed", "true");
       pill.style.left = `${edge.label.x.toFixed(1)}px`;
@@ -3452,7 +3485,13 @@ function paintWorld(params) {
     }
   }
   svgLayer.appendChild(edgesGroup);
-  const fallbackTargets = new Set(scene.edges.filter((e) => e.kind === "fallback" || live?.edges?.[e.id]?.blocked).map((e) => e.to));
+  if (flowStart != null) {
+    for (const animation of edgesGroup.getAnimations({ subtree: true })) {
+      if (animation instanceof CSSAnimation && animation.animationName === "wv-flow") {
+        animation.startTime = flowStart;
+      }
+    }
+  }
   for (const pn of scene.nodes) {
     const n = pn.node;
     const btn = document.createElement("button");
@@ -3467,12 +3506,19 @@ function paintWorld(params) {
       btn.setAttribute("data-border", n.border);
     if (n.standby)
       btn.setAttribute("data-standby", "true");
-    if (fallbackTargets.has(n.id))
-      btn.setAttribute("data-fallback", "true");
     if (n.notify === "alert")
       btn.setAttribute("data-alert", "true");
-    if (n.zone_id && focalZoneIds.has(n.zone_id))
-      btn.setAttribute("data-surface", "focal");
+    const exception = exceptions.has(n.id);
+    const handoff = isHandoff(n);
+    if (exception)
+      btn.setAttribute("data-fallback", "true");
+    if (handoff)
+      btn.setAttribute("data-handoff", "true");
+    const palette = palettes.get(n.id);
+    if (palette) {
+      for (const [key, value] of Object.entries(palette))
+        btn.setAttribute(key, value);
+    }
     if (n.change_mark)
       btn.setAttribute("data-change-mark", n.change_mark.kind);
     if (pn.isPortal)
@@ -3499,31 +3545,30 @@ function paintWorld(params) {
     if (n.kind === "decision") {
       const diamond = svgEl("svg", {
         class: "wv-diamond",
-        viewBox: "0 0 160 110",
+        viewBox: "0 0 180 114",
         preserveAspectRatio: "none",
         "aria-hidden": "true"
       });
       diamond.appendChild(svgEl("path", {
-        d: "M76 4 Q80 1 84 4 L156 52 Q160 55 156 58 L84 106 Q80 109 76 106 L4 58 Q0 55 4 52Z",
+        d: "M86 3 Q90 0 94 3 L176 53 Q182 57 176 61 L94 111 Q90 114 86 111 L4 61 Q-2 57 4 53Z",
         fill: "var(--wv-tone-decision-bg)",
         stroke: "var(--wv-tone-decision-stroke)",
-        "stroke-width": 1.25,
+        "stroke-width": 1.35,
         "vector-effect": "non-scaling-stroke"
       }));
       btn.appendChild(diamond);
     } else {
       const cap = document.createElement("div");
       cap.className = "wv-node-eyebrow";
-      cap.textContent = eyebrow(n);
+      cap.textContent = exception ? "EXCEPTION" : eyebrow(n);
+      if (scene.view.layout === "hub" && n.drill_to && n.id !== scene.view.center_node_id) {
+        cap.title = "Inspect details";
+        cap.addEventListener("click", (e) => {
+          e.stopPropagation();
+          onNodeClick(pn, btn, true);
+        });
+      }
       btn.appendChild(cap);
-    }
-    const badge = liveNode?.badge;
-    if (badge && !n.badges?.some((b) => b.toLowerCase() === badge.toLowerCase())) {
-      const meta = document.createElement("span");
-      meta.className = "wv-live-badge";
-      meta.textContent = badge;
-      meta.title = badge;
-      btn.appendChild(meta);
     }
     const head = document.createElement("div");
     head.className = "wv-node-head";
@@ -3539,6 +3584,13 @@ function paintWorld(params) {
     labelEl.className = "wv-node-label";
     labelEl.textContent = n.label;
     head.appendChild(labelEl);
+    if (handoff) {
+      const arrow = document.createElement("span");
+      arrow.className = "wv-node-arrow";
+      arrow.setAttribute("aria-hidden", "true");
+      arrow.textContent = "↗";
+      head.appendChild(arrow);
+    }
     if (n.schedule) {
       head.classList.add("wv-node-title-row");
       const schedEl = document.createElement("span");
@@ -3547,59 +3599,11 @@ function paintWorld(params) {
       head.appendChild(schedEl);
     }
     btn.appendChild(head);
-    if (n.summary && n.kind !== "decision") {
-      const sumEl = document.createElement("div");
-      sumEl.className = "wv-node-summary";
-      sumEl.textContent = n.summary;
-      btn.appendChild(sumEl);
-    }
-    if (n.kind === "ensemble" && n.members && n.members.length > 0) {
+    if (n.kind === "ensemble" && n.members?.length) {
       const row = document.createElement("div");
       row.className = "wv-ensemble-row";
-      n.members.forEach((m, idx) => {
-        if (idx > 0) {
-          const plus = document.createElement("span");
-          plus.className = "wv-member-plus";
-          plus.textContent = "+";
-          row.appendChild(plus);
-        }
-        const chip = document.createElement("span");
-        chip.className = "wv-member-chip";
-        chip.textContent = m;
-        row.appendChild(chip);
-      });
+      row.textContent = n.members.join(" + ");
       btn.appendChild(row);
-    }
-    const badgesWrap = document.createElement("div");
-    badgesWrap.className = "wv-node-badges";
-    if (n.badges) {
-      for (const b of n.badges.slice(0, 2)) {
-        const bEl = document.createElement("span");
-        bEl.className = "wv-badge";
-        bEl.textContent = b;
-        badgesWrap.appendChild(bEl);
-      }
-    }
-    if (n.inline_fallback) {
-      const fb = document.createElement("span");
-      fb.className = "wv-badge wv-badge-fallback";
-      fb.textContent = `Fallback: ${n.inline_fallback.label}`;
-      badgesWrap.appendChild(fb);
-    }
-    if (n.notify) {
-      const nf = document.createElement("span");
-      nf.className = "wv-badge";
-      nf.textContent = n.notify;
-      badgesWrap.appendChild(nf);
-    }
-    if (n.drill_to && n.kind !== "portal") {
-      const dr = document.createElement("span");
-      dr.className = "wv-badge wv-badge-drill";
-      dr.textContent = "Open →";
-      badgesWrap.appendChild(dr);
-    }
-    if (badgesWrap.childNodes.length > 0) {
-      btn.appendChild(badgesWrap);
     }
     if (liveNode?.status) {
       const dot = document.createElement("span");
@@ -3889,7 +3893,7 @@ function renderBottomRail(params) {
   const hasTrigger = scene.nodes.some((n) => n.node.kind === "trigger");
   const hasBoundary = scene.zones.some((z) => z.zone.kind === "boundary");
   const hasDecision = scene.nodes.some((n) => n.node.kind === "decision");
-  const hasHandoff = scene.nodes.some((n) => n.node.kind === "portal");
+  const hasHandoff = scene.nodes.some((n) => isHandoff(n.node));
   const hasRoutine = scene.nodes.some((n) => n.node.kind === "routine" || !!n.node.schedule);
   const hasInternal = scene.nodes.some((n) => n.node.kind === "step");
   if (showLegend || noticeStrips.length > 0) {
@@ -3950,23 +3954,27 @@ function renderInspector(params) {
   headLeft.appendChild(title);
   const meta = document.createElement("div");
   meta.className = "wv-inspector-meta";
-  for (const b of payload.badges ?? []) {
+  const badges = [...payload.badges ?? []];
+  const node = payload.node;
+  if (node) {
+    badges.push(node.kind, ...node.badges ?? []);
+    const liveBadge = params.live?.nodes?.[node.id]?.badge;
+    if (liveBadge)
+      badges.push(liveBadge);
+    if (node.notify)
+      badges.push(`notify: ${node.notify}`);
+    if (node.standby)
+      badges.push("standby");
+    if (node.schedule)
+      badges.push(node.schedule);
+    if (node.actor && doc.actors?.[node.actor])
+      badges.push(doc.actors[node.actor].label);
+  }
+  for (const b of new Set(badges)) {
     const chip = document.createElement("span");
     chip.className = "wv-badge";
     chip.textContent = b;
     meta.appendChild(chip);
-  }
-  if (payload.node?.schedule) {
-    const sc = document.createElement("span");
-    sc.className = "wv-badge";
-    sc.textContent = payload.node.schedule;
-    meta.appendChild(sc);
-  }
-  if (payload.node?.actor && doc.actors?.[payload.node.actor]) {
-    const ac = document.createElement("span");
-    ac.className = "wv-badge";
-    ac.textContent = doc.actors[payload.node.actor].label;
-    meta.appendChild(ac);
   }
   if (meta.childNodes.length > 0)
     headLeft.appendChild(meta);
@@ -3980,10 +3988,12 @@ function renderInspector(params) {
   head.appendChild(closeBtn);
   container.appendChild(head);
   const detail = payload.node?.detail ?? payload.safetyItem?.detail ?? payload.strip?.detail;
-  if (payload.subtitle || detail?.summary) {
+  for (const summary of new Set([payload.subtitle, detail?.summary])) {
+    if (!summary)
+      continue;
     const p = document.createElement("div");
     p.style.color = "var(--wv-ink-muted)";
-    p.textContent = detail?.summary ?? payload.subtitle ?? "";
+    p.textContent = summary;
     container.appendChild(p);
   }
   if (payload.safetyItem) {
@@ -4032,10 +4042,15 @@ function renderInspector(params) {
     const h = document.createElement("div");
     h.className = "wv-inspector-heading";
     h.textContent = "Backup Plan";
-    const txt = document.createElement("div");
-    txt.textContent = detail?.fallback ?? `${payload.node?.inline_fallback?.label}: ${payload.node?.inline_fallback?.summary}`;
     sec.appendChild(h);
-    sec.appendChild(txt);
+    const inline = node?.inline_fallback;
+    for (const fallback of new Set([inline && `${inline.label}: ${inline.summary}`, detail?.fallback])) {
+      if (!fallback)
+        continue;
+      const txt = document.createElement("div");
+      txt.textContent = fallback;
+      sec.appendChild(txt);
+    }
     container.appendChild(sec);
   }
   if (detail?.bullets && detail.bullets.length > 0) {
@@ -4797,9 +4812,25 @@ function mountWorkflowViewer(container, options) {
     const nextFocus = focusNodeId ?? resolved.focusNodeId;
     controller.setView(nextDocId, nextViewId, { focusNodeId: nextFocus, pushHistory: true });
   };
-  const handleNodeClick = (pn, el) => {
+  const inspectNode = (pn, el) => {
+    const { node } = pn;
+    selectedNodeId = node.id;
+    activeSafetyItemId = null;
+    options.onSelect?.({ nodeId: node.id, node });
+    inspectorPayload = {
+      kind: "node",
+      title: node.label,
+      subtitle: node.summary,
+      node,
+      placedNode: pn,
+      anchorRect: el?.getBoundingClientRect()
+    };
+    repaintOverlays();
+    syncPanelSlot();
+  };
+  const handleNodeClick = (pn, el, inspectOnly = false) => {
     const node = pn.node;
-    if (scene?.view.layout === "hub" && node.drill_to && pn.id !== scene.view.center_node_id) {
+    if (!inspectOnly && scene?.view.layout === "hub" && node.drill_to && pn.id !== scene.view.center_node_id) {
       const resolved = catalog.resolveTarget(node.drill_to.target, activeDocId);
       if (resolved) {
         handleDrill(node.drill_to.target, node.drill_to.view_id, node.drill_to.focus_node_id);
@@ -4813,25 +4844,7 @@ function mountWorkflowViewer(container, options) {
       repaintOverlays();
       return;
     }
-    selectedNodeId = node.id;
-    activeSafetyItemId = null;
-    options.onSelect?.({ nodeId: node.id, node });
-    const badges = [node.kind];
-    if (node.notify)
-      badges.push(`notify: ${node.notify}`);
-    if (node.standby)
-      badges.push("standby");
-    inspectorPayload = {
-      kind: "node",
-      title: node.label,
-      subtitle: node.summary,
-      badges,
-      node,
-      placedNode: pn,
-      anchorRect: el.getBoundingClientRect()
-    };
-    repaintOverlays();
-    syncPanelSlot();
+    inspectNode(pn, el);
   };
   const handleSafetyItemClick = (strip, item) => {
     if (activeSafetyItemId === item.id) {
@@ -4946,6 +4959,7 @@ function mountWorkflowViewer(container, options) {
       container: inspectorEl,
       viewport: viewportEl,
       payload: inspectorPayload,
+      live: liveState,
       doc: activeDoc,
       resolveRef: options.resolveRef,
       renderDetailExtras: options.slots?.renderDetailExtras,
@@ -4976,6 +4990,14 @@ function mountWorkflowViewer(container, options) {
     const width = container.clientWidth || 1024;
     sizeClass = computeSizeClass(width);
     root.setAttribute("data-size", sizeClass);
+    if (scene && scene.view !== view) {
+      for (const animation of stageEl.getAnimations?.() ?? []) {
+        if (animation instanceof CSSAnimation && animation.animationName === "wv-arrive") {
+          animation.currentTime = 0;
+          animation.play();
+        }
+      }
+    }
     scene = layoutView(view, {
       sizeClass,
       containerWidth: width,
@@ -5039,7 +5061,7 @@ function mountWorkflowViewer(container, options) {
       if (pn.node.drill_to) {
         handleDrill(pn.node.drill_to.target, pn.node.drill_to.view_id, pn.node.drill_to.focus_node_id);
       } else {
-        const el = nodesLayer.querySelector(`[data-wv-node="${nodeId}"]`);
+        const el = nodesLayer.querySelector(`[data-wv-node="${CSS.escape(nodeId)}"]`);
         if (el)
           handleNodeClick(pn, el);
       }
@@ -5213,20 +5235,8 @@ function mountWorkflowViewer(container, options) {
       const pn = scene.nodes.find((n) => n.id === nodeId);
       if (!pn)
         return;
-      selectedNodeId = nodeId;
-      options.onSelect?.({ nodeId, node: pn.node });
-      const el = nodesLayer.querySelector(`[data-wv-node="${nodeId}"]`);
-      inspectorPayload = {
-        kind: "node",
-        title: pn.node.label,
-        subtitle: pn.node.summary,
-        badges: [pn.node.kind],
-        node: pn.node,
-        placedNode: pn,
-        anchorRect: el?.getBoundingClientRect()
-      };
-      repaintOverlays();
-      syncPanelSlot();
+      const el = nodesLayer.querySelector(`[data-wv-node="${CSS.escape(nodeId)}"]`);
+      inspectNode(pn, el);
     },
     centerOn(nodeId) {
       if (!scene)
