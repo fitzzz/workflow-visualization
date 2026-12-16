@@ -153,6 +153,7 @@ export function mountWorkflowViewer(
   const inspectorEl = document.createElement('div');
   inspectorEl.className = 'wv-inspector';
   inspectorEl.style.display = 'none';
+  inspectorEl.addEventListener('wheel', (e) => e.stopPropagation(), { passive: true });
   viewportEl.appendChild(inspectorEl);
 
   let guardBadgeEl: HTMLButtonElement | null = null;
@@ -208,7 +209,7 @@ export function mountWorkflowViewer(
   const applyCameraTransform = () => {
     stageEl.style.transform = `translate3d(${camera.tx.toFixed(2)}px, ${camera.ty.toFixed(2)}px, 0) scale(${camera.scale.toFixed(4)})`;
     dotGrid.update(camera);
-    const readout = toolbarEl.querySelector<HTMLElement>('[data-wv-zoom-readout]');
+    const readout = root.querySelector<HTMLElement>('[data-wv-zoom-readout]');
     if (readout) readout.textContent = `${Math.round(camera.scale * 100)}%`;
   };
 
@@ -237,8 +238,11 @@ export function mountWorkflowViewer(
     exampleBarEl.style.display = 'inline-flex';
 
     const lbl = document.createElement('span');
-    lbl.textContent = `${ex.label} (Step ${exampleStepIdx + 1}/${ex.batches.length})`;
-    exampleBarEl.appendChild(lbl);
+    lbl.textContent = ex.label;
+    const step = document.createElement('span');
+    step.className = 'wv-example-step';
+    step.textContent = `Step ${exampleStepIdx + 1}/${ex.batches.length}`;
+    exampleBarEl.append(lbl, step);
 
     const prevBtn = document.createElement('button');
     prevBtn.type = 'button';
@@ -254,7 +258,7 @@ export function mountWorkflowViewer(
 
     const nextBtn = document.createElement('button');
     nextBtn.type = 'button';
-    nextBtn.className = 'wv-btn';
+    nextBtn.className = 'wv-btn wv-btn-primary';
     nextBtn.textContent = 'Next';
     nextBtn.disabled = exampleStepIdx >= ex.batches.length - 1;
     nextBtn.addEventListener('click', () => {
@@ -430,6 +434,7 @@ export function mountWorkflowViewer(
     const eff = getEffectiveHighlight();
 
     paintWorld({
+      tracing: !!(activeExampleId || tracedNodeId),
       scene,
       svgLayer,
       nodesLayer,

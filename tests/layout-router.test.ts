@@ -7,7 +7,7 @@ import { fromPlanDiagramV1, type LegacyPlanDiagramV1 } from '../src/adapters/pla
 import { computeCameraFit, zoomAboutPoint } from '../src/core/camera.ts';
 import { layoutView } from '../src/core/layout.ts';
 import { reportScene } from '../src/core/router.ts';
-import type { WorkflowDocumentV1 } from '../src/schema/types.ts';
+import type { WorkflowDocumentV1, WorkflowViewV1 } from '../src/schema/types.ts';
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 const pkgRoot = resolve(__dirname, '..');
@@ -87,6 +87,76 @@ test('wiresThroughNodes === 0 across all example catalog views (hub, flow, topol
   }
 });
 
+test('cards, guards and monospace wire labels have disjoint bounds in both size classes', () => {
+  for (const doc of loadExampleCatalog()) {
+    for (const view of Object.values(doc.views)) {
+      for (const sizeClass of ['regular', 'compact'] as const) {
+        const scene = layoutView(view, { sizeClass, containerWidth: sizeClass === 'regular' ? 1440 : 390 });
+        const boxes = [
+          ...scene.nodes,
+          ...scene.strips,
+          ...scene.guards.map((g) => ({ id: g.hostNodeId + ' guards', rect: g.rect })),
+        ];
+        for (const { label } of scene.edges) {
+          if (!label) continue;
+          const { text, x, y, w, h } = label;
+          boxes.push({ id: text, rect: { x: x - w / 2, y: y - h / 2, w, h } });
+        }
+        for (const [i, { id, rect: r }] of boxes.entries()) {
+          for (const { id: other, rect: o } of boxes.slice(i + 1)) {
+            assert.ok(
+              r.x + r.w <= o.x || o.x + o.w <= r.x || r.y + r.h <= o.y || o.y + o.h <= r.y,
+              `${doc.id} ${sizeClass}: ${id} overlaps ${other}`
+            );
+          }
+        }
+      }
+    }
+  }
+});
+
+test('a decision keeps its main path straight and folds into two columns on compact screens', () => {
+  const view: WorkflowViewV1 = {
+    id: 'simple', title: 'Simple path', layout: 'flow',
+    nodes: [
+      { id: 'a', kind: 'trigger', label: 'Start' },
+      { id: 'b', kind: 'step', label: 'Check' },
+      { id: 'c', kind: 'decision', label: 'Ready?' },
+      { id: 'd', kind: 'outcome', label: 'Continue' },
+      { id: 'e', kind: 'portal', label: 'Next' },
+      { id: 'f', kind: 'outcome', label: 'Wait', standby: true },
+    ],
+    edges: [
+      { id: 'ab', from: 'a', to: 'b' },
+      { id: 'bc', from: 'b', to: 'c' },
+      { id: 'cd', from: 'c', to: 'd', kind: 'branch', label: 'YES' },
+      { id: 'cf', from: 'c', to: 'f', tone: 'negative', kind: 'branch', label: 'NO' },
+      { id: 'de', from: 'd', to: 'e', kind: 'handoff' },
+    ],
+  };
+  for (const sizeClass of ['regular', 'compact'] as const) {
+    const compact = sizeClass === 'compact';
+    const scene = layoutView(view, { sizeClass, containerWidth: compact ? 390 : 1440 });
+    const { a, b, c, d, e, f } = Object.fromEntries(scene.nodes.map((n) => [n.id, n]));
+    const report = reportScene(scene);
+    assert.equal(report.wiresThroughNodes, 0);
+    assert.equal(report.bends, 0);
+    assert.equal(report.crossings, 0);
+    assert.equal(scene.edges.find((edge) => edge.id === 'cf')?.style, 'dashed');
+    assert.equal(scene.edges.find((edge) => edge.id === 'cd')?.style, 'solid');
+    if (compact) {
+      assert.equal(a.cx, f.cx);
+      assert.equal(e.cx, f.cx);
+      assert.equal(b.cx, c.cx);
+      assert.equal(c.cx, d.cx);
+      assert.equal(f.cy, c.cy);
+    } else {
+      assert.ok([a, b, d, e].every((n) => n.cy === c.cy));
+      assert.ok(f.cy > c.cy && f.cx === c.cx);
+    }
+  }
+});
+
 test('hub layouts place center_node_id at exact (0,0) with centerErrorPx <= 1.0 on Robotics Fleet and Path Planner hubs', () => {
   const catalog = loadExampleCatalog();
   const fleet = catalog.find((d) => d.id === 'robotics-fleet-hub')!;
@@ -143,6 +213,12 @@ test('topology layout arranges left, focal center, and right routine columns cle
   assert.ok(leftZone.rect.x + leftZone.rect.w < centerZone.rect.x, 'Left column must sit left of center focal column');
   assert.ok(centerZone.rect.x + centerZone.rect.w < rightZone.rect.x, 'Center focal column must sit left of right routines column');
   assert.equal(centerZone.zone.surface, 'focal');
+  for (const zone of [centerZone, rightZone]) {
+    const cards = scene.nodes.filter((n) => n.node.zone_id === zone.id);
+    const bottom = Math.max(...cards.map(({ rect }) => rect.y + rect.h));
+    const inset = zone.rect.y + zone.rect.h - bottom;
+    assert.ok(inset >= 14 && inset <= 22, 'Stacks keep their 18px bottom padding after grid snapping');
+  }
   assert.equal(reportScene(scene).wiresThroughNodes, 0);
 
   const hookEdge = scene.edges.find((e) => e.id === 'e-sp-1')!;

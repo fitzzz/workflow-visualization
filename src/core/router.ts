@@ -173,7 +173,7 @@ function pickSides(
       fromSide = 'south';
     } else if (dy < -src.rect.h * 0.55 && Math.abs(dy) >= Math.abs(dx) * 0.45) {
       fromSide = 'north';
-    } else if (edge.tone === 'negative' && dy >= 0) {
+    } else if (edge.tone === 'negative' && dy > 0) {
       fromSide = 'south';
     } else if (edge.tone === 'decision' && dx > 0 && dy <= 0) {
       fromSide = 'north';
@@ -530,8 +530,9 @@ function placeEdgeLabel(
   placedLabels: Rect[],
   obstacles: Obstacle[]
 ): RoutedEdgeLabel {
-  const w = Math.max(32, measureTextWidth(text, 10) + 14);
-  const h = 18;
+  // 10.5px monospace, 0.03em tracking and 5px inline padding.
+  const w = measureTextWidth(text, 11, true) + 10;
+  const h = 16;
 
   // Candidate segments sorted by length descending (prefer straight interior segments)
   const segs: Array<{ a: Point; b: Point; len: number }> = [];
@@ -540,6 +541,14 @@ function placeEdgeLabel(
     const b = pts[i + 1];
     const len = Math.hypot(b.x - a.x, b.y - a.y);
     if (len >= 20) segs.push({ a, b, len });
+  }
+  // Treat the two halves of a short dogleg as one span for label centering.
+  for (let i = 3; i < pts.length; i++) {
+    const a = pts[i - 3];
+    const b = pts[i];
+    if (a.y === pts[i - 2].y && Math.abs(a.y - b.y) < h) {
+      segs.push({ a, b: { x: b.x, y: a.y }, len: Math.abs(a.x - b.x) });
+    }
   }
   segs.sort((x, y) => y.len - x.len);
 
@@ -559,32 +568,36 @@ function placeEdgeLabel(
     return false;
   };
 
+  const place = (x: number, y: number) => {
+    placedLabels.push({ x: x - w / 2, y: y - h / 2, w, h });
+    return { text, x, y, w, h, tone };
+  };
+
+  // Prefer above horizontal wires and beside vertical wires. An inline
+  // label on a tight span masks only its own short stretch of wire.
   for (const seg of segs) {
-    const fracs = [0.5, 0.35, 0.65, 0.25, 0.75];
-    for (const f of fracs) {
+    const horizontal = seg.a.y === seg.b.y;
+    for (const f of [0.5, 0.35, 0.65, 0.25, 0.75]) {
       const mx = seg.a.x + (seg.b.x - seg.a.x) * f;
       const my = seg.a.y + (seg.b.y - seg.a.y) * f;
-      if (!overlaps(mx, my)) {
-        placedLabels.push({ x: mx - w / 2, y: my - h / 2, w, h });
-        return { text, x: mx, y: my, w, h, tone };
-      }
-      const isHoriz = Math.abs(seg.a.y - seg.b.y) < 1;
-      for (const off of [-14, 14]) {
-        const ox = isHoriz ? mx : mx + off;
-        const oy = isHoriz ? my + off : my;
-        if (!overlaps(ox, oy)) {
-          placedLabels.push({ x: ox - w / 2, y: oy - h / 2, w, h });
-          return { text, x: ox, y: oy, w, h, tone };
-        }
+      const offset = horizontal ? -13 : w / 2 + 3;
+      for (const d of [offset, -offset, 0]) {
+        const x = horizontal ? mx : mx + d;
+        const y = horizontal ? my + d : my;
+        if (!overlaps(x, y)) return place(x, y);
       }
     }
   }
 
-  const fallbackSeg = segs[0] ?? { a: pts[0], b: pts[pts.length - 1] };
-  const fx = (fallbackSeg.a.x + fallbackSeg.b.x) / 2;
-  const fy = (fallbackSeg.a.y + fallbackSeg.b.y) / 2;
-  placedLabels.push({ x: fx - w / 2, y: fy - h / 2, w, h });
-  return { text, x: fx, y: fy, w, h, tone };
+  const { a, b } = segs[0] ?? { a: pts[0], b: pts[pts.length - 1] };
+  const x = (a.x + b.x) / 2;
+  const y = (a.y + b.y) / 2;
+  // A short connection can have no room between its endpoints. Choose
+  // the nearest free row just outside a blocking rectangle.
+  const rows = [...placedLabels, ...obstacles.map((o) => o.rect)]
+    .flatMap((r) => [r.y - h / 2 - 4, r.y + r.h + h / 2 + 4])
+    .sort((a, b) => Math.abs(a - y) - Math.abs(b - y));
+  return place(x, rows.find((cy) => !overlaps(x, cy)) ?? y);
 }
 
 function inferEdgeTone(
@@ -600,10 +613,9 @@ function inferEdgeTone(
   return 'neutral';
 }
 
-function inferEdgeStyle(edge: { style?: EdgeStyle; kind?: EdgeKind }): EdgeStyle {
+function inferEdgeStyle(edge: WorkflowEdgeV1, tone: WorkflowTone): EdgeStyle {
   if (edge.style) return edge.style;
-  if (edge.kind === 'fallback' || edge.kind === 'loop') return 'dashed';
-  if (edge.kind === 'relation') return 'dotted';
+  if (tone === 'negative' || edge.kind === 'fallback' || edge.kind === 'loop' || edge.kind === 'relation') return 'dashed';
   return 'solid';
 }
 
@@ -648,6 +660,20 @@ export function routeSceneEdges(params: {
     ...strips.map((s) => ({ id: `__strip_${s.id}`, rect: s.rect })),
   ];
 
+  // Keep wires and their labels clear of the actual header text and sidecar tags.
+  for (const { id, zone, rect } of zones) {
+    const w = Math.min(rect.w - 20, measureTextWidth(zone.label, 11.5, true) + 24);
+    const x = rect.x + (zone.surface === 'focal' ? (rect.w - w) / 2 : 10);
+    obstacles.push({ id: `__header_${id}`, rect: { x, y: rect.y + 8, w, h: 24 } });
+    if (zone.note) {
+      const noteW = measureTextWidth(zone.note, 10.5) + 8;
+      obstacles.push({
+        id: `__note_${id}`,
+        rect: { x: rect.x + rect.w - noteW - 10, y: rect.y + 10, w: noteW, h: 20 },
+      });
+    }
+  }
+
   const { xs: baseXs, ys: baseYs } = buildBaseGridCoords(obstacles, zones);
   const usedSegments = new Map<string, number>();
   const placedLabels: Rect[] = [];
@@ -682,7 +708,7 @@ export function routeSceneEdges(params: {
     const dst = endpoints.get(e.to);
     if (!src || !dst) continue;
     const tone = inferEdgeTone(e, dst);
-    const style = inferEdgeStyle(e);
+    const style = inferEdgeStyle(e, tone);
     const { fromSide, toSide } = pickSides(src, dst, {
       kind: e.kind,
       port_hint: e.port_hint,
@@ -898,7 +924,7 @@ function routeBus(
             to: target.ep.id,
             kind: 'flow',
             tone: legTone,
-            style: 'solid',
+            style: legTone === 'negative' ? 'dashed' : 'solid',
             points: pts,
             svgPath: pointsToRoundedSvgPath(pts, 8),
             label,
@@ -953,7 +979,7 @@ function routeBus(
             to: target.ep.id,
             kind: bus.kind === 'manifold' ? 'branch' : 'flow',
             tone: legTone,
-            style: 'solid',
+            style: legTone === 'negative' ? 'dashed' : 'solid',
             points: pts,
             svgPath: pointsToRoundedSvgPath(pts, 8),
             label,
@@ -1000,7 +1026,7 @@ function routeBus(
             to: tgt.ep.id,
             kind: 'flow',
             tone: legTone,
-            style: 'solid',
+            style: legTone === 'negative' ? 'dashed' : 'solid',
             points: pts,
             svgPath: pointsToRoundedSvgPath(pts, 8),
             label,
@@ -1052,7 +1078,7 @@ function routeBus(
         to: t.ep.id,
         kind: bus.kind === 'collector' ? 'return' : 'flow',
         tone: legTone,
-        style: 'solid',
+        style: legTone === 'negative' ? 'dashed' : 'solid',
         points: pts,
         svgPath: pointsToRoundedSvgPath(pts, 10),
         label,

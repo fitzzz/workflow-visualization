@@ -74,10 +74,32 @@ async function runViewportChecks(browser, url, viewport, label) {
   await page.waitForSelector('[data-wv-node="flight-control-core"]');
 
   const checkOverflow = async (stage) => {
-    const metrics = await page.evaluate(() => ({
-      scrollW: document.documentElement.scrollWidth,
-      clientW: document.documentElement.clientWidth,
-    }));
+    const metrics = await page.evaluate(() => {
+      const { report, camera } = window.__WV_CONTROLLER.getState();
+      const clipped = [];
+      for (const card of document.querySelectorAll('[data-wv-node]')) {
+        const box = card.getBoundingClientRect();
+        const id = card.getAttribute('data-wv-node');
+        for (const row of card.querySelectorAll('.wv-node-label, .wv-node-eyebrow, .wv-node-summary, .wv-node-schedule, .wv-badge, .wv-live-badge, .wv-member-chip')) {
+          const r = row.getBoundingClientRect();
+          if (r.left < box.left || r.top < box.top || r.right > box.right || r.bottom > box.bottom ||
+              row.scrollWidth > row.clientWidth + 1 || row.scrollHeight > row.clientHeight + 1) {
+            clipped.push([id, row.className]);
+          }
+        }
+      }
+      return {
+        scrollW: document.documentElement.scrollWidth,
+        clientW: document.documentElement.clientWidth,
+        zoom: document.querySelector('[data-wv-zoom-readout]').textContent,
+        expectedZoom: Math.round(camera.scale * 100) + '%',
+        wires: report.wiresThroughNodes,
+        clipped,
+      };
+    });
+    assert.deepEqual(metrics.clipped, [], `[${label}/${stage}] Card text outside its bounds`);
+    assert.equal(metrics.wires, 0, `[${label}/${stage}] Wire through a card`);
+    assert.equal(metrics.zoom, metrics.expectedZoom, `[${label}/${stage}] Stale zoom readout`);
     assert.ok(
       metrics.scrollW <= metrics.clientW,
       `[${label}/${stage}] Horizontal overflow: scrollWidth=${metrics.scrollW} > clientWidth=${metrics.clientW}`
@@ -136,6 +158,11 @@ async function runViewportChecks(browser, url, viewport, label) {
   assert.equal(splitCheck.stopCtrl, true, `[${label}] Pause Production Deploys control must be present`);
   assert.equal(splitCheck.safetyChips, 4, `[${label}] Expected 4 deployment safety net chips`);
 
+  const path = page.locator('[data-wv-node="policy-gate"] .wv-diamond path');
+  assert.equal((await path.getAttribute('d')).match(/Q/g)?.length, 4);
+  assert.equal(await page.locator('[data-wv-node="git-tag-push"] .wv-node-eyebrow').textContent(), 'TRIGGER');
+  assert.equal(await page.locator('[data-wv-node="canary-shadow"] .wv-node-eyebrow').textContent(), 'STANDBY');
+
   // 3. Click decision diamond -> Inspector opens
   await page.click('[data-wv-node="policy-gate"]');
   await page.waitForSelector('.wv-inspector');
@@ -171,12 +198,19 @@ async function runViewportChecks(browser, url, viewport, label) {
   const scaleAfter = await page.evaluate(() => window.__WV_CONTROLLER.getState().camera.scale);
   assert.ok(scaleAfter > scaleBefore, `[${label}] Wheel zoom in should increase scale (${scaleBefore} -> ${scaleAfter})`);
 
+  await checkOverflow('wheel zoom');
+
   // 7. Streaming Topology (3-column architecture + focal stack + scheduled routines)
   await page.click('[data-example-target="streaming-topology-routines"]');
   await page.waitForSelector('[data-wv-node="core-orchestrator"][data-surface="focal"]');
   await page.waitForSelector('[data-wv-node="core-shadow-rec"][data-standby="true"]');
   await page.waitForSelector('[data-wv-node="cron-archive"] .wv-node-schedule');
   await checkOverflow('streaming-topology-routines');
+
+  await page.click('#theme-toggle');
+  assert.equal(await page.locator('.wv-root').getAttribute('data-wv-theme'), 'dark');
+  await checkOverflow('topology dark');
+  await page.click('#theme-toggle');
 
   const topoCheck = await page.evaluate(() => ({
     focalCount: document.querySelectorAll('[data-surface="focal"]').length,
@@ -213,6 +247,21 @@ async function runViewportChecks(browser, url, viewport, label) {
   await page.click('[data-example-target="legacy-plan-v1"]');
   await page.waitForSelector('[data-note-anchor="diagram:plan-validator"]');
   await checkOverflow('legacy-plan-v1');
+
+  // Unbroken text must wrap inside cards, even beside a long schedule.
+  await page.evaluate(() => {
+    const nodes = ['routine', 'portal'].flatMap((kind) =>
+      ['1'.repeat(65), 'W'.repeat(34)].map((label, i) => ({
+        kind, id: kind + i, label, summary: label + ' some more text', badges: ['Alert path', 'Active'],
+        schedule: kind === 'routine' ? 'Weekdays 12:00 and 15:30 UTC' : undefined,
+      }))
+    );
+    window.__WV_CONTROLLER.setDocument({
+      schema_version: 'workflow.v1', title: 'Long labels', id: 'long-labels', root_view: 'path',
+      views: { path: { id: 'path', title: 'Path', layout: 'flow', nodes, edges: [] } },
+    });
+  });
+  await checkOverflow('long labels');
 
   assert.deepEqual(consoleErrors, [], `[${label}] Console errors detected: ${consoleErrors.join('; ')}`);
   assert.deepEqual(pageErrors, [], `[${label}] Page errors detected: ${pageErrors.join('; ')}`);

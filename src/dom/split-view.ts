@@ -120,6 +120,7 @@ export function createFallbackPanelSlot(ctx: PanelSlotContext): PanelSlotHandle 
       const isLinked =
         activeKpiId === kpi.id ||
         (!!selectedNodeId && !!kpi.targets && kpi.targets.includes(selectedNodeId));
+      card.setAttribute('aria-pressed', String(kpi.id === activeKpiId));
       if (isLinked) card.setAttribute('data-linked', 'true');
 
       const lbl = document.createElement('div');
@@ -129,7 +130,7 @@ export function createFallbackPanelSlot(ctx: PanelSlotContext): PanelSlotHandle 
 
       const formatted = formatKpiValue(kpi, live);
       const val = document.createElement('div');
-      val.className = `wv-kpi-value ${formatted.statusClass}`.trim();
+      val.className = 'wv-kpi-value';
       val.textContent = formatted.text;
       card.appendChild(val);
 
@@ -142,6 +143,7 @@ export function createFallbackPanelSlot(ctx: PanelSlotContext): PanelSlotHandle 
       if (kpi.ceiling !== undefined) rangeParts.push(`max ${kpi.ceiling}`);
       leftMeta.textContent = rangeParts.join(' · ') || kpi.unit;
       const rightMeta = document.createElement('span');
+      rightMeta.className = formatted.statusClass;
       rightMeta.textContent = formatted.tag;
       meta.appendChild(leftMeta);
       meta.appendChild(rightMeta);
@@ -197,6 +199,7 @@ export function createFallbackPanelSlot(ctx: PanelSlotContext): PanelSlotHandle 
           btn.type = 'button';
           btn.className = ctrl.kind === 'stop-resume' ? 'wv-btn wv-btn-danger' : 'wv-btn';
           btn.textContent = ctrl.label;
+          btn.setAttribute('aria-expanded', String(activeConfirmId === ctrl.id));
           btn.addEventListener('mouseenter', () => {
             if (ctrl.targets?.length) ctx.onHighlight(ctrl.targets);
           });
@@ -221,7 +224,7 @@ export function createFallbackPanelSlot(ctx: PanelSlotContext): PanelSlotHandle 
 
             const yesBtn = document.createElement('button');
             yesBtn.type = 'button';
-            yesBtn.className = 'wv-btn wv-btn-primary';
+            yesBtn.className = ctrl.kind === 'stop-resume' ? 'wv-btn wv-btn-danger' : 'wv-btn wv-btn-primary';
             yesBtn.textContent = 'Confirm';
             yesBtn.addEventListener('click', () => {
               activeConfirmId = null;

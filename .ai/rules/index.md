@@ -3,3 +3,4 @@
 
 - [.ai/rules/core-agnosticism.md](core-agnosticism.md) (paths: `src/**`, `styles/**`, `schemas/**`)
 - [.ai/rules/security-and-secrets.md](security-and-secrets.md) (paths: `src/**`, `styles/**`, `schemas/**`, `examples/**`, `scripts/**`, `docs/**`)
+- [.ai/rules/ui-design-language.md](ui-design-language.md) (paths: `styles/**`, `src/dom/**`, `src/core/metrics.ts`, `examples/index.html`)

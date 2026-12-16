@@ -10,44 +10,27 @@ export function createDotGrid(): DotGridHandle {
   wrap.className = 'wv-dot-grid';
   wrap.setAttribute('aria-hidden', 'true');
 
-  const minor = document.createElement('div');
-  minor.className = 'wv-dot-layer';
-  const major = document.createElement('div');
-  major.className = 'wv-dot-layer';
-
-  wrap.appendChild(minor);
-  wrap.appendChild(major);
-
-  const update = (camera: CameraState) => {
-    const s = Math.max(0.1, camera.scale);
-    const minorStep = 16 * s;
-    const majorStep = 64 * s;
-
-    // Cross-fade minor (16px) and major (64px) octaves so optical pitch stays calm across all zoom levels
-    let minorAlpha = 1;
-    let majorAlpha = 0.25;
-    if (minorStep < 12) {
-      minorAlpha = Math.max(0, (minorStep - 6) / 6);
-      majorAlpha = Math.min(1, 0.35 + (1 - minorAlpha) * 0.65);
-    } else if (minorStep > 28) {
-      minorAlpha = Math.max(0.35, 1 - (minorStep - 28) / 48);
-      majorAlpha = 0.45;
-    }
-
-    const oxMinor = ((camera.tx % minorStep) + minorStep) % minorStep;
-    const oyMinor = ((camera.ty % minorStep) + minorStep) % minorStep;
-    minor.style.backgroundImage = 'radial-gradient(circle, var(--wv-dot-color) 0.9px, transparent 1.1px)';
-    minor.style.backgroundSize = `${minorStep.toFixed(2)}px ${minorStep.toFixed(2)}px`;
-    minor.style.backgroundPosition = `${oxMinor.toFixed(2)}px ${oyMinor.toFixed(2)}px`;
-    minor.style.opacity = minorAlpha.toFixed(3);
-
-    const oxMajor = ((camera.tx % majorStep) + majorStep) % majorStep;
-    const oyMajor = ((camera.ty % majorStep) + majorStep) % majorStep;
-    major.style.backgroundImage = 'radial-gradient(circle, var(--wv-dot-major) 1.15px, transparent 1.35px)';
-    major.style.backgroundSize = `${majorStep.toFixed(2)}px ${majorStep.toFixed(2)}px`;
-    major.style.backgroundPosition = `${oxMajor.toFixed(2)}px ${oyMajor.toFixed(2)}px`;
-    major.style.opacity = majorAlpha.toFixed(3);
+  const layer = (color: string) => {
+    const el = document.createElement('div');
+    el.className = 'wv-dot-layer';
+    el.style.backgroundImage = `radial-gradient(circle, var(${color}) 0.92px, transparent 1.15px)`;
+    wrap.appendChild(el);
+    return el;
   };
+  const minor = layer('--wv-dot-color');
+  const major = layer('--wv-dot-major');
 
+  const update = ({ scale, tx, ty }: CameraState) => {
+    const step = 17 * Math.max(0.1, scale);
+    // Keep the two octaves anchored to the same world origin while panning.
+    const paint = (el: HTMLElement, pitch: number, alpha: number) => {
+      el.style.backgroundSize = `${pitch}px ${pitch}px`;
+      el.style.backgroundPosition = `${tx % pitch - pitch / 2}px ${ty % pitch - pitch / 2}px`;
+      el.style.opacity = alpha.toFixed(3);
+    };
+    const fade = Math.max(0, Math.min(1, (step - 6) / 7));
+    paint(minor, step, fade * Math.min(1, 28 / step));
+    paint(major, step * 4, 1 - fade);
+  };
   return { el: wrap, update };
 }

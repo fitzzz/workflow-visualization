@@ -9,22 +9,24 @@ import type {
   WorkflowNodeV1,
   WorkflowStripItemV1,
   WorkflowStripV1,
-  WorkflowTone,
 } from '../schema/types.ts';
 
 const SVG_NS = 'http://www.w3.org/2000/svg';
 
-const TONE_HEX: Record<WorkflowTone, string> = {
-  neutral: '#475569',
-  anchor: '#0b1f44',
-  internal: '#1d4ed8',
-  external: '#7c3aed',
-  decision: '#d97706',
-  positive: '#047857',
-  fast: '#0f766e',
-  negative: '#be123c',
-  judgment: '#4338ca',
+const WIRE_COLORS = {
+  normal: 'var(--wv-wire)',
+  highlighted: 'var(--wv-tone-internal)',
+  blocked: 'var(--wv-tone-negative)',
+  active: 'var(--wv-ink)',
 };
+
+function eyebrow(node: WorkflowNodeV1): string {
+  if (node.standby) return 'STANDBY';
+  if (node.kind === 'portal' || (node.tone === 'external' && ['step', 'unit', 'outcome'].includes(node.kind))) return 'HANDOFF';
+  if (node.kind === 'group') return 'SUBSYSTEM';
+  if (node.kind === 'unit') return 'WORKER';
+  return node.kind.toUpperCase();
+}
 
 function svgEl<K extends keyof SVGElementTagNameMap>(
   tag: K,
@@ -39,7 +41,18 @@ function svgEl<K extends keyof SVGElementTagNameMap>(
   return el;
 }
 
+function icon(d: string): SVGSVGElement {
+  const svg = svgEl('svg', {
+    viewBox: '0 0 16 16', width: 15, height: 15, 'aria-hidden': 'true',
+    fill: 'none', stroke: 'currentColor', 'stroke-width': 1.25,
+    'stroke-linecap': 'round', 'stroke-linejoin': 'round',
+  });
+  svg.appendChild(svgEl('path', { d }));
+  return svg;
+}
+
 export interface PaintWorldParams {
+  tracing: boolean;
   scene: LayoutScene;
   svgLayer: SVGSVGElement;
   nodesLayer: HTMLElement;
@@ -89,16 +102,16 @@ export function paintWorld(params: PaintWorldParams): void {
 
   const hasFilter = highlightedNodeIds !== null && highlightedNodeIds.size > 0;
 
-  // Defs: semantic destination-colored arrowheads
+  // Match each arrowhead to the current wire state, including theme changes.
   const defs = svgEl('defs');
-  for (const [tone, color] of Object.entries(TONE_HEX)) {
+  for (const [tone, color] of Object.entries(WIRE_COLORS)) {
     const marker = svgEl('marker', {
       id: `${markerPrefix}-arr-${tone}`,
       viewBox: '0 0 10 10',
-      refX: 8.5,
+      refX: 9.5,
       refY: 5,
-      markerWidth: 6.5,
-      markerHeight: 6.5,
+      markerWidth: 5.5,
+      markerHeight: 5.5,
       orient: 'auto-start-reverse',
     });
     const path = svgEl('path', { d: 'M 0 1.2 L 9.5 5 L 0 8.8 z', fill: color });
@@ -113,120 +126,53 @@ export function paintWorld(params: PaintWorldParams): void {
   for (const pz of scene.zones) {
     const { x, y, w, h } = pz.rect;
     const isBoundary = pz.zone.kind === 'boundary';
-    const isLane = pz.zone.kind === 'lane';
     const isFocal = pz.zone.surface === 'focal';
-    const isSidecarPill = !isBoundary && !isFocal && pz.zone.placement === 'beside' && pz.zone.tone === 'positive';
+    const sidecar = !isBoundary && !isFocal && pz.zone.placement === 'beside';
     if (isFocal) focalZoneIds.add(pz.id);
-    const borderMode = pz.zone.border ?? (isBoundary ? 'dashed' : isLane ? 'none' : 'solid');
-    const strokeColor =
-      isFocal
-        ? 'var(--wv-tone-anchor-border)'
-        : isBoundary
-          ? TONE_HEX[pz.zone.tone ?? 'external']
-          : pz.zone.tone
-            ? TONE_HEX[pz.zone.tone]
-            : '#cbd5e1';
+    const border = pz.zone.border ?? (isBoundary ? 'dashed' : 'solid');
+    const surface = isFocal ? 'focal' : isBoundary ? 'boundary' : 'zone';
+    const stroke = sidecar ? 'var(--wv-card-border)' : `var(--wv-${surface}-border)`;
 
-    if (borderMode !== 'none') {
-      const rectAttrs: Record<string, string | number> = {
-        x,
-        y,
-        width: w,
-        height: h,
-        rx: isFocal ? 12 : isBoundary ? 10 : 8,
-        fill: isFocal
-          ? 'var(--wv-surface-focal)'
-          : isBoundary
-            ? 'var(--wv-surface-boundary)'
-            : 'var(--wv-surface-zone)',
-        stroke: strokeColor,
-        'stroke-width': isBoundary || isSidecarPill ? 2 : isFocal ? 1.5 : 1.25,
-      };
-      if (borderMode === 'dashed') {
-        rectAttrs['stroke-dasharray'] = '7 4';
-      }
-      zonesGroup.appendChild(svgEl('rect', rectAttrs));
+    if (border !== 'none' || isFocal) {
+      const rect = svgEl('rect', {
+        x, y, width: w, height: h, rx: 7,
+        fill: `var(--wv-surface-${surface})`,
+        stroke: border === 'none' ? 'none' : stroke,
+        'stroke-width': isBoundary ? 1.25 : 1,
+      });
+      if (border === 'dashed') rect.setAttribute('stroke-dasharray', '5 4');
+      zonesGroup.appendChild(rect);
     }
 
-    // Zone header label
-    if (isFocal) {
-      const hdrTxt = svgEl('text', {
-        x: x + w / 2,
-        y: y + 25,
-        'text-anchor': 'middle',
-        fill: '#e2e8f0',
-        'font-size': 11,
-        'font-weight': 600,
-        'font-family': 'var(--wv-font-mono)',
-        'letter-spacing': '0.06em',
+    const tag = !isFocal && (isBoundary || sidecar);
+    const text = pz.zone.label.toUpperCase();
+    if (tag) {
+      zonesGroup.appendChild(svgEl('rect', {
+        x: x + 14, y: y + 10, width: Math.min(w - 28, text.length * 7 + 18), height: 22, rx: 5,
+        fill: sidecar ? 'var(--wv-ink)' : 'var(--wv-surface)',
+        stroke: sidecar ? 'var(--wv-ink)' : 'var(--wv-border)',
+      }));
+    }
+    const header = svgEl('text', {
+      x: isFocal ? x + w / 2 : x + (tag ? 23 : 14),
+      y: y + (tag ? 25 : 23),
+      'text-anchor': isFocal ? 'middle' : 'start',
+      fill: isFocal ? '#ffffff' : sidecar ? 'var(--wv-bg)' : isBoundary ? 'var(--wv-ink)' : 'var(--wv-ink-muted)',
+      'font-size': 10.5,
+      'font-weight': 520,
+      'font-family': 'var(--wv-font-mono)',
+      'letter-spacing': '0.06em',
+    });
+    header.textContent = text;
+    zonesGroup.appendChild(header);
+    if (pz.zone.note) {
+      const note = svgEl('text', {
+        x: x + w - 14, y: y + (tag ? 25 : 23), 'text-anchor': 'end',
+        fill: isFocal ? '#9ba3af' : 'var(--wv-ink-muted)',
+        'font-size': 10.5, 'font-family': 'var(--wv-font-sans)',
       });
-      hdrTxt.textContent = pz.zone.label.toUpperCase();
-      zonesGroup.appendChild(hdrTxt);
-    } else if (isBoundary || isSidecarPill) {
-      const pillW = isSidecarPill
-        ? Math.max(120, w - 28)
-        : Math.min(w - 24, Math.max(120, pz.zone.label.length * 7.2 + 24));
-      zonesGroup.appendChild(
-        svgEl('rect', {
-          x: x + 14,
-          y: y + 10,
-          width: pillW,
-          height: 22,
-          rx: 11,
-          fill: strokeColor,
-        })
-      );
-      const pillTxt = svgEl('text', {
-        x: x + 14 + pillW / 2,
-        y: y + 25,
-        'text-anchor': 'middle',
-        fill: '#ffffff',
-        'font-size': 10.5,
-        'font-weight': 600,
-        'font-family': 'var(--wv-font-mono)',
-        'letter-spacing': '0.04em',
-      });
-      pillTxt.textContent = pz.zone.label.toUpperCase();
-      zonesGroup.appendChild(pillTxt);
-
-      if (pz.zone.note) {
-        const noteTxt = svgEl('text', {
-          x: x + w - 14,
-          y: y + 25,
-          'text-anchor': 'end',
-          fill: strokeColor,
-          'font-size': 10,
-          'font-weight': 600,
-          'font-family': 'var(--wv-font-sans)',
-        });
-        noteTxt.textContent = pz.zone.note;
-        zonesGroup.appendChild(noteTxt);
-      }
-    } else {
-      const lblTxt = svgEl('text', {
-        x: x + 14,
-        y: y + 23,
-        fill: pz.zone.tone ? TONE_HEX[pz.zone.tone] : 'var(--wv-ink-faint)',
-        'font-size': 10.5,
-        'font-weight': 600,
-        'font-family': 'var(--wv-font-mono)',
-        'letter-spacing': '0.06em',
-      });
-      lblTxt.textContent = pz.zone.label.toUpperCase();
-      zonesGroup.appendChild(lblTxt);
-
-      if (pz.zone.note) {
-        const noteTxt = svgEl('text', {
-          x: x + w - 14,
-          y: y + 23,
-          'text-anchor': 'end',
-          fill: 'var(--wv-ink-faint)',
-          'font-size': 10,
-          'font-family': 'var(--wv-font-sans)',
-        });
-        noteTxt.textContent = pz.zone.note;
-        zonesGroup.appendChild(noteTxt);
-      }
+      note.textContent = pz.zone.note;
+      zonesGroup.appendChild(note);
     }
   }
   svgLayer.appendChild(zonesGroup);
@@ -242,19 +188,22 @@ export function paintWorld(params: PaintWorldParams): void {
           : false;
     const isDimmed = hasFilter && !isHighlighted;
     const liveEdge = live?.edges?.[edge.id];
-    const strokeColor = liveEdge?.blocked ? TONE_HEX.negative : TONE_HEX[edge.tone] ?? TONE_HEX.neutral;
+    const state = liveEdge?.blocked ? 'blocked'
+      : liveEdge?.active || (params.tracing && isHighlighted) ? 'active'
+      : isHighlighted ? 'highlighted' : 'normal';
+    const arrow = `url(#${markerPrefix}-arr-${state})`;
 
     const g = svgEl('g', {
       'data-wv-edge': edge.id,
       opacity: isDimmed ? 0.16 : 1,
     });
 
-    // 4px surface crossing halo
+    // A narrow canvas-colored halo separates crossing paths.
     const halo = svgEl('path', {
       d: edge.svgPath,
       fill: 'none',
       stroke: 'var(--wv-canvas-bg)',
-      'stroke-width': 4.5,
+      'stroke-width': 3.5,
       'stroke-linecap': 'round',
       'stroke-linejoin': 'round',
       'vector-effect': 'non-scaling-stroke',
@@ -264,18 +213,18 @@ export function paintWorld(params: PaintWorldParams): void {
     const wireAttrs: Record<string, string | number> = {
       d: edge.svgPath,
       fill: 'none',
-      stroke: strokeColor,
-      'stroke-width': isHighlighted || liveEdge?.active ? 2.4 : edge.kind === 'handoff' || edge.kind === 'return' ? 2.1 : 1.75,
+      stroke: WIRE_COLORS[state],
+      'stroke-width': state === 'normal' ? 1.3 : 1.8,
       'stroke-linecap': 'round',
       'stroke-linejoin': 'round',
       'vector-effect': 'non-scaling-stroke',
-      'marker-end': `url(#${markerPrefix}-arr-${edge.tone})`,
+      'marker-end': arrow,
     };
     if (edge.bidirectional) {
-      wireAttrs['marker-start'] = `url(#${markerPrefix}-arr-${edge.tone})`;
+      wireAttrs['marker-start'] = arrow;
     }
-    if (edge.style === 'dashed') {
-      wireAttrs['stroke-dasharray'] = '5 3.5';
+    if (edge.style === 'dashed' || liveEdge?.blocked) {
+      wireAttrs['stroke-dasharray'] = '4 4';
     } else if (edge.style === 'dotted') {
       wireAttrs['stroke-dasharray'] = '2.5 3.5';
     }
@@ -286,7 +235,7 @@ export function paintWorld(params: PaintWorldParams): void {
     if (edge.label) {
       const pill = document.createElement('div');
       pill.className = 'wv-edge-pill';
-      pill.setAttribute('data-tone', edge.label.tone);
+      pill.setAttribute('data-tone', liveEdge?.blocked ? 'negative' : edge.label.tone);
       if (isDimmed) pill.setAttribute('data-dimmed', 'true');
       pill.style.left = `${edge.label.x.toFixed(1)}px`;
       pill.style.top = `${edge.label.y.toFixed(1)}px`;
@@ -296,28 +245,10 @@ export function paintWorld(params: PaintWorldParams): void {
   }
   svgLayer.appendChild(edgesGroup);
 
-  // 3. Decision diamond polygon underlay
-  const diamondsGroup = svgEl('g', { 'data-wv-layer': 'diamonds' });
-  for (const pn of scene.nodes) {
-    if (pn.node.kind !== 'decision') continue;
-    const { x, y, w, h } = pn.rect;
-    const cx = x + w / 2;
-    const cy = y + h / 2;
-    const isSel = selectedNodeId === pn.id;
-    const isDim = hasFilter && !highlightedNodeIds!.has(pn.id);
-    const poly = svgEl('polygon', {
-      points: `${cx},${y} ${x + w},${cy} ${cx},${y + h} ${x},${cy}`,
-      fill: 'var(--wv-tone-decision-bg)',
-      stroke: isSel ? 'var(--wv-ink)' : 'var(--wv-tone-decision-stroke)',
-      'stroke-width': isSel ? 2.6 : 1.8,
-      'stroke-linejoin': 'round',
-      opacity: isDim ? 0.22 : 1,
-    });
-    diamondsGroup.appendChild(poly);
-  }
-  svgLayer.appendChild(diamondsGroup);
-
-  // 4. Semantic HTML DOM Nodes (Layer 2)
+  // Decision paths belong to their buttons so hover, focus and selection share one shape.
+  const fallbackTargets = new Set(scene.edges.filter((e) =>
+    e.kind === 'fallback' || live?.edges?.[e.id]?.blocked
+  ).map((e) => e.to));
   for (const pn of scene.nodes) {
     const n = pn.node;
     const btn = document.createElement('button');
@@ -329,6 +260,8 @@ export function paintWorld(params: PaintWorldParams): void {
     if (n.tone) btn.setAttribute('data-tone', n.tone);
     if (n.border) btn.setAttribute('data-border', n.border);
     if (n.standby) btn.setAttribute('data-standby', 'true');
+    if (fallbackTargets.has(n.id)) btn.setAttribute('data-fallback', 'true');
+    if (n.notify === 'alert') btn.setAttribute('data-alert', 'true');
     if (n.zone_id && focalZoneIds.has(n.zone_id)) btn.setAttribute('data-surface', 'focal');
     if (n.change_mark) btn.setAttribute('data-change-mark', n.change_mark.kind);
     if (pn.isPortal) btn.setAttribute('data-wv-portal', 'true');
@@ -352,7 +285,34 @@ export function paintWorld(params: PaintWorldParams): void {
     btn.style.width = `${pn.rect.w}px`;
     btn.style.height = `${pn.rect.h}px`;
 
-    // Head row (optional visual slot + label/summary)
+    const liveNode = live?.nodes?.[n.id];
+    if (n.kind === 'decision') {
+      const diamond = svgEl('svg', {
+        class: 'wv-diamond', viewBox: '0 0 160 110', preserveAspectRatio: 'none', 'aria-hidden': 'true',
+      });
+      diamond.appendChild(svgEl('path', {
+        d: 'M76 4 Q80 1 84 4 L156 52 Q160 55 156 58 L84 106 Q80 109 76 106 L4 58 Q0 55 4 52Z',
+        fill: 'var(--wv-tone-decision-bg)', stroke: 'var(--wv-tone-decision-stroke)',
+        'stroke-width': 1.25, 'vector-effect': 'non-scaling-stroke',
+      }));
+      btn.appendChild(diamond);
+    } else {
+      const cap = document.createElement('div');
+      cap.className = 'wv-node-eyebrow';
+      cap.textContent = eyebrow(n);
+      btn.appendChild(cap);
+    }
+
+    // Live metadata shares the eyebrow row and does not change layout on updates.
+    const badge = liveNode?.badge;
+    if (badge && !n.badges?.some((b) => b.toLowerCase() === badge.toLowerCase())) {
+      const meta = document.createElement('span');
+      meta.className = 'wv-live-badge';
+      meta.textContent = badge;
+      meta.title = badge;
+      btn.appendChild(meta);
+    }
+
     const head = document.createElement('div');
     head.className = 'wv-node-head';
 
@@ -364,41 +324,25 @@ export function paintWorld(params: PaintWorldParams): void {
       head.appendChild(visEl);
     }
 
-    const body = document.createElement('div');
-    body.className = 'wv-node-body';
-
+    const labelEl = document.createElement('div');
+    labelEl.className = 'wv-node-label';
+    labelEl.textContent = n.label;
+    head.appendChild(labelEl);
     if (n.schedule) {
-      const titleRow = document.createElement('div');
-      titleRow.className = 'wv-node-title-row';
-
-      const labelEl = document.createElement('div');
-      labelEl.className = 'wv-node-label';
-      labelEl.textContent = n.label;
-      titleRow.appendChild(labelEl);
-
+      head.classList.add('wv-node-title-row');
       const schedEl = document.createElement('span');
       schedEl.className = 'wv-node-schedule';
-      if (n.tone) schedEl.setAttribute('data-tone', n.tone);
       schedEl.textContent = n.schedule;
-      titleRow.appendChild(schedEl);
-
-      body.appendChild(titleRow);
-    } else {
-      const labelEl = document.createElement('div');
-      labelEl.className = 'wv-node-label';
-      labelEl.textContent = n.label;
-      body.appendChild(labelEl);
+      head.appendChild(schedEl);
     }
+    btn.appendChild(head);
 
     if (n.summary && n.kind !== 'decision') {
       const sumEl = document.createElement('div');
       sumEl.className = 'wv-node-summary';
       sumEl.textContent = n.summary;
-      body.appendChild(sumEl);
+      btn.appendChild(sumEl);
     }
-
-    head.appendChild(body);
-    btn.appendChild(head);
 
     // Ensemble member chips
     if (n.kind === 'ensemble' && n.members && n.members.length > 0) {
@@ -420,7 +364,6 @@ export function paintWorld(params: PaintWorldParams): void {
     }
 
     // Compact Tier-1 badges (max 2 authored badges + semantic chips)
-    const liveNode = live?.nodes?.[n.id];
     const badgesWrap = document.createElement('div');
     badgesWrap.className = 'wv-node-badges';
 
@@ -432,23 +375,11 @@ export function paintWorld(params: PaintWorldParams): void {
         badgesWrap.appendChild(bEl);
       }
     }
-    if (liveNode?.badge) {
-      const lb = document.createElement('span');
-      lb.className = 'wv-badge';
-      lb.textContent = liveNode.badge;
-      badgesWrap.appendChild(lb);
-    }
     if (n.inline_fallback) {
       const fb = document.createElement('span');
       fb.className = 'wv-badge wv-badge-fallback';
       fb.textContent = `Fallback: ${n.inline_fallback.label}`;
       badgesWrap.appendChild(fb);
-    }
-    if (n.standby) {
-      const sb = document.createElement('span');
-      sb.className = 'wv-badge';
-      sb.textContent = 'Standby';
-      badgesWrap.appendChild(sb);
     }
     if (n.notify) {
       const nf = document.createElement('span');
@@ -456,10 +387,10 @@ export function paintWorld(params: PaintWorldParams): void {
       nf.textContent = n.notify;
       badgesWrap.appendChild(nf);
     }
-    if (n.drill_to && !pn.isPortal) {
+    if (n.drill_to && n.kind !== 'portal') {
       const dr = document.createElement('span');
       dr.className = 'wv-badge wv-badge-drill';
-      dr.textContent = 'Open ->';
+      dr.textContent = 'Open →';
       badgesWrap.appendChild(dr);
     }
 
@@ -596,6 +527,7 @@ export function renderToolbar(p: ToolbarRenderParams): void {
     nav.className = 'wv-breadcrumbs';
     nav.setAttribute('aria-label', 'Workflow navigation');
 
+    nav.appendChild(icon('M5 3.5h6a2.25 2.25 0 0 1 0 4.5H4.5a2.25 2.25 0 0 0 0 4.5H13m-2-2 2 2-2 2M5 3.5a1.5 1.5 0 1 1-3 0 1.5 1.5 0 1 1 3 0'));
     stack.forEach((crumb, idx) => {
       if (idx > 0) {
         const sep = document.createElement('span');
@@ -670,7 +602,7 @@ export function renderToolbar(p: ToolbarRenderParams): void {
   zOut.type = 'button';
   zOut.className = 'wv-btn';
   zOut.setAttribute('aria-label', 'Zoom out');
-  zOut.textContent = '-';
+  zOut.appendChild(icon('M2.5 8h11'));
   zOut.addEventListener('click', p.onZoomOut);
 
   const zRead = document.createElement('button');
@@ -685,20 +617,32 @@ export function renderToolbar(p: ToolbarRenderParams): void {
   zIn.type = 'button';
   zIn.className = 'wv-btn';
   zIn.setAttribute('aria-label', 'Zoom in');
-  zIn.textContent = '+';
+  zIn.appendChild(icon('M2.5 8h11M8 2.5v11'));
   zIn.addEventListener('click', p.onZoomIn);
 
   const fitBtn = document.createElement('button');
   fitBtn.type = 'button';
   fitBtn.className = 'wv-btn';
-  fitBtn.textContent = 'Fit';
+  fitBtn.setAttribute('aria-label', 'Fit');
+  fitBtn.title = 'Fit to canvas';
+  fitBtn.appendChild(icon('M2.5 6V2.5H6m4 0h3.5V6m0 4v3.5H10m-4 0H2.5V10'));
   fitBtn.addEventListener('click', p.onFit);
 
   zoomGroup.appendChild(zOut);
   zoomGroup.appendChild(zRead);
   zoomGroup.appendChild(zIn);
-  zoomGroup.appendChild(fitBtn);
-  right.appendChild(zoomGroup);
+  right.append(zoomGroup, fitBtn);
+
+  // Compact tools use line icons to keep the entire zoom group visible.
+  const setToolLabel = (button: HTMLButtonElement, label: string, path: string) => {
+    if (scene.sizeClass === 'compact') {
+      button.setAttribute('aria-label', label);
+      button.title = label;
+      button.appendChild(icon(path));
+    } else {
+      button.textContent = label;
+    }
+  };
 
   if (scene.view.intersections && scene.view.intersections.length > 0) {
     const ixBtn = document.createElement('button');
@@ -726,7 +670,8 @@ export function renderToolbar(p: ToolbarRenderParams): void {
     exBtn.className = 'wv-btn';
     exBtn.setAttribute('data-wv-example-btn', '');
     exBtn.setAttribute('aria-pressed', p.activeExampleId ? 'true' : 'false');
-    exBtn.textContent = p.activeExampleId ? 'Stop example' : 'Show example';
+    setToolLabel(exBtn, p.activeExampleId ? 'Stop example' : 'Show example',
+      p.activeExampleId ? 'M3 3h10v10H3Z' : 'M4 2.5 13 8l-9 5.5Z');
     exBtn.addEventListener('click', () => {
       if (p.activeExampleId) p.onPlayExample(null);
       else p.onPlayExample(scene.view.examples![0].id);
@@ -738,7 +683,8 @@ export function renderToolbar(p: ToolbarRenderParams): void {
     const panBtn = document.createElement('button');
     panBtn.type = 'button';
     panBtn.className = 'wv-btn';
-    panBtn.textContent = p.panelExpanded ? 'Expand canvas' : 'Show panel';
+    setToolLabel(panBtn, p.panelExpanded ? 'Expand canvas' : 'Show panel',
+      p.panelExpanded ? 'M2 7V2h5m2 12h5V9M2 2l4 4m8 8-4-4' : 'M2 2h12v12H2ZM2 9h12');
     panBtn.addEventListener('click', p.onTogglePanel);
     right.appendChild(panBtn);
   }
@@ -746,7 +692,7 @@ export function renderToolbar(p: ToolbarRenderParams): void {
   const printBtn = document.createElement('button');
   printBtn.type = 'button';
   printBtn.className = 'wv-btn';
-  printBtn.textContent = 'Print';
+  setToolLabel(printBtn, 'Print', 'M4 5V2h8v3M4 11H1.5V5h13v6H12M4 9h8v5H4ZM12 7h.25');
   printBtn.addEventListener('click', p.onPrint);
   right.appendChild(printBtn);
 
@@ -762,6 +708,8 @@ export function renderBottomRail(params: {
   onSafetyItemClick: (strip: WorkflowStripV1, item: WorkflowStripItemV1) => void;
 }): void {
   const { container, scene, showLegend, activeSafetyItemId, onSafetyItemClick } = params;
+  const offsets = new Map(Array.from(container.querySelectorAll('[data-wv-safety-rail]'),
+    (el) => [el.getAttribute('data-wv-safety-rail'), el.scrollLeft] as const));
   container.textContent = '';
 
   const safetyStrips = scene.globalStrips.filter((s) => s.kind === 'safety');
@@ -771,8 +719,6 @@ export function renderBottomRail(params: {
   for (const st of controlStrips) {
     const bar = document.createElement('div');
     bar.className = 'wv-notice-footer';
-    bar.style.background = 'var(--wv-tone-judgment-bg)';
-    bar.style.color = 'var(--wv-tone-judgment)';
     const lbl = document.createElement('strong');
     lbl.textContent = st.label;
     bar.appendChild(lbl);
@@ -792,7 +738,7 @@ export function renderBottomRail(params: {
 
     const title = document.createElement('span');
     title.className = 'wv-safety-title';
-    title.textContent = st.label;
+    title.append(icon('M8 1.5 13.5 4v4c0 3-2.5 5-5.5 6.5C5 13 2.5 11 2.5 8V4L8 1.5ZM5.5 8l1.75 1.75L10.5 6.5'), st.label);
     rail.appendChild(title);
 
     for (const item of st.items ?? []) {
@@ -806,14 +752,16 @@ export function renderBottomRail(params: {
       rail.appendChild(chip);
     }
     container.appendChild(rail);
+    if (offsets.has(st.id)) rail.scrollLeft = offsets.get(st.id)!;
   }
 
   // Auto-generated legend + quiet-mode notice footer
   const hasTrigger = scene.nodes.some((n) => n.node.kind === 'trigger');
   const hasBoundary = scene.zones.some((z) => z.zone.kind === 'boundary');
   const hasDecision = scene.nodes.some((n) => n.node.kind === 'decision');
+  const hasHandoff = scene.nodes.some((n) => n.node.kind === 'portal');
   const hasRoutine = scene.nodes.some((n) => n.node.kind === 'routine' || !!n.node.schedule);
-  const hasInternal = scene.nodes.some((n) => n.node.tone === 'internal' || n.node.kind === 'step');
+  const hasInternal = scene.nodes.some((n) => n.node.kind === 'step');
 
   if (showLegend || noticeStrips.length > 0) {
     const foot = document.createElement('div');
@@ -835,6 +783,7 @@ export function renderBottomRail(params: {
       if (hasTrigger) addItem('trigger', 'Trigger');
       if (hasInternal) addItem('internal', 'Primary Step');
       if (hasBoundary) addItem('external', 'External Boundary');
+      if (hasHandoff) addItem('portal', 'Handoff');
       if (hasDecision) addItem('decision', 'Decision Gate');
       if (hasRoutine) addItem('routine', 'Scheduled Routine');
       if (leg.childNodes.length > 0) foot.appendChild(leg);
@@ -918,7 +867,7 @@ export function renderInspector(params: {
   closeBtn.type = 'button';
   closeBtn.className = 'wv-inspector-close';
   closeBtn.setAttribute('aria-label', 'Close details');
-  closeBtn.textContent = 'x';
+  closeBtn.appendChild(icon('M4 4l8 8M12 4l-8 8'));
   closeBtn.addEventListener('click', params.onClose);
 
   head.appendChild(headLeft);
@@ -1151,7 +1100,7 @@ export function renderInspector(params: {
 
   // Viewport collision-aware placement on regular/wide viewports
   const vpBox = viewport.getBoundingClientRect();
-  const cardW = Math.min(340, Math.max(240, vpBox.width - 24));
+  const cardW = container.offsetWidth;
   let left = vpBox.width - cardW - 14;
   let top = 14;
   if (payload.anchorRect) {
@@ -1165,7 +1114,7 @@ export function renderInspector(params: {
     } else {
       left = Math.max(12, Math.min(vpBox.width - cardW - 12, relLeft));
     }
-    top = Math.max(12, Math.min(vpBox.height - 220, relTop));
+    top = Math.max(12, Math.min(vpBox.height - container.offsetHeight - 12, relTop));
   }
   container.style.left = `${Math.round(left)}px`;
   container.style.top = `${Math.round(top)}px`;

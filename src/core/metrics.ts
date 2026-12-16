@@ -1,8 +1,8 @@
 import type { WorkflowNodeV1 } from '../schema/types.ts';
 
-// Deterministic average character widths in px at 13px Inter / 10.5px Geist Mono
-const NARROW = new Set(['i', 'l', 'I', '!', '.', ',', ':', ';', '|', '\'', '`', '1', 'j', 't', 'f', 'r']);
-const WIDE = new Set(['m', 'w', 'M', 'W', '@', '%', '&', 'Q', 'O', 'G', 'D', 'H', 'N', 'U']);
+// Deterministic character widths in em for the offline sans and mono stacks.
+const NARROW = new Set(['i', 'l', 'I', '!', '.', ',', ':', ';', '|', '\'', '`', 'j', 't', 'f', 'r']);
+const WIDE = new Set(['m', 'w', 'M', '@', '%', '&', 'Q', 'O', 'G', 'D', 'H', 'N', 'U']);
 
 export function snap8(value: number): number {
   return Math.round(value / 8) * 8;
@@ -10,17 +10,16 @@ export function snap8(value: number): number {
 
 export function measureTextWidth(text: string, fontSize = 13, mono = false): number {
   if (!text) return 0;
-  if (mono) {
-    return Math.ceil(text.length * fontSize * 0.62);
-  }
   let units = 0;
-  for (let i = 0; i < text.length; i++) {
-    const ch = text[i];
-    if (ch === ' ') units += 0.3;
+  for (const ch of text) {
+    if (ch >= '\u2e80') units += 1;
+    else if (mono) units += 0.62;
+    else if (ch === 'W') units += 1;
+    else if (ch === ' ') units += 0.3;
     else if (NARROW.has(ch)) units += 0.36;
-    else if (WIDE.has(ch)) units += 0.78;
-    else if (ch >= 'A' && ch <= 'Z') units += 0.66;
-    else units += 0.54;
+    else if (WIDE.has(ch)) units += 0.84;
+    else if (ch >= 'A' && ch <= 'Z') units += 0.7;
+    else units += 0.56;
   }
   return Math.ceil(units * fontSize);
 }
@@ -31,21 +30,46 @@ export function wrapTextLines(
   fontSize = 13,
   mono = false
 ): string[] {
-  const words = text.trim().split(/\s+/).filter(Boolean);
-  if (words.length === 0) return [];
   const lines: string[] = [];
-  let current = words[0];
-  for (let i = 1; i < words.length; i++) {
-    const candidate = `${current} ${words[i]}`;
+  let current = '';
+  for (const word of text.split(/\s+/).filter(Boolean)) {
+    const candidate = current ? `${current} ${word}` : word;
     if (measureTextWidth(candidate, fontSize, mono) <= maxWidth) {
       current = candidate;
-    } else {
-      lines.push(current);
-      current = words[i];
+      continue;
+    }
+    if (current) lines.push(current);
+    current = '';
+    // Match overflow-wrap: anywhere for long tokens without whitespace.
+    for (const ch of word) {
+      if (current && measureTextWidth(current + ch, fontSize, mono) > maxWidth) {
+        lines.push(current);
+        current = '';
+      }
+      current += ch;
     }
   }
-  lines.push(current);
+  if (current) lines.push(current);
   return lines;
+}
+
+// Chips wrap as whole items, then wrap their own text if wider than a row.
+function chipHeight(labels: string[], width: number, members = false): number {
+  let height = 0;
+  let used = 0;
+  let rowH = 0;
+  for (const label of labels) {
+    const w = measureTextWidth(label, 10, true) + 12;
+    const gap = used ? (members ? 16 : 4) : 0;
+    if (used && used + gap + w > width) {
+      height += rowH + 4;
+      used = 0;
+      rowH = 0;
+    }
+    used += (used ? gap : 0) + w;
+    rowH = Math.max(rowH, 4 + 13 * wrapTextLines(label, width - 12, 10, true).length);
+  }
+  return height + rowH;
 }
 
 export function estimateNodeSize(
@@ -53,107 +77,58 @@ export function estimateNodeSize(
   opts?: { compact?: boolean; isHubCenter?: boolean; fixedWidth?: number }
 ): { w: number; h: number } {
   const compact = !!opts?.compact;
-  const fixedW = opts?.fixedWidth ? snap8(opts.fixedWidth) : undefined;
-
-  if (node.kind === 'decision') {
-    const labelW = measureTextWidth(node.label, 12);
-    const w = snap8(Math.max(152, Math.min(208, labelW + 76)));
-    const lines = wrapTextLines(node.label, w - 64, 12);
-    const badgeExtra = node.badges && node.badges.length > 0 ? 22 : 0;
-    const h = snap8(Math.max(96, 56 + lines.length * 16 + badgeExtra));
-    return { w, h };
+  const hub = node.kind === 'hub' || opts?.isHubCenter;
+  const decision = node.kind === 'decision';
+  const labelW = measureTextWidth(node.label, 13.5);
+  const visualW = node.visual_key ? 28 : 0;
+  const scheduleW = node.schedule ? measureTextWidth(node.schedule, 10.5, true) : 0;
+  let w: number;
+  if (decision) {
+    w = snap8(Math.max(compact ? 152 : 176, Math.min(224, labelW + 72)));
+  } else if (opts?.fixedWidth) {
+    w = snap8(opts.fixedWidth);
+  } else if (hub) {
+    w = compact ? 184 : 208;
+  } else if (node.kind === 'portal') {
+    w = snap8(Math.max(176, Math.min(248, labelW + 32)));
+  } else if (node.kind === 'routine' || node.schedule) {
+    w = snap8(Math.max(compact ? 248 : 288, Math.min(compact ? 312 : 360, labelW + scheduleW + 40)));
+  } else if (node.kind === 'ensemble') {
+    w = compact ? 200 : 224;
+  } else {
+    const satellite = node.kind === 'unit' || node.kind === 'group';
+    const base = compact ? 160 : satellite ? 192 : node.summary ? 200 : 176;
+    w = snap8(Math.max(base, Math.min(compact ? 184 : 232, labelW + visualW + 30)));
   }
 
-  if (node.kind === 'hub' || opts?.isHubCenter) {
-    const w = compact ? 184 : 208;
-    const labelLines = wrapTextLines(node.label, w - 28, 13);
-    const sumLines = node.summary ? wrapTextLines(node.summary, w - 28, 11.5) : [];
-    const badgeH = node.badges && node.badges.length > 0 ? 24 : 0;
-    const visualH = node.visual_key ? 52 : 0;
-    const h = snap8(Math.max(88, 28 + visualH + labelLines.length * 17 + sumLines.length * 15 + badgeH));
-    return { w, h };
+  // Match the card's 12px side padding, border, 14px eyebrow and 5px row gaps.
+  const innerW = decision ? Math.floor(w * 0.66) : w - 28;
+  const headW = innerW - visualW;
+  const schedule = Math.min(scheduleW, headW * 0.48);
+  const labelLines = wrapTextLines(node.label, headW - (schedule ? schedule + 8 : 0), 13.5);
+  const scheduleLines = node.schedule ? wrapTextLines(node.schedule, schedule, 10.5, true).length : 0;
+  let contentH = Math.max(labelLines.length * 17.28, scheduleLines * 15, visualW ? 20 : 0);
+  if (node.summary && !decision) {
+    contentH += 3 + wrapTextLines(node.summary, innerW, 11.5).length * 15;
   }
-
-  if (node.kind === 'portal') {
-    const w = snap8(Math.max(152, Math.min(224, measureTextWidth(node.label, 11.5) + 40)));
-    const h = node.summary ? 48 : 36;
-    return { w, h: snap8(h) };
+  if (node.kind === 'ensemble' && node.members?.length) {
+    contentH += 5 + chipHeight(node.members, innerW, true);
   }
+  const badges = node.badges?.slice(0, 2) ?? [];
+  if (node.inline_fallback) badges.push(`Fallback: ${node.inline_fallback.label}`);
+  if (node.notify) badges.push(node.notify);
+  if (node.drill_to && node.kind !== 'portal') badges.push('Open →');
+  if (badges.length) contentH += 5 + chipHeight(badges, innerW);
 
-  if (node.kind === 'trigger') {
-    const w = compact ? 176 : 192;
-    const labelLines = wrapTextLines(node.label, w - 32, 13);
-    const sumLines = node.summary ? wrapTextLines(node.summary, w - 32, 11.5) : [];
-    const badgeH = node.badges && node.badges.length > 0 ? 22 : 0;
-    const h = snap8(Math.max(64, 24 + labelLines.length * 17 + sumLines.length * 15 + badgeH));
-    return { w, h };
-  }
-
-  if (node.kind === 'terminal') {
-    const w = compact ? 152 : 160;
-    const labelLines = wrapTextLines(node.label, w - 28, 13);
-    const sumLines = node.summary ? wrapTextLines(node.summary, w - 28, 11.5) : [];
-    const h = snap8(Math.max(64, 24 + labelLines.length * 17 + sumLines.length * 15));
-    return { w, h };
-  }
-
-  if (node.kind === 'ensemble') {
-    const w = compact ? 200 : 224;
-    const labelLines = wrapTextLines(node.label, w - 24, 13);
-    const sumLines = node.summary ? wrapTextLines(node.summary, w - 24, 11.5) : [];
-    const membersH = node.members && node.members.length > 0 ? 32 : 0;
-    const badgeH = node.badges && node.badges.length > 0 ? 22 : 0;
-    const h = snap8(Math.max(88, 26 + labelLines.length * 17 + sumLines.length * 15 + membersH + badgeH));
-    return { w, h };
-  }
-
-  if (node.kind === 'routine' || node.schedule) {
-    const labelW = measureTextWidth(node.label, 13);
-    const schedW = node.schedule ? measureTextWidth(node.schedule, 10.5, true) + 20 : 0;
-    const minW = compact ? 248 : 288;
-    const maxW = compact ? 312 : 360;
-    const w = fixedW ?? snap8(Math.max(minW, Math.min(maxW, labelW + schedW + 40)));
-    const headMaxW = Math.max(96, w - 24 - schedW);
-    const labelLines = wrapTextLines(node.label, headMaxW, 13);
-    const sumLines = node.summary ? wrapTextLines(node.summary, Math.max(120, w - 24), 11.5) : [];
-    const badgeH = node.badges && node.badges.length > 0 ? 22 : 0;
-    const h = snap8(Math.max(58, 22 + labelLines.length * 17 + sumLines.length * 15 + badgeH));
-    return { w, h };
-  }
-
-  // group, unit, step, outcome
-  const baseW = node.kind === 'group' || node.kind === 'unit'
-    ? (compact ? 160 : 192)
-    : (compact ? 176 : 200);
-  const labelW = measureTextWidth(node.label, 13) + (node.visual_key ? 52 : 28);
-  const maxW = compact ? 184 : 232;
-  const w = fixedW ?? snap8(Math.max(baseW, Math.min(maxW, labelW)));
-
-  const innerW = w - 24 - (node.visual_key ? 48 : 0);
-  const labelLines = wrapTextLines(node.label, Math.max(88, innerW), 13);
-  const sumLines = node.summary ? wrapTextLines(node.summary, Math.max(88, innerW), 11.5) : [];
-  const badgeCount =
-    (node.badges?.length ?? 0) +
-    (node.inline_fallback ? 1 : 0) +
-    (node.notify ? 1 : 0) +
-    (node.standby ? 1 : 0) +
-    (node.drill_to ? 1 : 0);
-  const badgeRows = badgeCount > 0 ? (badgeCount > 2 ? 2 : 1) : 0;
-  const h = snap8(
-    Math.max(
-      node.visual_key ? 64 : 56,
-      24 + labelLines.length * 17 + sumLines.length * 15 + badgeRows * 22
-    )
-  );
-  return { w, h };
+  // Round up so snapping never consumes a line of text or the diamond's inset.
+  const h = decision
+    ? Math.max(compact ? 96 : 120, 2 * contentH + 24)
+    : Math.max(hub ? 88 : compact ? 64 : 76, 18 + 14 + 5 + contentH);
+  return { w, h: Math.ceil(h / 8) * 8 };
 }
 
 export function estimateGuardSize(label: string, items: string[], width: number): { w: number; h: number } {
-  const innerW = Math.max(100, width - 24);
-  let totalLines = 0;
-  for (const item of items) {
-    totalLines += wrapTextLines(item, innerW, 10.5).length;
-  }
-  const h = snap8(28 + totalLines * 14);
-  return { w: snap8(width), h };
+  const title = wrapTextLines(`${label} (${items.length})`, width - 20, 10, true).length;
+  const lines = items.reduce((n, item) => n + wrapTextLines(item, width - 33, 10.5).length, 0);
+  return { w: snap8(width), h: Math.ceil((17 + title * 14 + lines * 14.2) / 8) * 8 };
 }

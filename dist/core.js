@@ -1,131 +1,127 @@
 // src/core/metrics.ts
-var NARROW = new Set(["i", "l", "I", "!", ".", ",", ":", ";", "|", "'", "`", "1", "j", "t", "f", "r"]);
-var WIDE = new Set(["m", "w", "M", "W", "@", "%", "&", "Q", "O", "G", "D", "H", "N", "U"]);
+var NARROW = new Set(["i", "l", "I", "!", ".", ",", ":", ";", "|", "'", "`", "j", "t", "f", "r"]);
+var WIDE = new Set(["m", "w", "M", "@", "%", "&", "Q", "O", "G", "D", "H", "N", "U"]);
 function snap8(value) {
   return Math.round(value / 8) * 8;
 }
 function measureTextWidth(text, fontSize = 13, mono = false) {
   if (!text)
     return 0;
-  if (mono) {
-    return Math.ceil(text.length * fontSize * 0.62);
-  }
   let units = 0;
-  for (let i = 0;i < text.length; i++) {
-    const ch = text[i];
-    if (ch === " ")
+  for (const ch of text) {
+    if (ch >= "⺀")
+      units += 1;
+    else if (mono)
+      units += 0.62;
+    else if (ch === "W")
+      units += 1;
+    else if (ch === " ")
       units += 0.3;
     else if (NARROW.has(ch))
       units += 0.36;
     else if (WIDE.has(ch))
-      units += 0.78;
+      units += 0.84;
     else if (ch >= "A" && ch <= "Z")
-      units += 0.66;
+      units += 0.7;
     else
-      units += 0.54;
+      units += 0.56;
   }
   return Math.ceil(units * fontSize);
 }
 function wrapTextLines(text, maxWidth, fontSize = 13, mono = false) {
-  const words = text.trim().split(/\s+/).filter(Boolean);
-  if (words.length === 0)
-    return [];
   const lines = [];
-  let current = words[0];
-  for (let i = 1;i < words.length; i++) {
-    const candidate = `${current} ${words[i]}`;
+  let current = "";
+  for (const word of text.split(/\s+/).filter(Boolean)) {
+    const candidate = current ? `${current} ${word}` : word;
     if (measureTextWidth(candidate, fontSize, mono) <= maxWidth) {
       current = candidate;
-    } else {
+      continue;
+    }
+    if (current)
       lines.push(current);
-      current = words[i];
+    current = "";
+    for (const ch of word) {
+      if (current && measureTextWidth(current + ch, fontSize, mono) > maxWidth) {
+        lines.push(current);
+        current = "";
+      }
+      current += ch;
     }
   }
-  lines.push(current);
+  if (current)
+    lines.push(current);
   return lines;
+}
+function chipHeight(labels, width, members = false) {
+  let height = 0;
+  let used = 0;
+  let rowH = 0;
+  for (const label of labels) {
+    const w = measureTextWidth(label, 10, true) + 12;
+    const gap = used ? members ? 16 : 4 : 0;
+    if (used && used + gap + w > width) {
+      height += rowH + 4;
+      used = 0;
+      rowH = 0;
+    }
+    used += (used ? gap : 0) + w;
+    rowH = Math.max(rowH, 4 + 13 * wrapTextLines(label, width - 12, 10, true).length);
+  }
+  return height + rowH;
 }
 function estimateNodeSize(node, opts) {
   const compact = !!opts?.compact;
-  const fixedW = opts?.fixedWidth ? snap8(opts.fixedWidth) : undefined;
-  if (node.kind === "decision") {
-    const labelW = measureTextWidth(node.label, 12);
-    const w = snap8(Math.max(152, Math.min(208, labelW + 76)));
-    const lines = wrapTextLines(node.label, w - 64, 12);
-    const badgeExtra = node.badges && node.badges.length > 0 ? 22 : 0;
-    const h = snap8(Math.max(96, 56 + lines.length * 16 + badgeExtra));
-    return { w, h };
+  const hub = node.kind === "hub" || opts?.isHubCenter;
+  const decision = node.kind === "decision";
+  const labelW = measureTextWidth(node.label, 13.5);
+  const visualW = node.visual_key ? 28 : 0;
+  const scheduleW = node.schedule ? measureTextWidth(node.schedule, 10.5, true) : 0;
+  let w;
+  if (decision) {
+    w = snap8(Math.max(compact ? 152 : 176, Math.min(224, labelW + 72)));
+  } else if (opts?.fixedWidth) {
+    w = snap8(opts.fixedWidth);
+  } else if (hub) {
+    w = compact ? 184 : 208;
+  } else if (node.kind === "portal") {
+    w = snap8(Math.max(176, Math.min(248, labelW + 32)));
+  } else if (node.kind === "routine" || node.schedule) {
+    w = snap8(Math.max(compact ? 248 : 288, Math.min(compact ? 312 : 360, labelW + scheduleW + 40)));
+  } else if (node.kind === "ensemble") {
+    w = compact ? 200 : 224;
+  } else {
+    const satellite = node.kind === "unit" || node.kind === "group";
+    const base = compact ? 160 : satellite ? 192 : node.summary ? 200 : 176;
+    w = snap8(Math.max(base, Math.min(compact ? 184 : 232, labelW + visualW + 30)));
   }
-  if (node.kind === "hub" || opts?.isHubCenter) {
-    const w = compact ? 184 : 208;
-    const labelLines = wrapTextLines(node.label, w - 28, 13);
-    const sumLines = node.summary ? wrapTextLines(node.summary, w - 28, 11.5) : [];
-    const badgeH = node.badges && node.badges.length > 0 ? 24 : 0;
-    const visualH = node.visual_key ? 52 : 0;
-    const h = snap8(Math.max(88, 28 + visualH + labelLines.length * 17 + sumLines.length * 15 + badgeH));
-    return { w, h };
+  const innerW = decision ? Math.floor(w * 0.66) : w - 28;
+  const headW = innerW - visualW;
+  const schedule = Math.min(scheduleW, headW * 0.48);
+  const labelLines = wrapTextLines(node.label, headW - (schedule ? schedule + 8 : 0), 13.5);
+  const scheduleLines = node.schedule ? wrapTextLines(node.schedule, schedule, 10.5, true).length : 0;
+  let contentH = Math.max(labelLines.length * 17.28, scheduleLines * 15, visualW ? 20 : 0);
+  if (node.summary && !decision) {
+    contentH += 3 + wrapTextLines(node.summary, innerW, 11.5).length * 15;
   }
-  if (node.kind === "portal") {
-    const w = snap8(Math.max(152, Math.min(224, measureTextWidth(node.label, 11.5) + 40)));
-    const h = node.summary ? 48 : 36;
-    return { w, h: snap8(h) };
+  if (node.kind === "ensemble" && node.members?.length) {
+    contentH += 5 + chipHeight(node.members, innerW, true);
   }
-  if (node.kind === "trigger") {
-    const w = compact ? 176 : 192;
-    const labelLines = wrapTextLines(node.label, w - 32, 13);
-    const sumLines = node.summary ? wrapTextLines(node.summary, w - 32, 11.5) : [];
-    const badgeH = node.badges && node.badges.length > 0 ? 22 : 0;
-    const h = snap8(Math.max(64, 24 + labelLines.length * 17 + sumLines.length * 15 + badgeH));
-    return { w, h };
-  }
-  if (node.kind === "terminal") {
-    const w = compact ? 152 : 160;
-    const labelLines = wrapTextLines(node.label, w - 28, 13);
-    const sumLines = node.summary ? wrapTextLines(node.summary, w - 28, 11.5) : [];
-    const h = snap8(Math.max(64, 24 + labelLines.length * 17 + sumLines.length * 15));
-    return { w, h };
-  }
-  if (node.kind === "ensemble") {
-    const w = compact ? 200 : 224;
-    const labelLines = wrapTextLines(node.label, w - 24, 13);
-    const sumLines = node.summary ? wrapTextLines(node.summary, w - 24, 11.5) : [];
-    const membersH = node.members && node.members.length > 0 ? 32 : 0;
-    const badgeH = node.badges && node.badges.length > 0 ? 22 : 0;
-    const h = snap8(Math.max(88, 26 + labelLines.length * 17 + sumLines.length * 15 + membersH + badgeH));
-    return { w, h };
-  }
-  if (node.kind === "routine" || node.schedule) {
-    const labelW = measureTextWidth(node.label, 13);
-    const schedW = node.schedule ? measureTextWidth(node.schedule, 10.5, true) + 20 : 0;
-    const minW = compact ? 248 : 288;
-    const maxW = compact ? 312 : 360;
-    const w = fixedW ?? snap8(Math.max(minW, Math.min(maxW, labelW + schedW + 40)));
-    const headMaxW = Math.max(96, w - 24 - schedW);
-    const labelLines = wrapTextLines(node.label, headMaxW, 13);
-    const sumLines = node.summary ? wrapTextLines(node.summary, Math.max(120, w - 24), 11.5) : [];
-    const badgeH = node.badges && node.badges.length > 0 ? 22 : 0;
-    const h = snap8(Math.max(58, 22 + labelLines.length * 17 + sumLines.length * 15 + badgeH));
-    return { w, h };
-  }
-  const baseW = node.kind === "group" || node.kind === "unit" ? compact ? 160 : 192 : compact ? 176 : 200;
-  const labelW = measureTextWidth(node.label, 13) + (node.visual_key ? 52 : 28);
-  const maxW = compact ? 184 : 232;
-  const w = fixedW ?? snap8(Math.max(baseW, Math.min(maxW, labelW)));
-  const innerW = w - 24 - (node.visual_key ? 48 : 0);
-  const labelLines = wrapTextLines(node.label, Math.max(88, innerW), 13);
-  const sumLines = node.summary ? wrapTextLines(node.summary, Math.max(88, innerW), 11.5) : [];
-  const badgeCount = (node.badges?.length ?? 0) + (node.inline_fallback ? 1 : 0) + (node.notify ? 1 : 0) + (node.standby ? 1 : 0) + (node.drill_to ? 1 : 0);
-  const badgeRows = badgeCount > 0 ? badgeCount > 2 ? 2 : 1 : 0;
-  const h = snap8(Math.max(node.visual_key ? 64 : 56, 24 + labelLines.length * 17 + sumLines.length * 15 + badgeRows * 22));
-  return { w, h };
+  const badges = node.badges?.slice(0, 2) ?? [];
+  if (node.inline_fallback)
+    badges.push(`Fallback: ${node.inline_fallback.label}`);
+  if (node.notify)
+    badges.push(node.notify);
+  if (node.drill_to && node.kind !== "portal")
+    badges.push("Open →");
+  if (badges.length)
+    contentH += 5 + chipHeight(badges, innerW);
+  const h = decision ? Math.max(compact ? 96 : 120, 2 * contentH + 24) : Math.max(hub ? 88 : compact ? 64 : 76, 18 + 14 + 5 + contentH);
+  return { w, h: Math.ceil(h / 8) * 8 };
 }
 function estimateGuardSize(label, items, width) {
-  const innerW = Math.max(100, width - 24);
-  let totalLines = 0;
-  for (const item of items) {
-    totalLines += wrapTextLines(item, innerW, 10.5).length;
-  }
-  const h = snap8(28 + totalLines * 14);
-  return { w: snap8(width), h };
+  const title = wrapTextLines(`${label} (${items.length})`, width - 20, 10, true).length;
+  const lines = items.reduce((n, item) => n + wrapTextLines(item, width - 33, 10.5).length, 0);
+  return { w: snap8(width), h: Math.ceil((17 + title * 14 + lines * 14.2) / 8) * 8 };
 }
 // src/core/layout-flow.ts
 function layoutZoneContents(zone, nodes, view, zoneStrips, compact) {
@@ -136,6 +132,21 @@ function layoutZoneContents(zone, nodes, view, zoneStrips, compact) {
   const gapX = compact ? 32 : 56;
   const gapY = 32;
   const nodeSet = new Set(nodes.map((n) => n.id));
+  const gapAfter = new Map;
+  for (const { from, to, label } of view.edges) {
+    if (label && nodeSet.has(from) && nodeSet.has(to)) {
+      gapAfter.set(from, Math.max(gapX, gapAfter.get(from) ?? 0, measureTextWidth(label, 11, true) + 24));
+    }
+  }
+  for (const bus of view.buses ?? []) {
+    for (const id of bus.sources) {
+      for (const target of bus.targets) {
+        if (target.label && nodeSet.has(id) && nodeSet.has(target.id)) {
+          gapAfter.set(id, Math.max(gapAfter.get(id) ?? 0, measureTextWidth(target.label, 11, true) + 56));
+        }
+      }
+    }
+  }
   const authoredIndex = new Map(nodes.map((n, i) => [n.id, i]));
   const sizes = new Map;
   const guardSizes = new Map;
@@ -175,7 +186,7 @@ function layoutZoneContents(zone, nodes, view, zoneStrips, compact) {
           });
           slotH += 12 + gSz.h;
         }
-        curX += sz.w + gapX;
+        curX += sz.w + (n === slice.at(-1) ? gapX : gapAfter.get(n.id) ?? gapX);
         if (slotH > rowH)
           rowH = slotH;
       }
@@ -292,9 +303,9 @@ function layoutZoneContents(zone, nodes, view, zoneStrips, compact) {
           tracks.push([n.id]);
         }
       }
-      const trackGapX = 48;
+      const trackGapX = Math.max(48, ...tracks.flat().map((id) => gapAfter.get(id) ?? 0));
       const trackGapY = 20;
-      const manifoldGapX = 184;
+      const manifoldGapX = Math.max(184, gapAfter.get(routerId) ?? 0);
       const collectorGapX = 64;
       const trackNaturalWidths = tracks.map((chain) => chain.reduce((sum, id, idx) => sum + sizes.get(id).w + (idx > 0 ? trackGapX : 0), 0));
       const maxTrackW = snap8(Math.max(360, ...trackNaturalWidths));
@@ -422,6 +433,62 @@ function layoutZoneContents(zone, nodes, view, zoneStrips, compact) {
   for (const n of nodes) {
     cols[rank.get(n.id) ?? 0].push(n.id);
   }
+  const nodeMap = new Map(nodes.map((n) => [n.id, n]));
+  if (!view.zones?.length && !view.buses?.length && !guardSizes.size && cols[0].length === 1) {
+    const primary = [cols[0][0]];
+    const branches = new Map;
+    for (const col of cols.slice(1)) {
+      const prev = primary.at(-1);
+      if (col.length > 2 || col.some((id) => rev.get(id).length !== 1 || rev.get(id)[0] !== prev))
+        break;
+      if (col.length === 2) {
+        if (nodeMap.get(prev).kind !== "decision")
+          break;
+        const alt = col.find((id) => !fwd.get(id).length && (nodeMap.get(id).standby || nodeMap.get(id).tone === "negative" || view.edges.some((e) => e.from === prev && e.to === id && (e.kind === "fallback" || e.tone === "negative"))));
+        if (!alt)
+          break;
+        branches.set(prev, alt);
+        primary.push(col.find((id) => id !== alt));
+      } else
+        primary.push(col[0]);
+    }
+    if (primary.length + branches.size === nodes.length && (compact || branches.size)) {
+      const cellW = Math.max(...nodes.map((n) => sizes.get(n.id).w));
+      const gutter = Math.max(compact ? 56 : 88, ...gapAfter.values());
+      const place = (id, col, cy) => {
+        const { w, h } = sizes.get(id);
+        const x = padX + col * (cellW + gutter) + (cellW - w) / 2;
+        localNodes.push({ node: nodeMap.get(id), x, y: cy - h / 2, w, h });
+      };
+      if (compact) {
+        let col = 0;
+        let y = padTop;
+        for (let i = 0;i < primary.length; i++) {
+          const id = primary[i];
+          const paired = !branches.has(id) && primary[i + 1] && !branches.has(primary[i + 1]);
+          const other = branches.get(id) ?? (paired ? primary[++i] : null);
+          const rowH = Math.max(sizes.get(id).h, other ? sizes.get(other).h : 0);
+          place(id, col, y + rowH / 2);
+          if (other)
+            place(other, 1 - col, y + rowH / 2);
+          if (paired)
+            col = 1 - col;
+          y += rowH + gapY;
+        }
+      } else {
+        const cy = padTop + Math.max(...primary.map((id) => sizes.get(id).h)) / 2;
+        primary.forEach((id, i) => {
+          place(id, i, cy);
+          const alt = branches.get(id);
+          if (alt)
+            place(alt, i, cy + (sizes.get(id).h + sizes.get(alt).h) / 2 + 40);
+        });
+      }
+      const width = Math.max(...localNodes.map((n) => n.x + n.w)) + padX;
+      const height = Math.max(...localNodes.map((n) => n.y + n.h)) + padBottom;
+      return { zone, width, height, headerHeight, localNodes, localGuards, localStrips };
+    }
+  }
   const posInCol = new Map;
   const syncPositions = () => {
     cols.forEach((col) => col.forEach((id, idx) => posInCol.set(id, idx)));
@@ -457,7 +524,6 @@ function layoutZoneContents(zone, nodes, view, zoneStrips, compact) {
     return h;
   });
   const maxColH = Math.max(88, ...colHeights);
-  const nodeMap = new Map(nodes.map((n) => [n.id, n]));
   let curX = padX;
   cols.forEach((col, cIdx) => {
     const cw = colWidths[cIdx];
@@ -484,7 +550,7 @@ function layoutZoneContents(zone, nodes, view, zoneStrips, compact) {
       }
       curY += gapY;
     }
-    curX += cw + gapX;
+    curX += cw + (cIdx === cols.length - 1 ? gapX : Math.max(gapX, ...col.map((id) => gapAfter.get(id) ?? 0)));
   });
   const contentW = Math.max(300, curX - gapX + padX);
   let contentH = padTop + maxColH + padBottom;
@@ -603,8 +669,8 @@ function buildFlowLayout(view, sizeClass, showIntersections = true) {
     const byId = new Map(placedNodes.map((n) => [n.id, n]));
     const rightX = 24 + fullWidth + 64;
     const leftX = -220;
-    let leftIdx = 0;
-    let rightIdx = 0;
+    let nextLeft = 0;
+    let nextRight = compact ? curY : 0;
     for (const ix of view.intersections) {
       const local = byId.get(ix.local_node_id);
       const isLeft = !compact && ix.direction === "inbound";
@@ -618,21 +684,13 @@ function buildFlowLayout(view, sizeClass, showIntersections = true) {
         detail: ix.detail
       };
       const sz = estimateNodeSize(pNode, { compact });
-      let px;
-      let py;
-      if (compact) {
-        px = 24;
-        py = curY + (leftIdx + rightIdx) * 64;
-        rightIdx++;
-      } else if (isLeft) {
-        px = snap8(leftX);
-        py = snap8((local?.cy ?? 80) - sz.h / 2 + leftIdx * 64);
-        leftIdx++;
-      } else {
-        px = snap8(rightX);
-        py = snap8((local?.cy ?? 80) - sz.h / 2 + rightIdx * 64);
-        rightIdx++;
-      }
+      const px = compact ? 24 : snap8(isLeft ? leftX : rightX);
+      const targetY = compact ? nextRight : (local?.cy ?? 80) - sz.h / 2;
+      const py = snap8(Math.max(targetY, isLeft ? nextLeft : nextRight));
+      if (isLeft)
+        nextLeft = py + sz.h + 24;
+      else
+        nextRight = py + sz.h + 24;
       const rect = { x: px, y: py, w: sz.w, h: sz.h };
       placedNodes.push({
         id: pNode.id,
@@ -708,32 +766,31 @@ function buildHubLayout(view, sizeClass, showIntersections = true) {
     placed.push(pn);
     byId.set(pn.id, pn);
   };
+  const sizes = satellites.map((node) => estimateNodeSize(node, { compact }));
+  const labelGap = Math.max(40, ...view.edges.map((e) => measureTextWidth(e.label ?? "", 11, true) + 24));
+  const colGap = Math.max(232, ...sizes.map((sz) => sz.w + labelGap));
+  const rowStep = Math.max(120, ...sizes.map((sz) => sz.h + 32));
+  const rowGapY = Math.max(compact ? 0 : 176, (cSize.h + rowStep) / 2 + 24);
   if (compact) {
-    const colOffset = 104;
-    const startY = cSize.h / 2 + 88;
-    const rowStep = 112;
+    const topRows = Math.ceil(satellites.length / 4);
     satellites.forEach((sat, idx) => {
-      const col = idx % 2;
-      const row = Math.floor(idx / 2);
-      const isLastSingle = idx === satellites.length - 1 && satellites.length % 2 === 1;
-      const cx = isLastSingle ? 0 : col === 0 ? -colOffset : colOffset;
-      const cy = startY + row * rowStep;
+      const row = Math.floor(idx / 2) - topRows;
+      const cx = idx % 2 ? colGap / 2 : idx + 1 === satellites.length ? 0 : -colGap / 2;
+      const cy = row < 0 ? -rowGapY + (row + 1) * rowStep : rowGapY + row * rowStep;
       placeAtCenter(sat, cx, cy);
     });
   } else {
     const n = satellites.length;
-    const colGap = 232;
-    const rowGapY = 176;
-    const flankX = 336;
+    const flankX = Math.max(336, colGap);
     if (n <= 4) {
       const leftCount = Math.ceil(n / 2);
       const rightCount = n - leftCount;
       for (let i = 0;i < leftCount; i++) {
-        const y = (i - (leftCount - 1) / 2) * 120;
+        const y = (i - (leftCount - 1) / 2) * rowStep;
         placeAtCenter(satellites[i], -flankX, y);
       }
       for (let i = 0;i < rightCount; i++) {
-        const y = (i - (rightCount - 1) / 2) * 120;
+        const y = (i - (rightCount - 1) / 2) * rowStep;
         placeAtCenter(satellites[leftCount + i], flankX, y);
       }
     } else if (n <= 8) {
@@ -770,18 +827,18 @@ function buildHubLayout(view, sizeClass, showIntersections = true) {
       });
       const outerFlankX = Math.max(flankX, 1.5 * colGap + 128);
       leftFlank.forEach((sat, i) => {
-        const y = (i - (leftFlank.length - 1) / 2) * 116;
+        const y = (i - (leftFlank.length - 1) / 2) * rowStep;
         placeAtCenter(sat, -outerFlankX, y);
       });
       rightFlank.forEach((sat, i) => {
-        const y = (i - (rightFlank.length - 1) / 2) * 116;
+        const y = (i - (rightFlank.length - 1) / 2) * rowStep;
         placeAtCenter(sat, outerFlankX, y);
       });
       overflow.forEach((sat, i) => {
         const rowSign = i % 2 === 0 ? -1 : 1;
         const idxInRow = Math.floor(i / 2);
         const x = (idxInRow - Math.floor((overflow.length - 1) / 4)) * colGap;
-        placeAtCenter(sat, x, rowSign * (rowGapY + 128));
+        placeAtCenter(sat, x, rowSign * (rowGapY + rowStep));
       });
     }
   }
@@ -852,69 +909,12 @@ function buildHubLayout(view, sizeClass, showIntersections = true) {
     };
     const finalLeft = collapseSide(leftItems, "left");
     const finalRight = collapseSide(rightItems, "right");
-    let minX = Infinity;
-    let maxX = -Infinity;
-    let maxY = -Infinity;
-    for (const p of placed) {
-      if (p.rect.x < minX)
-        minX = p.rect.x;
-      if (p.rect.x + p.rect.w > maxX)
-        maxX = p.rect.x + p.rect.w;
-      if (p.rect.y + p.rect.h > maxY)
-        maxY = p.rect.y + p.rect.h;
-    }
+    const minX = Math.min(...placed.map((p) => p.rect.x));
+    const maxX = Math.max(...placed.map((p) => p.rect.x + p.rect.w));
+    const minY = Math.min(...placed.map((p) => p.rect.y));
+    const maxY = Math.max(...placed.map((p) => p.rect.y + p.rect.h));
     const placeRail = (items, side) => {
-      if (items.length === 0)
-        return;
-      if (compact) {
-        const baseY = maxY + 64 + (side === "right" && finalLeft.length > 0 ? finalLeft.length * 64 + 16 : 0);
-        items.forEach((item, idx) => {
-          const rep = item.intersections[0];
-          const pNode = {
-            id: item.id,
-            kind: "portal",
-            label: item.label,
-            summary: item.summary,
-            tone: rep.tone ?? "neutral",
-            drill_to: { target: rep.remote_ref },
-            detail: rep.detail
-          };
-          const sz = estimateNodeSize(pNode, { compact: true });
-          const rect = {
-            x: snap8(-sz.w / 2),
-            y: snap8(baseY + idx * 64),
-            w: sz.w,
-            h: sz.h
-          };
-          placed.push({
-            id: pNode.id,
-            node: pNode,
-            rect,
-            cx: rect.x + rect.w / 2,
-            cy: rect.y + rect.h / 2,
-            isPortal: true,
-            portalMeta: {
-              direction: rep.direction,
-              remoteRef: rep.remote_ref,
-              remoteGroupLabel: rep.remote_group_label,
-              remoteUnitLabel: rep.remote_unit_label,
-              intersections: item.intersections,
-              bundledCount: item.bundledCount
-            }
-          });
-          const targetLocal = item.bundledCount ? centerNode.id : rep.local_node_id;
-          intersectionBindings.push({
-            portalNodeId: pNode.id,
-            localNodeId: targetLocal,
-            intersection: rep,
-            bundledCount: item.bundledCount
-          });
-        });
-        return;
-      }
-      const railX = side === "left" ? minX - 184 : maxX + 184;
-      const stepY = 76;
-      items.forEach((item, idx) => {
+      const cards = items.map((item) => {
         const rep = item.intersections[0];
         const pNode = {
           id: item.id,
@@ -925,14 +925,14 @@ function buildHubLayout(view, sizeClass, showIntersections = true) {
           drill_to: { target: rep.remote_ref },
           detail: rep.detail
         };
-        const sz = estimateNodeSize(pNode, { compact: false });
-        const cy = (idx - (items.length - 1) / 2) * stepY;
-        const rect = {
-          x: snap8(railX - sz.w / 2),
-          y: snap8(cy - sz.h / 2),
-          w: sz.w,
-          h: sz.h
-        };
+        return { item, rep, pNode, ...estimateNodeSize(pNode, { compact }) };
+      });
+      const railX = side === "left" ? minX - 184 : maxX + 184;
+      const railHeight = cards.reduce((sum, card) => sum + card.h + 24, -24);
+      let y = compact ? side === "left" ? minY - railHeight - 48 : maxY + 48 : -railHeight / 2;
+      for (const { item, rep, pNode, w, h } of cards) {
+        const rect = { x: snap8((compact ? 0 : railX) - w / 2), y: snap8(y), w, h };
+        y += h + 24;
         placed.push({
           id: pNode.id,
           node: pNode,
@@ -956,7 +956,7 @@ function buildHubLayout(view, sizeClass, showIntersections = true) {
           intersection: rep,
           bundledCount: item.bundledCount
         });
-      });
+      }
     };
     placeRail(finalLeft, "left");
     placeRail(finalRight, "right");
@@ -1217,7 +1217,10 @@ function buildTopologyLayout(view, sizeClass) {
     blks.forEach((blk, idx) => {
       const zoneExtraH = blks.length === 1 ? extraH : idx === blks.length - 1 ? extraH : 0;
       const finalH = snap8(blk.height + zoneExtraH);
-      const extraPerGap = blks.length === 1 && blk.localNodes.length > 1 && zoneExtraH > 0 ? Math.min(20, Math.floor(zoneExtraH / (blk.localNodes.length - 1))) : 0;
+      const count = blk.localNodes.length;
+      const spread = blks.length === 1 && count > 1 && !blk.localNodes.some((n) => n.node.kind === "decision");
+      const extraPerCard = spread ? Math.floor(zoneExtraH / (count * 2 - 1)) : 0;
+      const extraPerGap = spread ? (zoneExtraH - count * extraPerCard) / (count - 1) : 0;
       placedZones.push({
         id: blk.zone.id,
         zone: blk.zone,
@@ -1225,8 +1228,8 @@ function buildTopologyLayout(view, sizeClass) {
         headerHeight: blk.headerHeight
       });
       blk.localNodes.forEach((ln, nIdx) => {
-        const yOff = nIdx * extraPerGap;
-        const rect = { x: curX + ln.x, y: curY + ln.y + yOff, w: ln.w, h: ln.h };
+        const yOff = Math.round(nIdx * (extraPerCard + extraPerGap));
+        const rect = { x: curX + ln.x, y: curY + ln.y + yOff, w: ln.w, h: ln.h + extraPerCard };
         placedNodes.push({
           id: ln.node.id,
           node: ln.node,
@@ -1235,7 +1238,7 @@ function buildTopologyLayout(view, sizeClass) {
           cy: rect.y + rect.h / 2
         });
       });
-      const stripShift = blk.localNodes.length > 1 ? (blk.localNodes.length - 1) * extraPerGap : 0;
+      const stripShift = spread ? zoneExtraH : 0;
       for (const ls of blk.localStrips) {
         placedStrips.push({
           id: ls.strip.id,
@@ -1451,7 +1454,7 @@ function pickSides(src, dst, edge) {
       fromSide = "south";
     } else if (dy < -src.rect.h * 0.55 && Math.abs(dy) >= Math.abs(dx) * 0.45) {
       fromSide = "north";
-    } else if (edge.tone === "negative" && dy >= 0) {
+    } else if (edge.tone === "negative" && dy > 0) {
       fromSide = "south";
     } else if (edge.tone === "decision" && dx > 0 && dy <= 0) {
       fromSide = "north";
@@ -1772,8 +1775,8 @@ function recordUsedSegments(pts, used) {
   }
 }
 function placeEdgeLabel(text, tone, pts, placedLabels, obstacles) {
-  const w = Math.max(32, measureTextWidth(text, 10) + 14);
-  const h = 18;
+  const w = measureTextWidth(text, 11, true) + 10;
+  const h = 16;
   const segs = [];
   for (let i = 0;i < pts.length - 1; i++) {
     const a = pts[i];
@@ -1781,6 +1784,13 @@ function placeEdgeLabel(text, tone, pts, placedLabels, obstacles) {
     const len = Math.hypot(b.x - a.x, b.y - a.y);
     if (len >= 20)
       segs.push({ a, b, len });
+  }
+  for (let i = 3;i < pts.length; i++) {
+    const a = pts[i - 3];
+    const b = pts[i];
+    if (a.y === pts[i - 2].y && Math.abs(a.y - b.y) < h) {
+      segs.push({ a, b: { x: b.x, y: a.y }, len: Math.abs(a.x - b.x) });
+    }
   }
   segs.sort((x, y) => y.len - x.len);
   const overlaps = (cx, cy) => {
@@ -1798,31 +1808,29 @@ function placeEdgeLabel(text, tone, pts, placedLabels, obstacles) {
     }
     return false;
   };
+  const place = (x, y) => {
+    placedLabels.push({ x: x - w / 2, y: y - h / 2, w, h });
+    return { text, x, y, w, h, tone };
+  };
   for (const seg of segs) {
-    const fracs = [0.5, 0.35, 0.65, 0.25, 0.75];
-    for (const f of fracs) {
+    const horizontal = seg.a.y === seg.b.y;
+    for (const f of [0.5, 0.35, 0.65, 0.25, 0.75]) {
       const mx = seg.a.x + (seg.b.x - seg.a.x) * f;
       const my = seg.a.y + (seg.b.y - seg.a.y) * f;
-      if (!overlaps(mx, my)) {
-        placedLabels.push({ x: mx - w / 2, y: my - h / 2, w, h });
-        return { text, x: mx, y: my, w, h, tone };
-      }
-      const isHoriz = Math.abs(seg.a.y - seg.b.y) < 1;
-      for (const off of [-14, 14]) {
-        const ox = isHoriz ? mx : mx + off;
-        const oy = isHoriz ? my + off : my;
-        if (!overlaps(ox, oy)) {
-          placedLabels.push({ x: ox - w / 2, y: oy - h / 2, w, h });
-          return { text, x: ox, y: oy, w, h, tone };
-        }
+      const offset = horizontal ? -13 : w / 2 + 3;
+      for (const d of [offset, -offset, 0]) {
+        const x = horizontal ? mx : mx + d;
+        const y = horizontal ? my + d : my;
+        if (!overlaps(x, y))
+          return place(x, y);
       }
     }
   }
-  const fallbackSeg = segs[0] ?? { a: pts[0], b: pts[pts.length - 1] };
-  const fx = (fallbackSeg.a.x + fallbackSeg.b.x) / 2;
-  const fy = (fallbackSeg.a.y + fallbackSeg.b.y) / 2;
-  placedLabels.push({ x: fx - w / 2, y: fy - h / 2, w, h });
-  return { text, x: fx, y: fy, w, h, tone };
+  const { a, b } = segs[0] ?? { a: pts[0], b: pts[pts.length - 1] };
+  const x = (a.x + b.x) / 2;
+  const y = (a.y + b.y) / 2;
+  const rows = [...placedLabels, ...obstacles.map((o) => o.rect)].flatMap((r) => [r.y - h / 2 - 4, r.y + r.h + h / 2 + 4]).sort((a, b) => Math.abs(a - y) - Math.abs(b - y));
+  return place(x, rows.find((cy) => !overlaps(x, cy)) ?? y);
 }
 function inferEdgeTone(edge, target) {
   if (edge.tone)
@@ -1837,13 +1845,11 @@ function inferEdgeTone(edge, target) {
     return target.tone;
   return "neutral";
 }
-function inferEdgeStyle(edge) {
+function inferEdgeStyle(edge, tone) {
   if (edge.style)
     return edge.style;
-  if (edge.kind === "fallback" || edge.kind === "loop")
+  if (tone === "negative" || edge.kind === "fallback" || edge.kind === "loop" || edge.kind === "relation")
     return "dashed";
-  if (edge.kind === "relation")
-    return "dotted";
   return "solid";
 }
 function routeSceneEdges(params) {
@@ -1872,6 +1878,18 @@ function routeSceneEdges(params) {
     ...guards.map((g, i) => ({ id: `__guard_${i}`, rect: g.rect })),
     ...strips.map((s) => ({ id: `__strip_${s.id}`, rect: s.rect }))
   ];
+  for (const { id, zone, rect } of zones) {
+    const w = Math.min(rect.w - 20, measureTextWidth(zone.label, 11.5, true) + 24);
+    const x = rect.x + (zone.surface === "focal" ? (rect.w - w) / 2 : 10);
+    obstacles.push({ id: `__header_${id}`, rect: { x, y: rect.y + 8, w, h: 24 } });
+    if (zone.note) {
+      const noteW = measureTextWidth(zone.note, 10.5) + 8;
+      obstacles.push({
+        id: `__note_${id}`,
+        rect: { x: rect.x + rect.w - noteW - 10, y: rect.y + 10, w: noteW, h: 20 }
+      });
+    }
+  }
   const { xs: baseXs, ys: baseYs } = buildBaseGridCoords(obstacles, zones);
   const usedSegments = new Map;
   const placedLabels = [];
@@ -1885,7 +1903,7 @@ function routeSceneEdges(params) {
     if (!src || !dst)
       continue;
     const tone = inferEdgeTone(e, dst);
-    const style = inferEdgeStyle(e);
+    const style = inferEdgeStyle(e, tone);
     const { fromSide, toSide } = pickSides(src, dst, {
       kind: e.kind,
       port_hint: e.port_hint,
@@ -2049,7 +2067,7 @@ function routeBus(bus, endpoints, obstacles, baseXs, baseYs, usedSegments, place
             to: target.ep.id,
             kind: "flow",
             tone: legTone,
-            style: "solid",
+            style: legTone === "negative" ? "dashed" : "solid",
             points: pts,
             svgPath: pointsToRoundedSvgPath(pts, 8),
             label,
@@ -2095,7 +2113,7 @@ function routeBus(bus, endpoints, obstacles, baseXs, baseYs, usedSegments, place
             to: target.ep.id,
             kind: bus.kind === "manifold" ? "branch" : "flow",
             tone: legTone,
-            style: "solid",
+            style: legTone === "negative" ? "dashed" : "solid",
             points: pts,
             svgPath: pointsToRoundedSvgPath(pts, 8),
             label,
@@ -2137,7 +2155,7 @@ function routeBus(bus, endpoints, obstacles, baseXs, baseYs, usedSegments, place
             to: tgt.ep.id,
             kind: "flow",
             tone: legTone,
-            style: "solid",
+            style: legTone === "negative" ? "dashed" : "solid",
             points: pts,
             svgPath: pointsToRoundedSvgPath(pts, 8),
             label,
@@ -2173,7 +2191,7 @@ function routeBus(bus, endpoints, obstacles, baseXs, baseYs, usedSegments, place
         to: t.ep.id,
         kind: bus.kind === "collector" ? "return" : "flow",
         tone: legTone,
-        style: "solid",
+        style: legTone === "negative" ? "dashed" : "solid",
         points: pts,
         svgPath: pointsToRoundedSvgPath(pts, 10),
         label,

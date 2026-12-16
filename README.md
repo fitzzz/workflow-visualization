@@ -1,6 +1,6 @@
 # workflow-visualization
 
-Application-agnostic, offline-safe, zoomable workflow and hierarchy viewer package (`~38 KB` gzipped IIFE bundle, zero runtime dependencies, React + custom element + WKWebView bridge).
+Application-agnostic, offline-safe, zoomable workflow and hierarchy viewer package (`~39 KB` gzipped IIFE bundle, zero runtime dependencies, React + custom element + WKWebView bridge).
 
 Authors and agents write **coordinate-free semantic JSON** (`workflow.v1`). The deterministic layout kernel and orthogonal router compute zero-overlap geometry (`wiresThroughNodes === 0`) across desktop (`1440px`+) and mobile (`390px`) automatically.
 
@@ -58,6 +58,7 @@ Four-tier horizontal architecture (`layout: "tiers"`, `direction: "LR"`) combini
 
 - **Coordinate-free semantic graphs (`schemas/workflow-graph.v1.schema.json`):** Authors and agents describe meaning, never pixel coordinates; deterministic layout guarantees zero wires through nodes across desktop (`1440px`+) and mobile (`390px`).
 - **Multi-altitude focus & zoom:** Clicking a group centers that group on the dotted canvas (`<= 1.0px` center error) with cross-team intersection pathways and smooth cursor-anchored wheel zoom and pan.
+- **Calm monochrome-first design language:** Crisp `#fbfcfe` dot-grid canvas, white hairline `#cfd6df` cards with uppercase `Geist Mono` eyebrows, rounded warm-cream decision diamonds, dashed standby/fallback cards, neutral slate `#8a99ad` wires with uncontained branch labels, obsidian `#17191c` focal stacks, and quiet hairline safety rails and KPI split panels (with a matching dark theme).
 - **Rich flowchart & topology primitives:** Multi-band swimlanes, vertical 1-to-N labeled fan-out manifolds (`arrange: "tracks"` + `manifold` / `collector` buses), 3-column system topology & scheduled routines (`layout: "topology"`, `surface: "focal"`, right-aligned `schedule` badges), decision diamonds, parallel/ensemble gates, dashed external boundaries with return sidecars, safety-net strips, progressive disclosure on click, trace playback, and a declarative bottom KPI dashboard slot.
 - **Legacy diagram adapter:** Lossless `fromPlanDiagramV1` / `toPlanDiagramV1` conversion with `data-note-anchor` parity.
 

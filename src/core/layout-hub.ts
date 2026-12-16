@@ -5,7 +5,7 @@ import type {
   WorkflowNodeV1,
   WorkflowViewV1,
 } from '../schema/types.ts';
-import { estimateNodeSize, snap8 } from './metrics.ts';
+import { estimateNodeSize, measureTextWidth, snap8 } from './metrics.ts';
 
 export interface HubLayoutResult {
   nodes: PlacedNode[];
@@ -68,36 +68,35 @@ export function buildHubLayout(
     byId.set(pn.id, pn);
   };
 
+  // Leave a label channel between adjacent cards and clear the tallest row.
+  const sizes = satellites.map((node) => estimateNodeSize(node, { compact }));
+  const labelGap = Math.max(40, ...view.edges.map((e) => measureTextWidth(e.label ?? '', 11, true) + 24));
+  const colGap = Math.max(232, ...sizes.map((sz) => sz.w + labelGap));
+  const rowStep = Math.max(120, ...sizes.map((sz) => sz.h + 32));
+  const rowGapY = Math.max(compact ? 0 : 176, (cSize.h + rowStep) / 2 + 24);
   if (compact) {
-    // Compact (< 640px): center at (0, 0), children in 2-column vertical spine below
-    const colOffset = 104;
-    const startY = cSize.h / 2 + 88;
-    const rowStep = 112;
+    // Balance two-column rows around the fixed origin to use both halves of the screen.
+    const topRows = Math.ceil(satellites.length / 4);
     satellites.forEach((sat, idx) => {
-      const col = idx % 2;
-      const row = Math.floor(idx / 2);
-      const isLastSingle = idx === satellites.length - 1 && satellites.length % 2 === 1;
-      const cx = isLastSingle ? 0 : col === 0 ? -colOffset : colOffset;
-      const cy = startY + row * rowStep;
+      const row = Math.floor(idx / 2) - topRows;
+      const cx = idx % 2 ? colGap / 2 : idx + 1 === satellites.length ? 0 : -colGap / 2;
+      const cy = row < 0 ? -rowGapY + (row + 1) * rowStep : rowGapY + row * rowStep;
       placeAtCenter(sat, cx, cy);
     });
   } else {
-    // Desktop: symmetric wings/rows around (0, 0) leaving clear center corridor
     const n = satellites.length;
-    const colGap = 232;
-    const rowGapY = 176;
-    const flankX = 336;
+    const flankX = Math.max(336, colGap);
 
     if (n <= 4) {
       // Bilateral left/right
       const leftCount = Math.ceil(n / 2);
       const rightCount = n - leftCount;
       for (let i = 0; i < leftCount; i++) {
-        const y = (i - (leftCount - 1) / 2) * 120;
+        const y = (i - (leftCount - 1) / 2) * rowStep;
         placeAtCenter(satellites[i], -flankX, y);
       }
       for (let i = 0; i < rightCount; i++) {
-        const y = (i - (rightCount - 1) / 2) * 120;
+        const y = (i - (rightCount - 1) / 2) * rowStep;
         placeAtCenter(satellites[leftCount + i], flankX, y);
       }
     } else if (n <= 8) {
@@ -136,11 +135,11 @@ export function buildHubLayout(
       });
       const outerFlankX = Math.max(flankX, 1.5 * colGap + 128);
       leftFlank.forEach((sat, i) => {
-        const y = (i - (leftFlank.length - 1) / 2) * 116;
+        const y = (i - (leftFlank.length - 1) / 2) * rowStep;
         placeAtCenter(sat, -outerFlankX, y);
       });
       rightFlank.forEach((sat, i) => {
-        const y = (i - (rightFlank.length - 1) / 2) * 116;
+        const y = (i - (rightFlank.length - 1) / 2) * rowStep;
         placeAtCenter(sat, outerFlankX, y);
       });
 
@@ -148,7 +147,7 @@ export function buildHubLayout(
         const rowSign = i % 2 === 0 ? -1 : 1;
         const idxInRow = Math.floor(i / 2);
         const x = (idxInRow - Math.floor((overflow.length - 1) / 4)) * colGap;
-        placeAtCenter(sat, x, rowSign * (rowGapY + 128));
+        placeAtCenter(sat, x, rowSign * (rowGapY + rowStep));
       });
     }
   }
@@ -234,68 +233,13 @@ export function buildHubLayout(
     const finalLeft = collapseSide(leftItems, 'left');
     const finalRight = collapseSide(rightItems, 'right');
 
-    let minX = Infinity;
-    let maxX = -Infinity;
-    let maxY = -Infinity;
-    for (const p of placed) {
-      if (p.rect.x < minX) minX = p.rect.x;
-      if (p.rect.x + p.rect.w > maxX) maxX = p.rect.x + p.rect.w;
-      if (p.rect.y + p.rect.h > maxY) maxY = p.rect.y + p.rect.h;
-    }
+    const minX = Math.min(...placed.map((p) => p.rect.x));
+    const maxX = Math.max(...placed.map((p) => p.rect.x + p.rect.w));
+    const minY = Math.min(...placed.map((p) => p.rect.y));
+    const maxY = Math.max(...placed.map((p) => p.rect.y + p.rect.h));
 
     const placeRail = (items: typeof leftItems, side: 'left' | 'right') => {
-      if (items.length === 0) return;
-      if (compact) {
-        // Place portals cleanly below satellites on compact screens
-        const baseY = maxY + 64 + (side === 'right' && finalLeft.length > 0 ? finalLeft.length * 64 + 16 : 0);
-        items.forEach((item, idx) => {
-          const rep = item.intersections[0];
-          const pNode: WorkflowNodeV1 = {
-            id: item.id,
-            kind: 'portal',
-            label: item.label,
-            summary: item.summary,
-            tone: rep.tone ?? 'neutral',
-            drill_to: { target: rep.remote_ref },
-            detail: rep.detail,
-          };
-          const sz = estimateNodeSize(pNode, { compact: true });
-          const rect = {
-            x: snap8(-sz.w / 2),
-            y: snap8(baseY + idx * 64),
-            w: sz.w,
-            h: sz.h,
-          };
-          placed.push({
-            id: pNode.id,
-            node: pNode,
-            rect,
-            cx: rect.x + rect.w / 2,
-            cy: rect.y + rect.h / 2,
-            isPortal: true,
-            portalMeta: {
-              direction: rep.direction,
-              remoteRef: rep.remote_ref,
-              remoteGroupLabel: rep.remote_group_label,
-              remoteUnitLabel: rep.remote_unit_label,
-              intersections: item.intersections,
-              bundledCount: item.bundledCount,
-            },
-          });
-          const targetLocal = item.bundledCount ? centerNode.id : rep.local_node_id;
-          intersectionBindings.push({
-            portalNodeId: pNode.id,
-            localNodeId: targetLocal,
-            intersection: rep,
-            bundledCount: item.bundledCount,
-          });
-        });
-        return;
-      }
-
-      const railX = side === 'left' ? minX - 184 : maxX + 184;
-      const stepY = 76;
-      items.forEach((item, idx) => {
+      const cards = items.map((item) => {
         const rep = item.intersections[0];
         const pNode: WorkflowNodeV1 = {
           id: item.id,
@@ -306,14 +250,14 @@ export function buildHubLayout(
           drill_to: { target: rep.remote_ref },
           detail: rep.detail,
         };
-        const sz = estimateNodeSize(pNode, { compact: false });
-        const cy = (idx - (items.length - 1) / 2) * stepY;
-        const rect = {
-          x: snap8(railX - sz.w / 2),
-          y: snap8(cy - sz.h / 2),
-          w: sz.w,
-          h: sz.h,
-        };
+        return { item, rep, pNode, ...estimateNodeSize(pNode, { compact }) };
+      });
+      const railX = side === 'left' ? minX - 184 : maxX + 184;
+      const railHeight = cards.reduce((sum, card) => sum + card.h + 24, -24);
+      let y = compact ? (side === 'left' ? minY - railHeight - 48 : maxY + 48) : -railHeight / 2;
+      for (const { item, rep, pNode, w, h } of cards) {
+        const rect = { x: snap8((compact ? 0 : railX) - w / 2), y: snap8(y), w, h };
+        y += h + 24;
         placed.push({
           id: pNode.id,
           node: pNode,
@@ -338,7 +282,7 @@ export function buildHubLayout(
           intersection: rep,
           bundledCount: item.bundledCount,
         });
-      });
+      }
     };
 
     placeRail(finalLeft, 'left');

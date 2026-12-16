@@ -10,7 +10,7 @@ import type {
   WorkflowViewV1,
   WorkflowZoneV1,
 } from '../schema/types.ts';
-import { estimateGuardSize, estimateNodeSize, snap8 } from './metrics.ts';
+import { estimateGuardSize, estimateNodeSize, measureTextWidth, snap8 } from './metrics.ts';
 
 export interface FlowLayoutResult {
   zones: PlacedZone[];
@@ -50,6 +50,22 @@ function layoutZoneContents(
   const gapY = 32;
 
   const nodeSet = new Set(nodes.map((n) => n.id));
+  // Labels sit above straight spans, with space at each end for the arrow and corners.
+  const gapAfter = new Map<string, number>();
+  for (const { from, to, label } of view.edges) {
+    if (label && nodeSet.has(from) && nodeSet.has(to)) {
+      gapAfter.set(from, Math.max(gapX, gapAfter.get(from) ?? 0, measureTextWidth(label, 11, true) + 24));
+    }
+  }
+  for (const bus of view.buses ?? []) {
+    for (const id of bus.sources) {
+      for (const target of bus.targets) {
+        if (target.label && nodeSet.has(id) && nodeSet.has(target.id)) {
+          gapAfter.set(id, Math.max(gapAfter.get(id) ?? 0, measureTextWidth(target.label, 11, true) + 56));
+        }
+      }
+    }
+  }
   const authoredIndex = new Map(nodes.map((n, i) => [n.id, i]));
   const sizes = new Map<string, { w: number; h: number }>();
   const guardSizes = new Map<string, { w: number; h: number }>();
@@ -94,7 +110,7 @@ function layoutZoneContents(
           });
           slotH += 12 + gSz.h;
         }
-        curX += sz.w + gapX;
+        curX += sz.w + (n === slice.at(-1) ? gapX : gapAfter.get(n.id) ?? gapX);
         if (slotH > rowH) rowH = slotH;
       }
       const rowW = curX - gapX + padX;
@@ -236,9 +252,9 @@ function layoutZoneContents(
         }
       }
 
-      const trackGapX = 48;
+      const trackGapX = Math.max(48, ...tracks.flat().map((id) => gapAfter.get(id) ?? 0));
       const trackGapY = 20;
-      const manifoldGapX = 184;
+      const manifoldGapX = Math.max(184, gapAfter.get(routerId) ?? 0);
       const collectorGapX = 64;
 
       const trackNaturalWidths = tracks.map((chain) =>
@@ -379,6 +395,62 @@ function layoutZoneContents(
     cols[rank.get(n.id) ?? 0].push(n.id);
   }
 
+  // In a single path, keep a terminal fallback beside its decision instead of
+  // pushing the rest of the path off-axis. Fold the path in pairs on compact screens.
+  const nodeMap = new Map(nodes.map((n) => [n.id, n]));
+  if (!view.zones?.length && !view.buses?.length && !guardSizes.size && cols[0].length === 1) {
+    const primary = [cols[0][0]];
+    const branches = new Map<string, string>();
+    for (const col of cols.slice(1)) {
+      const prev = primary.at(-1)!;
+      if (col.length > 2 || col.some((id) => rev.get(id)!.length !== 1 || rev.get(id)![0] !== prev)) break;
+      if (col.length === 2) {
+        if (nodeMap.get(prev)!.kind !== 'decision') break;
+        const alt = col.find((id) => !fwd.get(id)!.length && (
+          nodeMap.get(id)!.standby || nodeMap.get(id)!.tone === 'negative' ||
+          view.edges.some((e) => e.from === prev && e.to === id && (e.kind === 'fallback' || e.tone === 'negative'))
+        ));
+        if (!alt) break;
+        branches.set(prev, alt);
+        primary.push(col.find((id) => id !== alt)!);
+      } else primary.push(col[0]);
+    }
+
+    if (primary.length + branches.size === nodes.length && (compact || branches.size)) {
+      const cellW = Math.max(...nodes.map((n) => sizes.get(n.id)!.w));
+      const gutter = Math.max(compact ? 56 : 88, ...gapAfter.values());
+      const place = (id: string, col: number, cy: number) => {
+        const { w, h } = sizes.get(id)!;
+        const x = padX + col * (cellW + gutter) + (cellW - w) / 2;
+        localNodes.push({ node: nodeMap.get(id)!, x, y: cy - h / 2, w, h });
+      };
+      if (compact) {
+        let col = 0;
+        let y = padTop;
+        for (let i = 0; i < primary.length; i++) {
+          const id = primary[i];
+          const paired = !branches.has(id) && primary[i + 1] && !branches.has(primary[i + 1]);
+          const other = branches.get(id) ?? (paired ? primary[++i] : null);
+          const rowH = Math.max(sizes.get(id)!.h, other ? sizes.get(other)!.h : 0);
+          place(id, col, y + rowH / 2);
+          if (other) place(other, 1 - col, y + rowH / 2);
+          if (paired) col = 1 - col;
+          y += rowH + gapY;
+        }
+      } else {
+        const cy = padTop + Math.max(...primary.map((id) => sizes.get(id)!.h)) / 2;
+        primary.forEach((id, i) => {
+          place(id, i, cy);
+          const alt = branches.get(id);
+          if (alt) place(alt, i, cy + (sizes.get(id)!.h + sizes.get(alt)!.h) / 2 + 40);
+        });
+      }
+      const width = Math.max(...localNodes.map((n) => n.x + n.w)) + padX;
+      const height = Math.max(...localNodes.map((n) => n.y + n.h)) + padBottom;
+      return { zone, width, height, headerHeight, localNodes, localGuards, localStrips };
+    }
+  }
+
   // 4 barycenter sweeps with authored-order tie breaking
   const posInCol = new Map<string, number>();
   const syncPositions = () => {
@@ -426,7 +498,6 @@ function layoutZoneContents(
   });
 
   const maxColH = Math.max(88, ...colHeights);
-  const nodeMap = new Map(nodes.map((n) => [n.id, n]));
   let curX = padX;
 
   cols.forEach((col, cIdx) => {
@@ -455,7 +526,7 @@ function layoutZoneContents(
       }
       curY += gapY;
     }
-    curX += cw + gapX;
+    curX += cw + (cIdx === cols.length - 1 ? gapX : Math.max(gapX, ...col.map((id) => gapAfter.get(id) ?? 0)));
   });
 
   const contentW = Math.max(300, curX - gapX + padX);
@@ -606,8 +677,8 @@ export function buildFlowLayout(
     const byId = new Map(placedNodes.map((n) => [n.id, n]));
     const rightX = 24 + fullWidth + 64;
     const leftX = -220;
-    let leftIdx = 0;
-    let rightIdx = 0;
+    let nextLeft = 0;
+    let nextRight = compact ? curY : 0;
 
     for (const ix of view.intersections) {
       const local = byId.get(ix.local_node_id);
@@ -622,21 +693,11 @@ export function buildFlowLayout(
         detail: ix.detail,
       };
       const sz = estimateNodeSize(pNode, { compact });
-      let px: number;
-      let py: number;
-      if (compact) {
-        px = 24;
-        py = curY + (leftIdx + rightIdx) * 64;
-        rightIdx++;
-      } else if (isLeft) {
-        px = snap8(leftX);
-        py = snap8((local?.cy ?? 80) - sz.h / 2 + leftIdx * 64);
-        leftIdx++;
-      } else {
-        px = snap8(rightX);
-        py = snap8((local?.cy ?? 80) - sz.h / 2 + rightIdx * 64);
-        rightIdx++;
-      }
+      const px = compact ? 24 : snap8(isLeft ? leftX : rightX);
+      const targetY = compact ? nextRight : (local?.cy ?? 80) - sz.h / 2;
+      const py = snap8(Math.max(targetY, isLeft ? nextLeft : nextRight));
+      if (isLeft) nextLeft = py + sz.h + 24;
+      else nextRight = py + sz.h + 24;
       const rect = { x: px, y: py, w: sz.w, h: sz.h };
       placedNodes.push({
         id: pNode.id,

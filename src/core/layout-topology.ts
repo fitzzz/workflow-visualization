@@ -202,11 +202,12 @@ export function buildTopologyLayout(
       const zoneExtraH = blks.length === 1 ? extraH : idx === blks.length - 1 ? extraH : 0;
       const finalH = snap8(blk.height + zoneExtraH);
 
-      // Distribute modest breathing space evenly between stacked nodes when a single zone stretches
-      const extraPerGap =
-        blks.length === 1 && blk.localNodes.length > 1 && zoneExtraH > 0
-          ? Math.min(20, Math.floor(zoneExtraH / (blk.localNodes.length - 1)))
-          : 0;
+      // Share surplus height between the cards and their gaps. This aligns
+      // the bottoms of unequal stacks without stretching decision diamonds.
+      const count = blk.localNodes.length;
+      const spread = blks.length === 1 && count > 1 && !blk.localNodes.some((n) => n.node.kind === 'decision');
+      const extraPerCard = spread ? Math.floor(zoneExtraH / (count * 2 - 1)) : 0;
+      const extraPerGap = spread ? (zoneExtraH - count * extraPerCard) / (count - 1) : 0;
 
       placedZones.push({
         id: blk.zone.id,
@@ -216,8 +217,8 @@ export function buildTopologyLayout(
       });
 
       blk.localNodes.forEach((ln, nIdx) => {
-        const yOff = nIdx * extraPerGap;
-        const rect = { x: curX + ln.x, y: curY + ln.y + yOff, w: ln.w, h: ln.h };
+        const yOff = Math.round(nIdx * (extraPerCard + extraPerGap));
+        const rect = { x: curX + ln.x, y: curY + ln.y + yOff, w: ln.w, h: ln.h + extraPerCard };
         placedNodes.push({
           id: ln.node.id,
           node: ln.node,
@@ -227,7 +228,7 @@ export function buildTopologyLayout(
         });
       });
 
-      const stripShift = blk.localNodes.length > 1 ? (blk.localNodes.length - 1) * extraPerGap : 0;
+      const stripShift = spread ? zoneExtraH : 0;
       for (const ls of blk.localStrips) {
         placedStrips.push({
           id: ls.strip.id,
