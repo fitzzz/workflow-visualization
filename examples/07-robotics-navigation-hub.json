@@ -147,7 +147,7 @@
       "panel": {
         "slot": "nav-kpis",
         "entity_ref": "vector:navigation",
-        "default_canvas_ratio": 0.58,
+        "default_canvas_ratio": 0.68,
         "kpis": [
           { "id": "solve-p99", "label": "Path Solve P99", "unit": "duration", "window": "15m", "good": "down", "default_display": "11ms", "targets": ["nav-astar"] },
           { "id": "deadlocks-24h", "label": "Deadlocks Resolved", "unit": "count", "window": "24h", "good": "down", "ceiling": 5, "default_display": "1", "targets": ["nav-recovery"] },

@@ -87,9 +87,17 @@ async function runViewportChecks(browser, url, viewport, label) {
     const metrics = await page.evaluate(() => {
       const { report, camera } = window.__WV_CONTROLLER.getState();
       const clipped = [];
+      const unexpectedTitles = [];
       for (const card of document.querySelectorAll('[data-wv-node]')) {
         const box = card.getBoundingClientRect();
         const id = card.getAttribute('data-wv-node');
+        const kind = card.dataset.kind;
+        const title = getComputedStyle(card.querySelector('.wv-node-label'));
+        const size = kind === 'hub' ? '15px' : '13.5px';
+        const weight = kind === 'hub' ? '600' : kind === 'decision' ? '520' : '575';
+        if (title.fontSize !== size || title.fontWeight !== weight) {
+          unexpectedTitles.push([id, title.fontSize, title.fontWeight]);
+        }
         for (const row of card.querySelectorAll('.wv-node-label, .wv-node-eyebrow, .wv-node-summary, .wv-node-schedule, .wv-badge, .wv-live-badge, .wv-member-chip')) {
           const r = row.getBoundingClientRect();
           if (r.left < box.left || r.top < box.top || r.right > box.right || r.bottom > box.bottom ||
@@ -107,9 +115,15 @@ async function runViewportChecks(browser, url, viewport, label) {
         overlaps: report.overlappingSegments,
         jogs: report.microJogs,
         clipped,
+        unexpectedTitles,
+        mixedCaseEdges: [...document.querySelectorAll('.wv-edge-pill')]
+          .filter((el) => getComputedStyle(el).textTransform !== 'uppercase')
+          .map((el) => el.textContent),
       };
     });
     assert.deepEqual(metrics.clipped, [], `[${label}/${stage}] Card text outside its bounds`);
+    assert.deepEqual(metrics.unexpectedTitles, [], `[${label}/${stage}] Unexpected card typography`);
+    assert.deepEqual(metrics.mixedCaseEdges, [], `[${label}/${stage}] Edge labels must be uppercase`);
     assert.equal(metrics.wires, 0, `[${label}/${stage}] Wire through a card`);
     assert.equal(metrics.overlaps, 0, `[${label}/${stage}] Overlapping wire segments`);
     assert.equal(metrics.jogs, 0, `[${label}/${stage}] Micro-jog wire kinks`);
@@ -178,7 +192,8 @@ async function runViewportChecks(browser, url, viewport, label) {
   assert.equal(await page.locator('[data-wv-node="canary-shadow"] .wv-node-eyebrow').textContent(), 'STANDBY');
 
   const typography = await page.evaluate(() =>
-    ['.wv-node-eyebrow', '[data-kind="trigger"] .wv-node-label', '[data-kind="decision"] .wv-node-label', '.wv-edge-pill']
+    ['.wv-node-eyebrow', '[data-kind="trigger"] .wv-node-label', '[data-kind="decision"] .wv-node-label',
+      '.wv-edge-pill', '.wv-zone-header', '.wv-zone-note', '.wv-zoom-readout', '.wv-btn', '.wv-kpi-value']
       .map((selector) => {
         const style = getComputedStyle(document.querySelector(selector));
         return [style.fontFamily.split(',')[0].replaceAll('"', ''), style.fontSize, style.fontWeight];
@@ -187,9 +202,14 @@ async function runViewportChecks(browser, url, viewport, label) {
   const compact = (await page.locator('.wv-root').getAttribute('data-size')) === 'compact';
   assert.deepEqual(typography, [
     ['Geist Mono', compact ? '9.5px' : '10px', '500'],
-    ['Inter Variable', '13.5px', compact ? '530' : '575'],
-    ['Inter Variable', '13.5px', '505'],
-    ['Geist Mono', compact ? '9.5px' : '10.5px', '520'],
+    ['Inter Variable', '13.5px', '575'],
+    ['Inter Variable', '13.5px', '520'],
+    ['Geist Mono', compact ? '9.5px' : '10px', '520'],
+    ['Geist Mono', '11.5px', '550'],
+    ['Inter Variable', '11.5px', '400'],
+    ['Geist Mono', '11.5px', '500'],
+    ['Inter Variable', '12px', '500'],
+    ['Geist Mono', compact ? '18px' : '20px', '550'],
   ], `[${label}] Unexpected workflow typography`);
 
   // 3. Click decision diamond -> Inspector opens

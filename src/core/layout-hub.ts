@@ -92,7 +92,7 @@ export function buildHubLayout(
 
   // Leave a generous label and multi-lane routing channel between adjacent cards and rows.
   const sizes = satellites.length > 0 ? satellites.map(getSatSize) : rawSatSizes;
-  const labelGap = Math.max(48, ...view.edges.map((e) => measureTextWidth(e.label ?? '', 11, true) + 28));
+  const labelGap = Math.max(48, ...view.edges.map((e) => measureTextWidth(e.label?.toUpperCase() ?? '', 10, true, 0.05) + 28));
   const maxSatH = Math.max(80, ...sizes.map((sz) => sz.h));
   const colGap = snap16Up(Math.max(compact ? 224 : 248, ...sizes.map((sz) => sz.w + (compact ? 48 : labelGap))));
   const rowStep = snap16Up(Math.max(compact ? 112 : 128, maxSatH + (compact ? 36 : 40)));

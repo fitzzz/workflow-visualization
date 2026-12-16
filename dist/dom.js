@@ -1,10 +1,6 @@
 // src/core/camera.ts
-function getFitScaleCap(sizeClass) {
-  if (sizeClass === "compact")
-    return 1;
-  if (sizeClass === "wide")
-    return 1.35;
-  return 1.25;
+function getFitScaleCap(_sizeClass) {
+  return 1;
 }
 function getZoomBounds(fitScale) {
   return {
@@ -74,18 +70,21 @@ function centerCameraOnPoint(worldPoint, scale, viewport) {
 // src/core/metrics.ts
 var NARROW = new Set(["i", "l", "I", "!", ".", ",", ":", ";", "|", "'", "`", "j", "t", "f", "r"]);
 var WIDE = new Set(["m", "w", "M", "@", "%", "&", "Q", "O", "G", "D", "H", "N", "U"]);
+var BODY_SIZE = 11.5;
+var BODY_LINE_HEIGHT = BODY_SIZE * 1.38;
 function snap8(value) {
   return Math.round(value / 8) * 8;
 }
-function measureTextWidth(text, fontSize = 13, mono = false) {
+function measureTextWidth(text, fontSize = 13, mono = false, trackingEm = 0) {
   if (!text)
     return 0;
   let units = 0;
   for (const ch of text) {
+    units += trackingEm;
     if (ch >= "⺀")
       units += 1;
     else if (mono)
-      units += 0.62;
+      units += 0.6;
     else if (ch === "W")
       units += 1;
     else if (ch === " ")
@@ -101,12 +100,12 @@ function measureTextWidth(text, fontSize = 13, mono = false) {
   }
   return Math.ceil(units * fontSize);
 }
-function wrapTextLines(text, maxWidth, fontSize = 13, mono = false) {
+function wrapTextLines(text, maxWidth, fontSize = 13, mono = false, trackingEm = 0) {
   const lines = [];
   let current = "";
   for (const word of text.split(/\s+/).filter(Boolean)) {
     const candidate = current ? `${current} ${word}` : word;
-    if (measureTextWidth(candidate, fontSize, mono) <= maxWidth) {
+    if (measureTextWidth(candidate, fontSize, mono, trackingEm) <= maxWidth) {
       current = candidate;
       continue;
     }
@@ -114,7 +113,7 @@ function wrapTextLines(text, maxWidth, fontSize = 13, mono = false) {
       lines.push(current);
     current = "";
     for (const ch of word) {
-      if (current && measureTextWidth(current + ch, fontSize, mono) > maxWidth) {
+      if (current && measureTextWidth(current + ch, fontSize, mono, trackingEm) > maxWidth) {
         lines.push(current);
         current = "";
       }
@@ -130,7 +129,8 @@ function chipHeight(labels, width, members = false) {
   let used = 0;
   let rowH = 0;
   for (const label of labels) {
-    const w = measureTextWidth(label, 10, true) + 12;
+    const text = label.toUpperCase();
+    const w = measureTextWidth(text, 10, true, 0.06) + 12;
     const gap = used ? members ? 16 : 4 : 0;
     if (used && used + gap + w > width) {
       height += rowH + 4;
@@ -138,7 +138,7 @@ function chipHeight(labels, width, members = false) {
       rowH = 0;
     }
     used += (used ? gap : 0) + w;
-    rowH = Math.max(rowH, 4 + 13 * wrapTextLines(label, width - 12, 10, true).length);
+    rowH = Math.max(rowH, 4 + 13 * wrapTextLines(text, width - 12, 10, true, 0.06).length);
   }
   return height + rowH;
 }
@@ -146,9 +146,11 @@ function estimateNodeSize(node, opts) {
   const compact = !!opts?.compact;
   const hub = node.kind === "hub" || opts?.isHubCenter;
   const decision = node.kind === "decision";
-  const labelW = measureTextWidth(node.label, 13.5);
+  const labelSize = node.kind === "hub" ? 15 : 13.5;
+  const labelLineHeight = labelSize * (node.kind === "hub" ? 1.25 : decision ? 1.32 : 1.28);
+  const labelW = measureTextWidth(node.label, labelSize);
   const visualW = node.visual_key ? 28 : 0;
-  const scheduleW = node.schedule ? measureTextWidth(node.schedule, 10.5, true) : 0;
+  const scheduleW = node.schedule ? measureTextWidth(node.schedule, BODY_SIZE, true) : 0;
   let w;
   if (decision) {
     w = snap8(Math.max(compact ? 152 : 176, Math.min(224, labelW + 72)));
@@ -170,11 +172,11 @@ function estimateNodeSize(node, opts) {
   const innerW = decision ? Math.floor(w * 0.66) : w - 28;
   const headW = innerW - visualW;
   const schedule = Math.min(scheduleW, headW * 0.48);
-  const labelLines = wrapTextLines(node.label, headW - (schedule ? schedule + 8 : 0), 13.5);
-  const scheduleLines = node.schedule ? wrapTextLines(node.schedule, schedule, 10.5, true).length : 0;
-  let contentH = Math.max(labelLines.length * 17.28, scheduleLines * 15, visualW ? 20 : 0);
+  const labelLines = wrapTextLines(node.label, headW - (schedule ? schedule + 8 : 0), labelSize);
+  const scheduleLines = node.schedule ? wrapTextLines(node.schedule, schedule, BODY_SIZE, true).length : 0;
+  let contentH = Math.max(labelLines.length * labelLineHeight, scheduleLines * BODY_LINE_HEIGHT, visualW ? 20 : 0);
   if (node.summary && !decision) {
-    contentH += 3 + wrapTextLines(node.summary, innerW, 11.5).length * 15;
+    contentH += 3 + wrapTextLines(node.summary, innerW, BODY_SIZE).length * BODY_LINE_HEIGHT;
   }
   if (node.kind === "ensemble" && node.members?.length) {
     contentH += 5 + chipHeight(node.members, innerW, true);
@@ -188,13 +190,13 @@ function estimateNodeSize(node, opts) {
     badges.push("Open →");
   if (badges.length)
     contentH += 5 + chipHeight(badges, innerW);
-  const h = decision ? Math.max(compact ? 96 : 120, 2 * contentH + 24) : Math.max(hub ? 88 : compact ? 64 : 76, 18 + 14 + 5 + contentH);
+  const h = decision ? Math.max(compact ? 96 : 120, 2 * contentH + 24) : Math.max(hub ? 88 : compact ? 64 : 76, 18 + 14.5 + 5 + contentH);
   return { w, h: Math.ceil(h / 8) * 8 };
 }
 function estimateGuardSize(label, items, width) {
-  const title = wrapTextLines(`${label} (${items.length})`, width - 20, 10, true).length;
-  const lines = items.reduce((n, item) => n + wrapTextLines(item, width - 33, 10.5).length, 0);
-  return { w: snap8(width), h: Math.ceil((17 + title * 14 + lines * 14.2) / 8) * 8 };
+  const title = wrapTextLines(`${label.toUpperCase()} (${items.length})`, width - 20, 10, true, 0.06).length;
+  const lines = items.reduce((n, item) => n + wrapTextLines(item, width - 33, BODY_SIZE).length, 0);
+  return { w: snap8(width), h: Math.ceil((17 + title * 14 + lines * BODY_LINE_HEIGHT) / 8) * 8 };
 }
 
 // src/core/layout-flow.ts
@@ -209,14 +211,16 @@ function layoutZoneContents(zone, nodes, view, zoneStrips, compact) {
   const gapAfter = new Map;
   for (const { from, to, label } of view.edges) {
     if (label && nodeSet.has(from) && nodeSet.has(to)) {
-      gapAfter.set(from, Math.max(gapX, gapAfter.get(from) ?? 0, measureTextWidth(label, 11, true) + 24));
+      const pillWidth = measureTextWidth(label.toUpperCase(), 10, true, 0.05) + 8;
+      gapAfter.set(from, Math.max(gapX, gapAfter.get(from) ?? 0, pillWidth + 20));
     }
   }
   for (const bus of view.buses ?? []) {
     for (const id of bus.sources) {
       for (const target of bus.targets) {
         if (target.label && nodeSet.has(id) && nodeSet.has(target.id)) {
-          gapAfter.set(id, Math.max(gapAfter.get(id) ?? 0, measureTextWidth(target.label, 11, true) + 56));
+          const pillWidth = measureTextWidth(target.label.toUpperCase(), 10, true, 0.05) + 8;
+          gapAfter.set(id, Math.max(gapAfter.get(id) ?? 0, pillWidth + 48));
         }
       }
     }
@@ -852,7 +856,7 @@ function buildHubLayout(view, sizeClass, showIntersections = true) {
     byId.set(pn.id, pn);
   };
   const sizes = satellites.length > 0 ? satellites.map(getSatSize) : rawSatSizes;
-  const labelGap = Math.max(48, ...view.edges.map((e) => measureTextWidth(e.label ?? "", 11, true) + 28));
+  const labelGap = Math.max(48, ...view.edges.map((e) => measureTextWidth(e.label?.toUpperCase() ?? "", 10, true, 0.05) + 28));
   const maxSatH = Math.max(80, ...sizes.map((sz) => sz.h));
   const colGap = snap16Up(Math.max(compact ? 224 : 248, ...sizes.map((sz) => sz.w + (compact ? 48 : labelGap))));
   const rowStep = snap16Up(Math.max(compact ? 112 : 128, maxSatH + (compact ? 36 : 40)));
@@ -2052,7 +2056,7 @@ function routeOrthogonalAStar(startPort, startStub, endStub, endPort, fromSide, 
   ]);
 }
 function placeEdgeLabel(text, tone, pts, placedLabels, obstacles) {
-  const w = measureTextWidth(text, 11, true) + 10;
+  const w = measureTextWidth(text.toUpperCase(), 10, true, 0.05) + 8;
   const h = 16;
   const segs = [];
   for (let i = 0;i < pts.length - 1; i++) {
@@ -2158,11 +2162,11 @@ function routeSceneEdges(params) {
     ...strips.map((s) => ({ id: `__strip_${s.id}`, rect: s.rect }))
   ];
   for (const { id, zone, rect } of zones) {
-    const w = Math.min(rect.w - 20, measureTextWidth(zone.label, 11.5, true) + 24);
+    const w = Math.min(rect.w - 20, measureTextWidth(zone.label.toUpperCase(), 11.5, true, 0.06) + 24);
     const x = rect.x + (zone.surface === "focal" ? (rect.w - w) / 2 : 10);
     obstacles.push({ id: `__header_${id}`, rect: { x, y: rect.y + 8, w, h: 24 } });
     if (zone.note) {
-      const noteW = measureTextWidth(zone.note, 10.5) + 8;
+      const noteW = measureTextWidth(zone.note, 11.5) + 8;
       obstacles.push({
         id: `__note_${id}`,
         rect: { x: rect.x + rect.w - noteW - 10, y: rect.y + 10, w: noteW, h: 20 }
@@ -3359,7 +3363,7 @@ function paintWorld(params) {
       zonesGroup.appendChild(svgEl("rect", {
         x: x + 14,
         y: y + 10,
-        width: Math.min(w - 28, text.length * 7 + 18),
+        width: Math.min(w - 28, Math.ceil(text.length * 7.59) + 18),
         height: 22,
         rx: 5,
         fill: sidecar ? "var(--wv-ink)" : "var(--wv-surface)",
@@ -3367,12 +3371,13 @@ function paintWorld(params) {
       }));
     }
     const header = svgEl("text", {
+      class: "wv-zone-header",
       x: isFocal ? x + w / 2 : x + (tag ? 23 : 14),
       y: y + (tag ? 25 : 23),
       "text-anchor": isFocal ? "middle" : "start",
       fill: isFocal ? "#ffffff" : sidecar ? "var(--wv-bg)" : isBoundary ? "var(--wv-ink)" : "var(--wv-ink-muted)",
-      "font-size": 10.5,
-      "font-weight": 520,
+      "font-size": "var(--wv-fs-body)",
+      "font-weight": 550,
       "font-family": "var(--wv-font-mono)",
       "letter-spacing": "0.06em"
     });
@@ -3380,11 +3385,12 @@ function paintWorld(params) {
     zonesGroup.appendChild(header);
     if (pz.zone.note) {
       const note = svgEl("text", {
+        class: "wv-zone-note",
         x: x + w - 14,
         y: y + (tag ? 25 : 23),
         "text-anchor": "end",
         fill: isFocal ? "#9ba3af" : "var(--wv-ink-muted)",
-        "font-size": 10.5,
+        "font-size": "var(--wv-fs-body)",
         "font-family": "var(--wv-font-sans)"
       });
       note.textContent = pz.zone.note;
@@ -3977,7 +3983,6 @@ function renderInspector(params) {
   if (payload.subtitle || detail?.summary) {
     const p = document.createElement("div");
     p.style.color = "var(--wv-ink-muted)";
-    p.style.lineHeight = "1.45";
     p.textContent = detail?.summary ?? payload.subtitle ?? "";
     container.appendChild(p);
   }
@@ -4117,7 +4122,8 @@ function renderInspector(params) {
     for (const s of detail.source) {
       const li = document.createElement("li");
       li.style.fontFamily = "var(--wv-font-mono)";
-      li.style.fontSize = "10.5px";
+      li.style.fontSize = "var(--wv-fs-body)";
+      li.style.fontWeight = "500";
       li.textContent = s.symbol ? `${s.path} :: ${s.symbol}` : s.path;
       ul.appendChild(li);
     }

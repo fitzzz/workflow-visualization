@@ -342,7 +342,7 @@
       "panel": {
         "slot": "release-kpis",
         "entity_ref": "platform:release-pipeline",
-        "default_canvas_ratio": 0.68,
+        "default_canvas_ratio": 0.75,
         "kpis": [
           { "id": "lead-time", "label": "Median Deploy Time", "unit": "duration", "window": "7d", "good": "down", "default_display": "6m 12s", "targets": ["build-sign", "promote-100"] },
           { "id": "change-fail", "label": "Change Failure Rate", "unit": "percent", "window": "30d", "good": "down", "ceiling": "2.0%", "default_display": "0.8%", "targets": ["canary-healthy", "auto-rollback"] },

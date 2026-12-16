@@ -147,19 +147,21 @@ export function paintWorld(params: PaintWorldParams): void {
     const tag = !isFocal && (isBoundary || sidecar);
     const text = pz.zone.label.toUpperCase();
     if (tag) {
+      // Each tracked Geist Mono header glyph spans 7.59px at the body size.
       zonesGroup.appendChild(svgEl('rect', {
-        x: x + 14, y: y + 10, width: Math.min(w - 28, text.length * 7 + 18), height: 22, rx: 5,
+        x: x + 14, y: y + 10, width: Math.min(w - 28, Math.ceil(text.length * 7.59) + 18), height: 22, rx: 5,
         fill: sidecar ? 'var(--wv-ink)' : 'var(--wv-surface)',
         stroke: sidecar ? 'var(--wv-ink)' : 'var(--wv-border)',
       }));
     }
     const header = svgEl('text', {
+      class: 'wv-zone-header',
       x: isFocal ? x + w / 2 : x + (tag ? 23 : 14),
       y: y + (tag ? 25 : 23),
       'text-anchor': isFocal ? 'middle' : 'start',
       fill: isFocal ? '#ffffff' : sidecar ? 'var(--wv-bg)' : isBoundary ? 'var(--wv-ink)' : 'var(--wv-ink-muted)',
-      'font-size': 10.5,
-      'font-weight': 520,
+      'font-size': 'var(--wv-fs-body)',
+      'font-weight': 550,
       'font-family': 'var(--wv-font-mono)',
       'letter-spacing': '0.06em',
     });
@@ -167,9 +169,10 @@ export function paintWorld(params: PaintWorldParams): void {
     zonesGroup.appendChild(header);
     if (pz.zone.note) {
       const note = svgEl('text', {
+        class: 'wv-zone-note',
         x: x + w - 14, y: y + (tag ? 25 : 23), 'text-anchor': 'end',
         fill: isFocal ? '#9ba3af' : 'var(--wv-ink-muted)',
-        'font-size': 10.5, 'font-family': 'var(--wv-font-sans)',
+        'font-size': 'var(--wv-fs-body)', 'font-family': 'var(--wv-font-sans)',
       });
       note.textContent = pz.zone.note;
       zonesGroup.appendChild(note);
@@ -879,7 +882,6 @@ export function renderInspector(params: {
   if (payload.subtitle || detail?.summary) {
     const p = document.createElement('div');
     p.style.color = 'var(--wv-ink-muted)';
-    p.style.lineHeight = '1.45';
     p.textContent = detail?.summary ?? payload.subtitle ?? '';
     container.appendChild(p);
   }
@@ -1029,7 +1031,8 @@ export function renderInspector(params: {
     for (const s of detail.source) {
       const li = document.createElement('li');
       li.style.fontFamily = 'var(--wv-font-mono)';
-      li.style.fontSize = '10.5px';
+      li.style.fontSize = 'var(--wv-fs-body)';
+      li.style.fontWeight = '500';
       li.textContent = s.symbol ? `${s.path} :: ${s.symbol}` : s.path;
       ul.appendChild(li);
     }

@@ -95,9 +95,9 @@ Serve the repository over any local static HTTP server (for example `python3 -m 
 
 - `npm run build`: Builds `dist/` ESM subpaths, `dist/embed.iife.js`, and self-contained `dist/viewer.html`.
 - `npm test`: Runs Node unit tests across schema validation, deterministic layout/routing, legacy plan adapter, and trace/diff logic.
-- `npm run examples:screenshots`: Renders Retina PNG screenshots for all `examples/*.json` workflows into `examples/screenshots/`.
+- `npm run examples:screenshots` renders every workflow in `examples/*.json` at a 1600px viewport width and 100% canvas zoom. The Retina PNGs in `examples/screenshots/` share the same [six font sizes](.ai/rules/ui-design-language.md#locked-type-scale).
 - `npm run verify:agnosticism`: Enforces core domain agnosticism, zero network calls in `src/`/`styles/`, zero U+2014 em dashes, and `<= 45 KB` gzipped IIFE bundle size.
-- `npm run verify:chromium`: Runs headless Chromium E2E checks across `examples/index.html` at `1440x900` and `390x844`.
+- `npm run verify:chromium` checks rendered typography, card overflow, wire geometry and interactions in `examples/index.html` at `1440x900` and `390x844`.
 - `npm run docs:build`: Regenerates [AGENTS.md](AGENTS.md) and [.ai/rules/index.md](.ai/rules/index.md).
 - `npm run docs:check`: Validates autonomous repository marker, front matter, symlinks, link integrity, and README freshness.
 - `npm run verify`: Runs every verification gate in sequence.

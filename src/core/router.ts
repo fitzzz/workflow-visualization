@@ -774,8 +774,8 @@ function placeEdgeLabel(
   placedLabels: Rect[],
   obstacles: Obstacle[]
 ): RoutedEdgeLabel {
-  // 10.5px monospace, 0.03em tracking and 5px inline padding.
-  const w = measureTextWidth(text, 11, true) + 10;
+  // Reserve the regular uppercase pill, including tracking and 4px on each side.
+  const w = measureTextWidth(text.toUpperCase(), 10, true, 0.05) + 8;
   const h = 16;
 
   // Candidate segments sorted by length descending (prefer straight interior segments)
@@ -908,11 +908,11 @@ export function routeSceneEdges(params: {
 
   // Keep wires and their labels clear of the actual header text and sidecar tags.
   for (const { id, zone, rect } of zones) {
-    const w = Math.min(rect.w - 20, measureTextWidth(zone.label, 11.5, true) + 24);
+    const w = Math.min(rect.w - 20, measureTextWidth(zone.label.toUpperCase(), 11.5, true, 0.06) + 24);
     const x = rect.x + (zone.surface === 'focal' ? (rect.w - w) / 2 : 10);
     obstacles.push({ id: `__header_${id}`, rect: { x, y: rect.y + 8, w, h: 24 } });
     if (zone.note) {
-      const noteW = measureTextWidth(zone.note, 10.5) + 8;
+      const noteW = measureTextWidth(zone.note, 11.5) + 8;
       obstacles.push({
         id: `__note_${id}`,
         rect: { x: rect.x + rect.w - noteW - 10, y: rect.y + 10, w: noteW, h: 20 },

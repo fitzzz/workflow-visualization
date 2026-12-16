@@ -54,14 +54,16 @@ function layoutZoneContents(
   const gapAfter = new Map<string, number>();
   for (const { from, to, label } of view.edges) {
     if (label && nodeSet.has(from) && nodeSet.has(to)) {
-      gapAfter.set(from, Math.max(gapX, gapAfter.get(from) ?? 0, measureTextWidth(label, 11, true) + 24));
+      const pillWidth = measureTextWidth(label.toUpperCase(), 10, true, 0.05) + 8;
+      gapAfter.set(from, Math.max(gapX, gapAfter.get(from) ?? 0, pillWidth + 20));
     }
   }
   for (const bus of view.buses ?? []) {
     for (const id of bus.sources) {
       for (const target of bus.targets) {
         if (target.label && nodeSet.has(id) && nodeSet.has(target.id)) {
-          gapAfter.set(id, Math.max(gapAfter.get(id) ?? 0, measureTextWidth(target.label, 11, true) + 56));
+          const pillWidth = measureTextWidth(target.label.toUpperCase(), 10, true, 0.05) + 8;
+          gapAfter.set(id, Math.max(gapAfter.get(id) ?? 0, pillWidth + 48));
         }
       }
     }

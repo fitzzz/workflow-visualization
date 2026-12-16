@@ -3,6 +3,7 @@ import { createServer } from 'node:http';
 import { existsSync, mkdirSync, readFileSync } from 'node:fs';
 import { dirname, extname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { layoutView } from '../src/core/layout.ts';
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 const pkgRoot = resolve(__dirname, '..');
@@ -18,15 +19,43 @@ const MIME = {
   '.woff2': 'font/woff2',
 };
 
+// Every example renders at one uniform 1600px width and exact 100% canvas scale so box typography
+// stays visually identical across every screenshot in the GitHub gallery.
+const UNIFORM_WIDTH = 1600;
+
 const EXAMPLES = [
-  { docId: 'robotics-fleet-hub', slug: '01-robotics-fleet-hub', waitSelector: '[data-wv-node="flight-control-core"]', height: 820 },
-  { docId: 'cicd-release-pipeline', slug: '02-cicd-release-pipeline', waitSelector: '[data-wv-node="policy-gate"]', height: 1040 },
-  { docId: 'streaming-topology-routines', slug: '03-streaming-topology-routines', waitSelector: '[data-wv-node="core-orchestrator"]', height: 860 },
-  { docId: 'support-inbox-manifold', slug: '04-support-inbox-manifold', waitSelector: '[data-wv-node="sup-classify"]', height: 880 },
-  { docId: 'clinical-triage-flow', slug: '05-clinical-triage-flow', waitSelector: '[data-wv-node="med-red-flag"]', height: 860 },
-  { docId: 'payments-architecture-tiers', slug: '06-payments-architecture-tiers', waitSelector: '[data-wv-node="double-entry-ledger"]', height: 680 },
-  { docId: 'robotics-navigation-hub', slug: '07-robotics-navigation-hub', waitSelector: '[data-wv-node="nav-hub"]', height: 920 },
+  { file: '01-robotics-fleet-hub.json', docId: 'robotics-fleet-hub', slug: '01-robotics-fleet-hub', waitSelector: '[data-wv-node="flight-control-core"]' },
+  { file: '02-cicd-release-pipeline.json', docId: 'cicd-release-pipeline', slug: '02-cicd-release-pipeline', waitSelector: '[data-wv-node="policy-gate"]' },
+  { file: '03-streaming-topology-routines.json', docId: 'streaming-topology-routines', slug: '03-streaming-topology-routines', waitSelector: '[data-wv-node="core-orchestrator"]' },
+  { file: '04-support-inbox-manifold.json', docId: 'support-inbox-manifold', slug: '04-support-inbox-manifold', waitSelector: '[data-wv-node="sup-classify"]' },
+  { file: '05-clinical-triage-flow.json', docId: 'clinical-triage-flow', slug: '05-clinical-triage-flow', waitSelector: '[data-wv-node="med-red-flag"]' },
+  { file: '06-payments-architecture-tiers.json', docId: 'payments-architecture-tiers', slug: '06-payments-architecture-tiers', waitSelector: '[data-wv-node="double-entry-ledger"]' },
+  { file: '07-robotics-navigation-hub.json', docId: 'robotics-navigation-hub', slug: '07-robotics-navigation-hub', waitSelector: '[data-wv-node="nav-hub"]' },
 ];
+
+function computeExact100ViewportHeight(file) {
+  const doc = JSON.parse(readFileSync(join(pkgRoot, 'examples', file), 'utf8'));
+  const view = doc.views[doc.root_view];
+  const scene = layoutView(view, { sizeClass: 'regular', containerWidth: UNIFORM_WIDTH, showIntersections: true });
+  const fitH = scene.centerOrigin
+    ? Math.max(Math.abs(scene.bounds.minY - scene.centerOrigin.y), Math.abs(scene.bounds.maxY - scene.centerOrigin.y)) * 2
+    : scene.bounds.height;
+
+  const embedChrome = 30; // 14px top/bottom stage padding + 2px frame border
+  const toolbarH = 48;
+  const canvasPadY = 64; // 28px top/bottom fit padding + 8px breathing room
+  const hasSafety = (view.strips ?? []).some((s) => !s.zone_id);
+  const safetyH = hasSafety ? 52 : 0;
+  const legendH = 36;
+  const neededCanvasPaneH = Math.ceil(toolbarH + fitH + canvasPadY + safetyH + legendH);
+
+  if (view.panel) {
+    const ratio = view.panel.default_canvas_ratio ?? 0.56;
+    const splitTotal = Math.ceil(neededCanvasPaneH / ratio);
+    return embedChrome + Math.max(splitTotal, neededCanvasPaneH + 300);
+  }
+  return embedChrome + neededCanvasPaneH;
+}
 
 async function loadPlaywright() {
   const candidates = [];
@@ -83,8 +112,9 @@ async function main() {
     });
 
     for (const ex of EXAMPLES) {
+      const height = computeExact100ViewportHeight(ex.file);
       const context = await browser.newContext({
-        viewport: { width: 1400, height: ex.height },
+        viewport: { width: UNIFORM_WIDTH, height },
         deviceScaleFactor: 2,
       });
       const page = await context.newPage();
@@ -92,10 +122,14 @@ async function main() {
       await page.waitForSelector(ex.waitSelector);
       await page.evaluate(() => document.fonts.ready);
       await page.waitForTimeout(200);
+      const zoomPct = await page.evaluate(() => Math.round(window.__WV_CONTROLLER.getState().camera.scale * 100));
+      if (zoomPct !== 100) {
+        throw new Error(`Expected 100% scale for ${ex.slug} at ${UNIFORM_WIDTH}x${height}, got ${zoomPct}%`);
+      }
       const outPath = join(outDir, `${ex.slug}.png`);
       await page.screenshot({ path: outPath });
       await context.close();
-      console.log(`Captured ${outPath}`);
+      console.log(`Captured ${outPath} (${UNIFORM_WIDTH}x${height} @ ${zoomPct}%)`);
     }
   } finally {
     if (browser) await browser.close();

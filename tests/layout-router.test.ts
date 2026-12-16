@@ -310,3 +310,33 @@ test('hub center spines stay razor-straight and perimeter portals align to unifo
     assert.equal(edge.points[0].y, edge.points[1].y);
   }
 });
+
+test('styles/tokens.css and src/dom/painter.ts use only the locked --wv-fs-* font-size tokens with zero raw component literals', () => {
+  const css = readFileSync(join(pkgRoot, 'styles/tokens.css'), 'utf8');
+  const painter = readFileSync(join(pkgRoot, 'src/dom/painter.ts'), 'utf8');
+
+  const tokens = Array.from(css.matchAll(/--wv-fs-(\w+):\s*(\d+(?:\.\d+)?px);/g), (m) => [m[1], m[2]]);
+  assert.deepEqual(tokens, [
+    ['eyebrow', '10px'],
+    ['body', '11.5px'],
+    ['chrome', '12px'],
+    ['title', '13.5px'],
+    ['hub', '15px'],
+    ['kpi', '20px'],
+    ['eyebrow', '9.5px'],
+    ['kpi', '18px'],
+  ]);
+
+  const rules = Array.from(css.matchAll(/\bfont(?:-size)?:\s*([^;]+);/g), (m) => m[1]);
+  assert.ok(rules.length >= 10, 'Expected tokenized font declarations in styles/tokens.css');
+  for (const rule of rules) {
+    assert.match(rule, /var\(--wv-fs-\w+\)|inherit/, `Component font rule must reference --wv-fs-* token: ${rule}`);
+    assert.doesNotMatch(rule, /\b\d+(?:\.\d+)?px\b/, `Raw px font-size literal forbidden outside token defs: ${rule}`);
+  }
+
+  assert.doesNotMatch(
+    painter,
+    /['"]font-size['"]\s*:\s*['"]?\d|\.fontSize\s*=\s*['"]?\d/,
+    'src/dom/painter.ts must not hardcode raw numeric font-size literals'
+  );
+});

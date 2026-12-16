@@ -1,9 +1,8 @@
 import type { CameraState, LayoutScene, SizeClass } from '../schema/types.ts';
 
-export function getFitScaleCap(sizeClass: SizeClass): number {
-  if (sizeClass === 'compact') return 1.0;
-  if (sizeClass === 'wide') return 1.35;
-  return 1.25;
+export function getFitScaleCap(_sizeClass: SizeClass): number {
+  // Never magnify cards past 1:1 native pixel scale on auto-fit so typography stays consistent with chrome.
+  return 1.0;
 }
 
 export function getZoomBounds(fitScale: number): { minScale: number; maxScale: number } {
