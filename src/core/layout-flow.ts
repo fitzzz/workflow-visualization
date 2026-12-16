@@ -137,7 +137,7 @@ function layoutZoneContents(
     }
     for (const n of nodes) {
       const sz = sizes.get(n.id)!;
-      const x = snap8(padX + (maxColW - sz.w) / 2);
+      const x = padX + (maxColW - sz.w) / 2;
       localNodes.push({ node: n, x, y: curY, w: sz.w, h: sz.h });
       curY += sz.h;
       const gSz = guardSizes.get(n.id);
@@ -290,7 +290,7 @@ function layoutZoneContents(
         for (const id of chain) {
           const n = nodeMap.get(id)!;
           const sz = trackSizes.get(id)!;
-          const ny = snap8(curTrackY + (rowH - sz.h) / 2);
+          const ny = curTrackY + (rowH - sz.h) / 2;
           localNodes.push({ node: n, x: cx, y: ny, w: sz.w, h: sz.h });
           cx += sz.w + trackGapX;
         }
@@ -300,7 +300,7 @@ function layoutZoneContents(
       }
 
       const totalTracksH = Math.max(routerSz.h, curTrackY - trackGapY - padTop);
-      const routerY = snap8(padTop + (totalTracksH - routerSz.h) / 2);
+      const routerY = padTop + (totalTracksH - routerSz.h) / 2;
       localNodes.push({ node: routerNode, x: padX, y: routerY, w: routerSz.w, h: routerSz.h });
 
       let rightEdgeX = tracksStartX + maxTrackW;
@@ -314,7 +314,7 @@ function layoutZoneContents(
           feeding.length > 0
             ? feeding[feeding.length - 1].y + feeding[feeding.length - 1].h
             : padTop + totalTracksH;
-        const sinkY = snap8(spanMinY + (spanMaxY - spanMinY - sinkSz.h) / 2);
+        const sinkY = spanMinY + (spanMaxY - spanMinY - sinkSz.h) / 2;
         localNodes.push({ node: sinkNode, x: sinkX, y: sinkY, w: sinkSz.w, h: sinkSz.h });
         rightEdgeX = sinkX + sinkSz.w;
       }
@@ -503,12 +503,12 @@ function layoutZoneContents(
   cols.forEach((col, cIdx) => {
     const cw = colWidths[cIdx];
     const ch = colHeights[cIdx];
-    // Vertically center single-node columns cleanly with multi-node columns
-    let curY = snap8(padTop + (maxColH - ch) / 2);
+    // Preserve exact vertical midline across single-node columns and exact column center axis within columns.
+    let curY = padTop + (maxColH - ch) / 2;
     for (const id of col) {
       const n = nodeMap.get(id)!;
       const sz = sizes.get(id)!;
-      const x = snap8(curX + (cw - sz.w) / 2);
+      const x = curX + (cw - sz.w) / 2;
       localNodes.push({ node: n, x, y: curY, w: sz.w, h: sz.h });
       curY += sz.h;
       const gSz = guardSizes.get(id);
@@ -671,18 +671,11 @@ export function buildFlowLayout(
     curY += rowMaxH + stageGapY;
   });
 
-  // Optional intersection portals on flow views: dock cleanly on right perimeter rail
+  // Optional intersection portals on flow views: dock cleanly on aligned perimeter rails
   const intersectionBindings: FlowLayoutResult['intersectionBindings'] = [];
   if (showIntersections && view.intersections && view.intersections.length > 0) {
     const byId = new Map(placedNodes.map((n) => [n.id, n]));
-    const rightX = 24 + fullWidth + 64;
-    const leftX = -220;
-    let nextLeft = 0;
-    let nextRight = compact ? curY : 0;
-
-    for (const ix of view.intersections) {
-      const local = byId.get(ix.local_node_id);
-      const isLeft = !compact && ix.direction === 'inbound';
+    const portalItems = view.intersections.map((ix) => {
       const pNode: WorkflowNodeV1 = {
         id: `portal-${ix.id}`,
         kind: 'portal',
@@ -692,10 +685,21 @@ export function buildFlowLayout(
         drill_to: { target: ix.remote_ref },
         detail: ix.detail,
       };
-      const sz = estimateNodeSize(pNode, { compact });
-      const px = compact ? 24 : snap8(isLeft ? leftX : rightX);
+      return { ix, pNode, rawW: estimateNodeSize(pNode, { compact }).w };
+    });
+    const uniformPortalW = Math.ceil(Math.max(192, ...portalItems.map((p) => p.rawW)) / 16) * 16;
+    const rightX = snap8(24 + fullWidth + 64);
+    const leftX = snap8(24 - 64 - uniformPortalW);
+    let nextLeft = 0;
+    let nextRight = compact ? curY : 0;
+
+    for (const { ix, pNode } of portalItems) {
+      const local = byId.get(ix.local_node_id);
+      const isLeft = !compact && ix.direction === 'inbound';
+      const sz = estimateNodeSize(pNode, { compact, fixedWidth: uniformPortalW });
+      const px = compact ? 24 : isLeft ? leftX : rightX;
       const targetY = compact ? nextRight : (local?.cy ?? 80) - sz.h / 2;
-      const py = snap8(Math.max(targetY, isLeft ? nextLeft : nextRight));
+      const py = Math.max(targetY, isLeft ? nextLeft : nextRight);
       if (isLeft) nextLeft = py + sz.h + 24;
       else nextRight = py + sz.h + 24;
       const rect = { x: px, y: py, w: sz.w, h: sz.h };

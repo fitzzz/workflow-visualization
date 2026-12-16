@@ -59,6 +59,12 @@ const NETWORK_PATTERNS = [
 
 for (const dir of [join(pkgRoot, 'src'), join(pkgRoot, 'styles')]) {
   for (const file of walkFiles(dir)) {
+    if (
+      file.endsWith('.woff2') ||
+      file.endsWith('.woff') ||
+      file.endsWith('.ttf') ||
+      file.endsWith('styles/fonts/OFL.txt')
+    ) continue;
     const text = readFileSync(file, 'utf8');
     const lines = text.split('\n');
     lines.forEach((line, idx) => {
@@ -92,7 +98,14 @@ const emDashFiles = [
 ];
 
 for (const file of emDashFiles) {
-  if (file.endsWith('.png') || file.endsWith('.jpg') || file.endsWith('.webp')) continue;
+  if (
+    file.endsWith('.png') ||
+    file.endsWith('.jpg') ||
+    file.endsWith('.webp') ||
+    file.endsWith('.woff2') ||
+    file.endsWith('.woff') ||
+    file.endsWith('.ttf')
+  ) continue;
   const text = readFileSync(file, 'utf8');
   if (text.includes('\u2014')) {
     const lines = text.split('\n');

@@ -31,6 +31,8 @@ export function buildHubLayout(
   const placed: PlacedNode[] = [];
   const byId = new Map<string, PlacedNode>();
 
+  const snap16Up = (value: number) => Math.ceil(value / 16) * 16;
+
   // Place center node at exact world (0, 0)
   const cSize = estimateNodeSize(centerNode, { compact, isHubCenter: true });
   const centerPlaced: PlacedNode = {
@@ -48,32 +50,55 @@ export function buildHubLayout(
   placed.push(centerPlaced);
   byId.set(centerPlaced.id, centerPlaced);
 
+  // Use a uniform 16px-snapped column width for non-decision desktop satellites so columns align flush.
+  const rawSatSizes = satellites.map((node) => estimateNodeSize(node, { compact }));
+  const uniformSatW =
+    !compact && satellites.length > 0
+      ? snap16Up(
+          Math.max(
+            192,
+            ...satellites
+              .filter((n) => n.kind !== 'decision')
+              .map((n) => estimateNodeSize(n, { compact: false }).w)
+          )
+        )
+      : undefined;
+
+  const getSatSize = (node: WorkflowNodeV1) =>
+    estimateNodeSize(node, {
+      compact,
+      fixedWidth: !compact && node.kind !== 'decision' ? uniformSatW : undefined,
+    });
+
   const placeAtCenter = (node: WorkflowNodeV1, cx: number, cy: number) => {
-    const sz = estimateNodeSize(node, { compact });
+    const sz = getSatSize(node);
+    const snappedCx = snap8(cx);
+    const snappedCy = snap8(cy);
     const pn: PlacedNode = {
       id: node.id,
       node,
       rect: {
-        x: snap8(cx - sz.w / 2),
-        y: snap8(cy - sz.h / 2),
+        x: snappedCx - sz.w / 2,
+        y: snappedCy - sz.h / 2,
         w: sz.w,
         h: sz.h,
       },
-      cx: 0,
-      cy: 0,
+      cx: snappedCx,
+      cy: snappedCy,
     };
-    pn.cx = pn.rect.x + pn.rect.w / 2;
-    pn.cy = pn.rect.y + pn.rect.h / 2;
     placed.push(pn);
     byId.set(pn.id, pn);
   };
 
-  // Leave a label channel between adjacent cards and clear the tallest row.
-  const sizes = satellites.map((node) => estimateNodeSize(node, { compact }));
-  const labelGap = Math.max(40, ...view.edges.map((e) => measureTextWidth(e.label ?? '', 11, true) + 24));
-  const colGap = Math.max(232, ...sizes.map((sz) => sz.w + labelGap));
-  const rowStep = Math.max(120, ...sizes.map((sz) => sz.h + 32));
-  const rowGapY = Math.max(compact ? 0 : 176, (cSize.h + rowStep) / 2 + 24);
+  // Leave a generous label and multi-lane routing channel between adjacent cards and rows.
+  const sizes = satellites.length > 0 ? satellites.map(getSatSize) : rawSatSizes;
+  const labelGap = Math.max(48, ...view.edges.map((e) => measureTextWidth(e.label ?? '', 11, true) + 28));
+  const maxSatH = Math.max(80, ...sizes.map((sz) => sz.h));
+  const colGap = snap16Up(Math.max(compact ? 224 : 248, ...sizes.map((sz) => sz.w + (compact ? 48 : labelGap))));
+  const rowStep = snap16Up(Math.max(compact ? 112 : 128, maxSatH + (compact ? 36 : 40)));
+  const rowGapY = snap16Up(
+    Math.max(compact ? 128 : 192, (cSize.h + maxSatH) / 2 + (compact ? 48 : 72))
+  );
   if (compact) {
     // Balance two-column rows around the fixed origin to use both halves of the screen.
     const topRows = Math.ceil(satellites.length / 4);
@@ -171,6 +196,7 @@ export function buildHubLayout(
       summary: string;
       intersections: WorkflowIntersectionV1[];
       meanY: number;
+      localCx: number;
       bundledCount?: number;
     }> = [];
     const rightItems: typeof leftItems = [];
@@ -184,12 +210,15 @@ export function buildHubLayout(
         const rep = list[0];
         const meanY =
           list.reduce((acc, x) => acc + (byId.get(x.local_node_id)?.cy ?? 0), 0) / list.length;
+        const localCx =
+          list.reduce((acc, x) => acc + (byId.get(x.local_node_id)?.cx ?? 0), 0) / list.length;
         const entry = {
           id: `portal-bundle-${rep.id}`,
           label: `${rep.remote_group_label} (${distinctLocals.size})`,
           summary: rep.remote_unit_label,
           intersections: list,
           meanY,
+          localCx,
           bundledCount: distinctLocals.size,
         };
         if (rep.direction === 'inbound') leftItems.push(entry);
@@ -203,6 +232,7 @@ export function buildHubLayout(
             summary: ix.label,
             intersections: [ix],
             meanY: local?.cy ?? 0,
+            localCx: local?.cx ?? 0,
           };
           if (ix.direction === 'inbound') leftItems.push(entry);
           else rightItems.push(entry);
@@ -210,8 +240,9 @@ export function buildHubLayout(
       }
     }
 
-    leftItems.sort((a, b) => a.meanY - b.meanY);
-    rightItems.sort((a, b) => a.meanY - b.meanY);
+    // Order portals top-to-bottom; on ties, place the portal targeting the nearer satellite first.
+    leftItems.sort((a, b) => a.meanY - b.meanY || a.localCx - b.localCx);
+    rightItems.sort((a, b) => a.meanY - b.meanY || b.localCx - a.localCx);
 
     // Cap excess > 6 per side into "+N more"
     const collapseSide = (items: typeof leftItems, side: 'left' | 'right') => {
@@ -225,6 +256,7 @@ export function buildHubLayout(
         summary: extra.map((e) => e.intersections[0].remote_group_label).slice(0, 3).join(', '),
         intersections: extraIxs,
         meanY: extra.reduce((a, b) => a + b.meanY, 0) / extra.length,
+        localCx: extra.reduce((a, b) => a + b.localCx, 0) / extra.length,
         bundledCount: extra.length,
       });
       return kept;
@@ -238,32 +270,105 @@ export function buildHubLayout(
     const minY = Math.min(...placed.map((p) => p.rect.y));
     const maxY = Math.max(...placed.map((p) => p.rect.y + p.rect.h));
 
+    // Distinct hub row centerlines so desktop portals snap cleanly to the hub's row grid.
+    const rowYs: number[] = [];
+    for (const cy of placed.map((p) => p.cy).sort((a, b) => a - b)) {
+      if (rowYs.length === 0 || cy - rowYs[rowYs.length - 1] > 8) rowYs.push(cy);
+    }
+
+    const buildPortalNode = (item: typeof leftItems[number]): WorkflowNodeV1 => {
+      const rep = item.intersections[0];
+      return {
+        id: item.id,
+        kind: 'portal',
+        label: item.label,
+        summary: item.summary,
+        tone: rep.tone ?? 'neutral',
+        drill_to: { target: rep.remote_ref },
+        detail: rep.detail,
+      };
+    };
+
+    const allPortalNodes = [...finalLeft, ...finalRight].map(buildPortalNode);
+    const uniformPortalW =
+      allPortalNodes.length > 0
+        ? snap16Up(Math.max(192, ...allPortalNodes.map((p) => estimateNodeSize(p, { compact }).w)))
+        : 208;
+
     const placeRail = (items: typeof leftItems, side: 'left' | 'right') => {
+      if (items.length === 0) return;
       const cards = items.map((item) => {
         const rep = item.intersections[0];
-        const pNode: WorkflowNodeV1 = {
-          id: item.id,
-          kind: 'portal',
-          label: item.label,
-          summary: item.summary,
-          tone: rep.tone ?? 'neutral',
-          drill_to: { target: rep.remote_ref },
-          detail: rep.detail,
-        };
-        return { item, rep, pNode, ...estimateNodeSize(pNode, { compact }) };
+        const pNode = buildPortalNode(item);
+        const sz = estimateNodeSize(pNode, { compact, fixedWidth: uniformPortalW });
+        return { item, rep, pNode, w: sz.w, h: sz.h };
       });
-      const railX = side === 'left' ? minX - 184 : maxX + 184;
-      const railHeight = cards.reduce((sum, card) => sum + card.h + 24, -24);
-      let y = compact ? (side === 'left' ? minY - railHeight - 48 : maxY + 48) : -railHeight / 2;
+
+      const railGap = 72;
+      const railLeftX = compact
+        ? -uniformPortalW / 2
+        : side === 'left'
+          ? snap8(minX - railGap - uniformPortalW)
+          : snap8(maxX + railGap);
+
+      if (compact) {
+        const railHeight = cards.reduce((sum, card) => sum + card.h + 24, -24);
+        let y = side === 'left' ? minY - railHeight - 48 : maxY + 48;
+        for (const { item, rep, pNode, w, h } of cards) {
+          const rect = { x: railLeftX, y: snap8(y), w, h };
+          y += h + 24;
+          placed.push({
+            id: pNode.id,
+            node: pNode,
+            rect,
+            cx: rect.x + rect.w / 2,
+            cy: rect.y + rect.h / 2,
+            isPortal: true,
+            portalMeta: {
+              direction: rep.direction,
+              remoteRef: rep.remote_ref,
+              remoteGroupLabel: rep.remote_group_label,
+              remoteUnitLabel: rep.remote_unit_label,
+              intersections: item.intersections,
+              bundledCount: item.bundledCount,
+            },
+          });
+          const targetLocal = item.bundledCount ? centerNode.id : rep.local_node_id;
+          intersectionBindings.push({
+            portalNodeId: pNode.id,
+            localNodeId: targetLocal,
+            intersection: rep,
+            bundledCount: item.bundledCount,
+          });
+        }
+        return;
+      }
+
+      // Desktop rail: snap each portal vertically to its target's hub row centerline without overlap.
+      let prevBottom = -Infinity;
       for (const { item, rep, pNode, w, h } of cards) {
-        const rect = { x: snap8((compact ? 0 : railX) - w / 2), y: snap8(y), w, h };
-        y += h + 24;
+        const minAllowedCy = prevBottom === -Infinity ? -Infinity : prevBottom + 24 + h / 2;
+        const desiredCy = snap8(item.meanY);
+        let chosenCy = desiredCy;
+
+        if (chosenCy < minAllowedCy) {
+          // Prefer the next available hub row centerline that clears the previous portal cleanly.
+          const nextRowCy = rowYs.find((ry) => ry >= minAllowedCy);
+          chosenCy = nextRowCy !== undefined ? nextRowCy : snap8(minAllowedCy);
+        } else {
+          // Snap onto a nearby hub row centerline if within 16px.
+          const nearRow = rowYs.find((ry) => Math.abs(ry - desiredCy) <= 16 && ry >= minAllowedCy);
+          if (nearRow !== undefined) chosenCy = nearRow;
+        }
+
+        const rect = { x: railLeftX, y: chosenCy - h / 2, w, h };
+        prevBottom = rect.y + rect.h;
         placed.push({
           id: pNode.id,
           node: pNode,
           rect,
           cx: rect.x + rect.w / 2,
-          cy: rect.y + rect.h / 2,
+          cy: chosenCy,
           isPortal: true,
           portalMeta: {
             direction: rep.direction,

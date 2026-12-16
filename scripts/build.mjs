@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 import { execFileSync } from 'node:child_process';
-import { mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { cpSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { gzipSync } from 'node:zlib';
@@ -109,6 +109,10 @@ ${cssText}
 `;
 
 writeFileSync(join(distDir, 'viewer.html'), viewerHtml, 'utf8');
+const fontsSrc = join(pkgRoot, 'styles/fonts');
+if (existsSync(fontsSrc)) {
+  cpSync(fontsSrc, join(distDir, 'fonts'), { recursive: true });
+}
 
 const rawBytes = Buffer.byteLength(iifeText, 'utf8');
 const gzBytes = gzipSync(iifeText).length;

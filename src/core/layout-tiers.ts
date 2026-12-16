@@ -53,9 +53,9 @@ export function buildTiersLayout(view: WorkflowViewV1, sizeClass: SizeClass): Ti
         cx += sz.w + nodeGapX;
         if (sz.h > maxH) maxH = sz.h;
       });
-      // Center nodes vertically inside row
+      // Center nodes vertically inside row without introducing 4px midline drift.
       for (const item of local) {
-        item.y = snap8(lanePadTop + (maxH - item.h) / 2);
+        item.y = lanePadTop + (maxH - item.h) / 2;
       }
       const w = snap8(Math.max(200, cx - nodeGapX + lanePadX));
       const h = snap8(lanePadTop + maxH + lanePadBottom);
@@ -67,7 +67,7 @@ export function buildTiersLayout(view: WorkflowViewV1, sizeClass: SizeClass): Ti
     let cy = lanePadTop;
     lNodes.forEach((n, i) => {
       const sz = sizes[i];
-      local.push({ node: n, x: snap8(lanePadX + (maxW - sz.w) / 2), y: cy, w: sz.w, h: sz.h });
+      local.push({ node: n, x: lanePadX + (maxW - sz.w) / 2, y: cy, w: sz.w, h: sz.h });
       cy += sz.h + nodeGapY;
     });
     const w = snap8(maxW + lanePadX * 2);
@@ -82,7 +82,7 @@ export function buildTiersLayout(view: WorkflowViewV1, sizeClass: SizeClass): Ti
     let curY = 24;
     const maxW = Math.max(...laneBlocks.map((b) => b.w));
     for (const blk of laneBlocks) {
-      const x = snap8(24 + (maxW - blk.w) / 2);
+      const x = 24 + (maxW - blk.w) / 2;
       if (blk.lane.id !== '__lane_0') {
         placedZones.push({
           id: blk.lane.id,
@@ -104,11 +104,10 @@ export function buildTiersLayout(view: WorkflowViewV1, sizeClass: SizeClass): Ti
       curY += blk.h + 44;
     }
   } else {
-    // Left-to-right tiers vertically centered on midline
-    const maxH = Math.max(...laneBlocks.map((b) => b.h));
+    // Top-align left-to-right tiers so matching rows share exact horizontal baselines across lanes.
+    const y = 24;
     let curX = 24;
     for (const blk of laneBlocks) {
-      const y = snap8(24 + (maxH - blk.h) / 2);
       if (blk.lane.id !== '__lane_0') {
         placedZones.push({
           id: blk.lane.id,

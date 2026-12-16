@@ -60,7 +60,7 @@ function loadExampleCatalog(): WorkflowDocumentV1[] {
     .map((f) => JSON.parse(readFileSync(join(dir, f), 'utf8')) as WorkflowDocumentV1);
 }
 
-test('wiresThroughNodes === 0 across all example catalog views (hub, flow, topology, manifold, tiers) and Legacy Plan at regular (1440px) and compact (390px)', () => {
+test('wiresThroughNodes === 0, overlappingSegments === 0, and microJogs === 0 across all example catalog views and Legacy Plan at regular (1440px) and compact (390px)', () => {
   const catalog = loadExampleCatalog();
   const legacyDoc = fromPlanDiagramV1(LEGACY_PLAN_FIXTURE, { id: 'legacy-plan', title: 'Legacy Plan' });
   const allDocs = [...catalog, legacyDoc];
@@ -79,6 +79,16 @@ test('wiresThroughNodes === 0 across all example catalog views (hub, flow, topol
           rep.wiresThroughNodes,
           0,
           `Expected 0 wiresThroughNodes on ${doc.id}/${view.id} (${cfg.sizeClass}), got ${rep.wiresThroughNodes}`
+        );
+        assert.equal(
+          rep.overlappingSegments,
+          0,
+          `Expected 0 overlappingSegments on ${doc.id}/${view.id} (${cfg.sizeClass}), got ${rep.overlappingSegments}`
+        );
+        assert.equal(
+          rep.microJogs,
+          0,
+          `Expected 0 microJogs on ${doc.id}/${view.id} (${cfg.sizeClass}), got ${rep.microJogs}`
         );
         assert.ok(rep.nodeCount > 0, `Expected placed nodes on ${doc.id}/${view.id}`);
         assert.ok(rep.edgeCount > 0, `Expected routed edges on ${doc.id}/${view.id}`);
@@ -248,4 +258,55 @@ test('tracks arrangement with manifold and collector buses lays out 4 vertical l
   assert.equal(manifoldLegs.length, 4);
   assert.ok(manifoldLegs.every((e) => Boolean(e.label?.text)), 'All 4 manifold tracks must have placed labels');
   assert.equal(reportScene(scene).wiresThroughNodes, 0);
+});
+
+test('hub center spines stay razor-straight and perimeter portals align to uniform rail edges and hub rows', () => {
+  const catalog = loadExampleCatalog();
+  const nav = catalog.find((d) => d.id === 'robotics-navigation-hub')!;
+  const navScene = layoutView(nav.views[nav.root_view], {
+    sizeClass: 'regular',
+    containerWidth: 1440,
+    showIntersections: true,
+  });
+
+  const navHub = navScene.nodes.find((n) => n.id === 'nav-hub')!;
+  const navTop = navScene.nodes.find((n) => n.id === 'nav-aisle-locks')!;
+  const navBot = navScene.nodes.find((n) => n.id === 'nav-dock-guide')!;
+  assert.equal(navHub.cx, 0);
+  assert.equal(navTop.cx, 0);
+  assert.equal(navBot.cx, 0);
+
+  for (const edgeId of ['e-nh-2', 'e-nh-5']) {
+    const edge = navScene.edges.find((e) => e.id === edgeId)!;
+    assert.equal(edge.points.length, 2, `Center spine ${edgeId} must be a single straight vertical segment`);
+    assert.equal(edge.points[0].x, 0);
+    assert.equal(edge.points[1].x, 0);
+  }
+
+  const nonPortals = navScene.nodes.filter((n) => !n.isPortal);
+  const hubRowYs = new Set(nonPortals.map((n) => n.cy));
+  const leftPortals = navScene.nodes.filter((n) => n.isPortal && n.cx < 0);
+  const rightPortals = navScene.nodes.filter((n) => n.isPortal && n.cx > 0);
+  assert.ok(leftPortals.length >= 2 && rightPortals.length >= 2);
+
+  for (const rail of [leftPortals, rightPortals]) {
+    const first = rail[0];
+    for (const p of rail) {
+      assert.equal(p.rect.x, first.rect.x, `Portals on the same rail must share an exact left X edge`);
+      assert.equal(p.rect.w, first.rect.w, `Portals on the same rail must share a uniform width`);
+      assert.ok(hubRowYs.has(p.cy), `Portal ${p.id} cy=${p.cy} must snap to a hub row centerline`);
+    }
+  }
+
+  const fleet = catalog.find((d) => d.id === 'robotics-fleet-hub')!;
+  const fleetScene = layoutView(fleet.views[fleet.root_view], {
+    sizeClass: 'regular',
+    containerWidth: 1440,
+    showIntersections: true,
+  });
+  for (const edgeId of ['e-f-1', 'e-f-2', 'e-f-3', 'e-f-5']) {
+    const edge = fleetScene.edges.find((e) => e.id === edgeId)!;
+    assert.equal(edge.points.length, 2, `Sibling row flow ${edgeId} must be a single straight horizontal segment`);
+    assert.equal(edge.points[0].y, edge.points[1].y);
+  }
 });

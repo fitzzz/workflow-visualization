@@ -1,8 +1,22 @@
 /* Shared offline typography and neutral light surfaces. */
+@font-face {
+  font-family: "Inter Variable";
+  src: url("./fonts/InterVariable.woff2") format("woff2");
+  font-weight: 100 900;
+  font-display: swap;
+}
+
+@font-face {
+  font-family: "Geist Mono";
+  src: url("./fonts/GeistMono.woff2") format("woff2");
+  font-weight: 100 900;
+  font-display: swap;
+}
+
 :root,
 .wv-root,
 .wv-root[data-wv-theme="light"] {
-  --wv-font-sans: "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+  --wv-font-sans: "Inter Variable", "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
   --wv-font-mono: "Geist Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
 
   --wv-bg: #ffffff;
@@ -97,6 +111,7 @@
   height: 100%;
   min-height: 360px;
   font-family: var(--wv-font-sans);
+  font-optical-sizing: auto;
   color: var(--wv-ink);
   background: var(--wv-canvas-bg);
   border: 1px solid var(--wv-frame-border);
@@ -474,7 +489,9 @@
   pointer-events: auto;
   appearance: none;
   text-align: left;
-  font-family: var(--wv-font-sans);
+  font: 575 13.5px/1.28 var(--wv-font-sans);
+  letter-spacing: normal;
+  text-rendering: optimizeLegibility;
   background: var(--wv-surface);
   color: var(--wv-ink);
   border: 1px solid var(--wv-card-border);
@@ -520,7 +537,8 @@
 }
 
 .wv-node-eyebrow {
-  font: 500 10px/14px var(--wv-font-mono);
+  font: 500 10px/1.45 var(--wv-font-mono);
+  font-variant-numeric: tabular-nums;
   text-transform: uppercase;
   letter-spacing: 0.06em;
   color: var(--wv-ink-faint);
@@ -590,6 +608,8 @@
   border: none;
   background: transparent;
   box-shadow: none;
+  font-weight: 505;
+  line-height: 1.35;
   text-align: center;
   align-items: center;
   padding: 0;
@@ -621,7 +641,7 @@
 .wv-node-head {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: 6px;
   width: 100%;
 }
 
@@ -647,9 +667,6 @@
 
 .wv-node-label {
   min-width: 0;
-  font-size: 13.5px;
-  font-weight: 575;
-  line-height: 1.28;
   color: var(--wv-ink);
 }
 
@@ -817,9 +834,9 @@
   position: absolute;
   transform: translate(-50%, -50%);
   pointer-events: none;
-  font: 520 10.5px/14px var(--wv-font-mono);
+  font: 520 10.5px var(--wv-font-mono);
   letter-spacing: 0.03em;
-  padding: 1px 5px;
+  padding: 1px 4px;
   border-radius: 3px;
   background: var(--wv-canvas-bg);
   border: none;
@@ -1315,6 +1332,20 @@
   gap: 8px;
   grid-template-columns: repeat(2, minmax(0, 1fr));
 }
+
+.wv-root[data-size="compact"] .wv-node:not([data-kind="decision"]) {
+  font-weight: 530;
+  gap: 2px;
+  padding: 5px 8px;
+}
+
+.wv-root[data-size="compact"] :is(.wv-node-eyebrow, .wv-edge-pill) {
+  font-size: 9.5px;
+}
+
+.wv-root[data-size="compact"] .wv-node-head { gap: 4px; }
+.wv-root[data-size="compact"] .wv-node-summary { margin-top: 0; }
+.wv-root[data-size="compact"] .wv-node[data-kind="decision"] .wv-node-head { width: 75%; }
 
 .wv-root[data-size="compact"] :is(.wv-toolbar-left, .wv-toolbar-right, .wv-safety-rail, .wv-notice-footer) {
   max-width: 100%;

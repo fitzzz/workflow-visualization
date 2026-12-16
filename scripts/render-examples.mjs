@@ -15,6 +15,7 @@ const MIME = {
   '.css': 'text/css; charset=utf-8',
   '.json': 'application/json; charset=utf-8',
   '.svg': 'image/svg+xml',
+  '.woff2': 'font/woff2',
 };
 
 const EXAMPLES = [
@@ -89,6 +90,7 @@ async function main() {
       const page = await context.newPage();
       await page.goto(`${baseUrl}?embed=1&doc=${encodeURIComponent(ex.docId)}`, { waitUntil: 'networkidle' });
       await page.waitForSelector(ex.waitSelector);
+      await page.evaluate(() => document.fonts.ready);
       await page.waitForTimeout(200);
       const outPath = join(outDir, `${ex.slug}.png`);
       await page.screenshot({ path: outPath });

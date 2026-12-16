@@ -33,13 +33,13 @@ schemas/workflow-graph.v1.schema.json
 
 1. **Pure Core (`src/schema/`, `src/core/`):** Zero DOM access (`window`, `document`), zero network calls, zero external packages. Every layout and routing function is pure and deterministic given a `WorkflowViewV1` and viewport configuration (`regular` vs `compact`).
 2. **Domain Agnosticism:** Core directories (`src/schema`, `src/core`, `src/dom`, `src/react`, `src/embed`) must never reference host apps, example brand names, or business-vertical nouns. Example workflows belong exclusively under `examples/`.
-3. **Offline-Safe Rendering:** `src/` and `styles/` must contain zero network requests, CDN URLs, or external font imports (only the standard `http://www.w3.org/2000/svg` namespace URI is allowed).
+3. **Offline-Safe Rendering:** `src/` and `styles/` must contain zero network requests, CDN URLs, or external font imports (only the standard `http://www.w3.org/2000/svg` namespace URI and local relative SIL OFL 1.1 `.woff2` font files under `styles/fonts/` are allowed).
 4. **Routing and Centering Guarantees:**
-   - `reportScene(scene).wiresThroughNodes === 0` across all supported layouts (`hub`, `flow`, `tiers`, `topology`) at both `1440px` (`regular`) and `390px` (`compact`).
-   - `hub` layouts place `center_node_id` at `(0, 0)` and `computeCameraFit` centers it within `<= 1.0px` even with asymmetric viewport insets.
+   - `reportScene(scene)` enforces `wiresThroughNodes === 0`, `overlappingSegments === 0`, and `microJogs === 0` across all supported layouts (`hub`, `flow`, `tiers`, `topology`) at both `1440px` (`regular`) and `390px` (`compact`).
+   - `hub` layouts place `center_node_id` at `(0, 0)`, snap satellites and perimeter portals onto uniform column/row rails, and `computeCameraFit` centers the hub within `<= 1.0px` even with asymmetric viewport insets.
    - `zoomAboutPoint` preserves the world point directly under the pointer cursor.
 5. **Bundle and Packaging Contract:**
-   - `scripts/build.mjs` compiles ESM subpaths (`dist/index.js`, `schema.js`, `core.js`, `dom.js`, `adapters-plan-v1.js`, `react.js`), a minified zero-CDN IIFE (`dist/embed.iife.js`), and a self-contained offline `dist/viewer.html`.
+   - `scripts/build.mjs` compiles ESM subpaths (`dist/index.js`, `schema.js`, `core.js`, `dom.js`, `adapters-plan-v1.js`, `react.js`), a minified zero-CDN IIFE (`dist/embed.iife.js`), a self-contained offline `dist/viewer.html`, and copies `styles/fonts/` to `dist/fonts/`.
    - `dist/embed.iife.js` must remain `<= 45 KB` gzipped.
    - `react` is an optional `peerDependency` (`>=18`) and stays externalized in `dist/react.js`.
    - Every subpath in `package.json` `exports` must match a built file or shipped asset and stay documented in `README.md`.

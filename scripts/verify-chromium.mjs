@@ -15,6 +15,7 @@ const MIME = {
   '.css': 'text/css; charset=utf-8',
   '.json': 'application/json; charset=utf-8',
   '.svg': 'image/svg+xml',
+  '.woff2': 'font/woff2',
 };
 
 async function loadPlaywright() {
@@ -72,6 +73,15 @@ async function runViewportChecks(browser, url, viewport, label) {
 
   await page.goto(url, { waitUntil: 'networkidle' });
   await page.waitForSelector('[data-wv-node="flight-control-core"]');
+  const loadedFonts = await page.evaluate(async () => {
+    await document.fonts.ready;
+    // FontFaceSet.check() alone also succeeds for an undeclared family.
+    return [...document.fonts].filter((face) => face.status === 'loaded')
+      .map((face) => face.family.replaceAll('"', ''));
+  });
+  for (const family of ['Inter Variable', 'Geist Mono']) {
+    assert.ok(loadedFonts.includes(family), `[${label}] Missing loaded font: ${family}`);
+  }
 
   const checkOverflow = async (stage) => {
     const metrics = await page.evaluate(() => {
@@ -94,11 +104,15 @@ async function runViewportChecks(browser, url, viewport, label) {
         zoom: document.querySelector('[data-wv-zoom-readout]').textContent,
         expectedZoom: Math.round(camera.scale * 100) + '%',
         wires: report.wiresThroughNodes,
+        overlaps: report.overlappingSegments,
+        jogs: report.microJogs,
         clipped,
       };
     });
     assert.deepEqual(metrics.clipped, [], `[${label}/${stage}] Card text outside its bounds`);
     assert.equal(metrics.wires, 0, `[${label}/${stage}] Wire through a card`);
+    assert.equal(metrics.overlaps, 0, `[${label}/${stage}] Overlapping wire segments`);
+    assert.equal(metrics.jogs, 0, `[${label}/${stage}] Micro-jog wire kinks`);
     assert.equal(metrics.zoom, metrics.expectedZoom, `[${label}/${stage}] Stale zoom readout`);
     assert.ok(
       metrics.scrollW <= metrics.clientW,
@@ -162,6 +176,21 @@ async function runViewportChecks(browser, url, viewport, label) {
   assert.equal((await path.getAttribute('d')).match(/Q/g)?.length, 4);
   assert.equal(await page.locator('[data-wv-node="git-tag-push"] .wv-node-eyebrow').textContent(), 'TRIGGER');
   assert.equal(await page.locator('[data-wv-node="canary-shadow"] .wv-node-eyebrow').textContent(), 'STANDBY');
+
+  const typography = await page.evaluate(() =>
+    ['.wv-node-eyebrow', '[data-kind="trigger"] .wv-node-label', '[data-kind="decision"] .wv-node-label', '.wv-edge-pill']
+      .map((selector) => {
+        const style = getComputedStyle(document.querySelector(selector));
+        return [style.fontFamily.split(',')[0].replaceAll('"', ''), style.fontSize, style.fontWeight];
+      })
+  );
+  const compact = (await page.locator('.wv-root').getAttribute('data-size')) === 'compact';
+  assert.deepEqual(typography, [
+    ['Geist Mono', compact ? '9.5px' : '10px', '500'],
+    ['Inter Variable', '13.5px', compact ? '530' : '575'],
+    ['Inter Variable', '13.5px', '505'],
+    ['Geist Mono', compact ? '9.5px' : '10.5px', '520'],
+  ], `[${label}] Unexpected workflow typography`);
 
   // 3. Click decision diamond -> Inspector opens
   await page.click('[data-wv-node="policy-gate"]');

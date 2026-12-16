@@ -33,7 +33,118 @@ interface EndpointTarget {
   rect: Rect;
   isZone: boolean;
   isDecision: boolean;
+  isHub: boolean;
   tone?: WorkflowTone;
+}
+
+interface TrackSeg {
+  coord: number;
+  min: number;
+  max: number;
+  edgeId: string;
+  busId?: string;
+}
+
+class UsedTrackIndex {
+  private horiz: TrackSeg[] = [];
+  private vert: TrackSeg[] = [];
+
+  overlapCount(a: Point, b: Point, edgeId: string, busId?: string, minSep = 6): number {
+    let count = 0;
+    if (Math.abs(a.y - b.y) < 0.5) {
+      const y = (a.y + b.y) / 2;
+      const lo = Math.min(a.x, b.x);
+      const hi = Math.max(a.x, b.x);
+      if (hi - lo < 1) return 0;
+      for (const s of this.horiz) {
+        if (s.edgeId === edgeId) continue;
+        if (busId && s.busId === busId) continue;
+        if (Math.abs(s.coord - y) < minSep && Math.min(hi, s.max) - Math.max(lo, s.min) > 2) {
+          count++;
+        }
+      }
+    } else if (Math.abs(a.x - b.x) < 0.5) {
+      const x = (a.x + b.x) / 2;
+      const lo = Math.min(a.y, b.y);
+      const hi = Math.max(a.y, b.y);
+      if (hi - lo < 1) return 0;
+      for (const s of this.vert) {
+        if (s.edgeId === edgeId) continue;
+        if (busId && s.busId === busId) continue;
+        if (Math.abs(s.coord - x) < minSep && Math.min(hi, s.max) - Math.max(lo, s.min) > 2) {
+          count++;
+        }
+      }
+    }
+    return count;
+  }
+
+  crossingCount(a: Point, b: Point, edgeId: string, busId?: string): number {
+    let count = 0;
+    if (Math.abs(a.y - b.y) < 0.5) {
+      const y = (a.y + b.y) / 2;
+      const lo = Math.min(a.x, b.x);
+      const hi = Math.max(a.x, b.x);
+      for (const s of this.vert) {
+        if (s.edgeId === edgeId) continue;
+        if (busId && s.busId === busId) continue;
+        if (s.coord > lo + 1 && s.coord < hi - 1 && y > s.min + 1 && y < s.max - 1) {
+          count++;
+        }
+      }
+    } else if (Math.abs(a.x - b.x) < 0.5) {
+      const x = (a.x + b.x) / 2;
+      const lo = Math.min(a.y, b.y);
+      const hi = Math.max(a.y, b.y);
+      for (const s of this.horiz) {
+        if (s.edgeId === edgeId) continue;
+        if (busId && s.busId === busId) continue;
+        if (x > s.min + 1 && x < s.max - 1 && s.coord > lo + 1 && s.coord < hi - 1) {
+          count++;
+        }
+      }
+    }
+    return count;
+  }
+
+  addPath(pts: Point[], edgeId: string, busId?: string): void {
+    for (let i = 0; i < pts.length - 1; i++) {
+      const a = pts[i];
+      const b = pts[i + 1];
+      if (Math.abs(a.y - b.y) < 0.5) {
+        const lo = Math.min(a.x, b.x);
+        const hi = Math.max(a.x, b.x);
+        if (hi - lo > 1) {
+          this.horiz.push({ coord: (a.y + b.y) / 2, min: lo, max: hi, edgeId, busId });
+        }
+      } else if (Math.abs(a.x - b.x) < 0.5) {
+        const lo = Math.min(a.y, b.y);
+        const hi = Math.max(a.y, b.y);
+        if (hi - lo > 1) {
+          this.vert.push({ coord: (a.x + b.x) / 2, min: lo, max: hi, edgeId, busId });
+        }
+      }
+    }
+  }
+}
+
+function countMicroJogs(pts: Point[]): number {
+  let count = 0;
+  for (let i = 1; i < pts.length - 2; i++) {
+    const p0 = pts[i - 1];
+    const p1 = pts[i];
+    const p2 = pts[i + 1];
+    const p3 = pts[i + 2];
+    const prevH = Math.abs(p0.y - p1.y) < 0.5;
+    const nextH = Math.abs(p2.y - p3.y) < 0.5;
+    const prevV = Math.abs(p0.x - p1.x) < 0.5;
+    const nextV = Math.abs(p2.x - p3.x) < 0.5;
+    const len = Math.hypot(p2.x - p1.x, p2.y - p1.y);
+    if (((prevH && nextH) || (prevV && nextV)) && len > 0.5 && len < 10) {
+      count++;
+    }
+  }
+  return count;
 }
 
 function dedupeSorted(vals: number[], eps = 1.5): number[] {
@@ -153,7 +264,8 @@ export function pointsToRoundedSvgPath(pts: Point[], radius = 10): string {
 function pickSides(
   src: EndpointTarget,
   dst: EndpointTarget,
-  edge: { kind?: EdgeKind; port_hint?: PortHint; tone?: WorkflowTone; label?: string }
+  edge: { kind?: EdgeKind; port_hint?: PortHint; tone?: WorkflowTone; label?: string },
+  busOccupiedSides?: Set<string>
 ): { fromSide: Side; toSide: Side } {
   const sCx = src.rect.x + src.rect.w / 2;
   const sCy = src.rect.y + src.rect.h / 2;
@@ -161,6 +273,23 @@ function pickSides(
   const dCy = dst.rect.y + dst.rect.h / 2;
   const dx = dCx - sCx;
   const dy = dCy - sCy;
+
+  // Hub-to-row spokes enter/exit vertically when the target row sits clearly above or below the hub,
+  // leaving east/west sides free for straight horizontal sibling flows.
+  if (
+    (!edge.port_hint || edge.port_hint === 'auto') &&
+    edge.kind !== 'loop' &&
+    !src.isZone &&
+    !dst.isZone &&
+    (src.isHub || dst.isHub)
+  ) {
+    const vertGap = Math.abs(dy) - (src.rect.h + dst.rect.h) / 2;
+    if (vertGap >= 24) {
+      return dy < 0
+        ? { fromSide: 'north', toSide: 'south' }
+        : { fromSide: 'south', toSide: 'north' };
+    }
+  }
 
   let fromSide: Side;
   if (edge.port_hint && edge.port_hint !== 'auto') {
@@ -195,25 +324,74 @@ function pickSides(
   let toSide: Side;
   if (edge.kind === 'loop') {
     toSide = 'west';
+  } else if (dst.isDecision && src.isZone && dy > 0) {
+    // Stage zones feeding a decision diamond from above enter its top/west input, never its east pass exit.
+    toSide = Math.abs(dx) > dst.rect.w * 1.5 && dx > 0 ? 'west' : 'north';
   } else if (Math.abs(dx) >= Math.abs(dy) * 0.85) {
     toSide = dx >= 0 ? 'west' : 'east';
   } else {
     toSide = dy >= 0 ? 'north' : 'south';
   }
 
+  // Avoid colliding with a structured bus port when an unobstructed perpendicular face faces the peer.
+  if (busOccupiedSides && (!edge.port_hint || edge.port_hint === 'auto')) {
+    if (!src.isDecision && busOccupiedSides.has(`${src.id}:${fromSide}`)) {
+      if ((fromSide === 'east' || fromSide === 'west') && Math.abs(dy) > 16) {
+        fromSide = dy >= 0 ? 'south' : 'north';
+      } else if ((fromSide === 'north' || fromSide === 'south') && Math.abs(dx) > 16) {
+        fromSide = dx >= 0 ? 'east' : 'west';
+      }
+    }
+    if (!dst.isDecision && busOccupiedSides.has(`${dst.id}:${toSide}`)) {
+      if ((toSide === 'east' || toSide === 'west') && Math.abs(dy) > 16) {
+        toSide = dy >= 0 ? 'north' : 'south';
+      } else if ((toSide === 'north' || toSide === 'south') && Math.abs(dx) > 16) {
+        toSide = dx >= 0 ? 'west' : 'east';
+      }
+    }
+  }
+
   return { fromSide, toSide };
 }
 
-function getPortPoint(target: EndpointTarget, side: Side, slotIndex: number, slotCount: number): Point {
+function getPortPoint(target: EndpointTarget, side: Side, frac: number): Point {
   const { x, y, w, h } = target.rect;
-  const frac = target.isDecision || slotCount <= 1
-    ? 0.5
-    : 0.2 + (0.6 * slotIndex) / Math.max(1, slotCount - 1);
+  const f = target.isDecision ? 0.5 : frac;
 
-  if (side === 'east') return { x: x + w, y: y + h * frac };
-  if (side === 'west') return { x, y: y + h * frac };
-  if (side === 'north') return { x: x + w * frac, y };
-  return { x: x + w * frac, y: y + h };
+  if (side === 'east') return { x: x + w, y: y + h * f };
+  if (side === 'west') return { x, y: y + h * f };
+  if (side === 'north') return { x: x + w * f, y };
+  return { x: x + w * f, y: y + h };
+}
+
+function computePortFractions(
+  target: EndpointTarget,
+  side: Side,
+  otherCenters: number[]
+): number[] {
+  const n = otherCenters.length;
+  if (n <= 1 || target.isDecision) return otherCenters.map(() => 0.5);
+
+  const selfCenter =
+    side === 'north' || side === 'south'
+      ? target.rect.x + target.rect.w / 2
+      : target.rect.y + target.rect.h / 2;
+
+  // When 2 wires share a side and one is collinear with the node's center axis,
+  // pin the straight spine at exact 0.5 and offset the angled wire cleanly.
+  if (n === 2) {
+    const d0 = otherCenters[0] - selfCenter;
+    const d1 = otherCenters[1] - selfCenter;
+    if (Math.abs(d0) < 1 && Math.abs(d1) >= 8) {
+      return [0.5, d1 > 0 ? 0.76 : 0.24];
+    }
+    if (Math.abs(d1) < 1 && Math.abs(d0) >= 8) {
+      return [d0 < 0 ? 0.24 : 0.76, 0.5];
+    }
+    return [0.3, 0.7];
+  }
+
+  return otherCenters.map((_, idx) => 0.18 + (0.64 * idx) / (n - 1));
 }
 
 function stepOut(pt: Point, side: Side, dist: number): Point {
@@ -230,10 +408,10 @@ function safeStub(
   selfId: string
 ): Point {
   const ignore = new Set([selfId]);
-  for (const d of [14, 10, 6]) {
+  for (const [d, pad] of [[14, 8], [14, 2], [10, 4], [6, 2]] as const) {
     const cand = stepOut(port, side, d);
     const hits = obstacles.some(
-      (o) => !ignore.has(o.id) && (rectContainsPoint(o.rect, cand.x, cand.y, 2) || segmentIntersectsRect(port, cand, o.rect, 1))
+      (o) => !ignore.has(o.id) && (rectContainsPoint(o.rect, cand.x, cand.y, pad) || segmentIntersectsRect(port, cand, o.rect, 1))
     );
     if (!hits) return cand;
   }
@@ -317,25 +495,37 @@ function buildBaseGridCoords(obstacles: Obstacle[], zones: PlacedZone[]): { xs: 
     maxY = 300;
   }
 
-  // Outer perimeter rails guarantee universal connectivity around every obstacle
-  rawX.push(minX - 36, minX - 56, maxX + 36, maxX + 56);
-  rawY.push(minY - 36, minY - 56, maxY + 36, maxY + 56);
+  // Outer perimeter rails guarantee universal connectivity with parallel non-overlapping tracks
+  rawX.push(minX - 24, minX - 40, minX - 56, minX - 72, maxX + 24, maxX + 40, maxX + 56, maxX + 72);
+  rawY.push(minY - 24, minY - 40, minY - 56, minY - 72, maxY + 24, maxY + 40, maxY + 56, maxY + 72);
 
-  // Add midpoints between consecutive rails so corridors run cleanly down center of gutters
-  const xs1 = dedupeSorted(rawX, 4);
-  const ys1 = dedupeSorted(rawY, 4);
-  const midX: number[] = [];
-  const midY: number[] = [];
-  for (let i = 0; i < xs1.length - 1; i++) {
-    if (xs1[i + 1] - xs1[i] > 18) midX.push((xs1[i] + xs1[i + 1]) / 2);
-  }
-  for (let i = 0; i < ys1.length - 1; i++) {
-    if (ys1[i + 1] - ys1[i] > 18) midY.push((ys1[i] + ys1[i + 1]) / 2);
-  }
+  // Add centered + parallel multi-lane tracks inside gutters so concurrent wires stay separated
+  const xs1 = dedupeSorted(rawX, 5);
+  const ys1 = dedupeSorted(rawY, 5);
+  const extraX: number[] = [];
+  const extraY: number[] = [];
+  const addGutterLanes = (vals: number[], out: number[]) => {
+    for (let i = 0; i < vals.length - 1; i++) {
+      const a = vals[i];
+      const b = vals[i + 1];
+      const gap = b - a;
+      if (gap > 16) {
+        const mid = (a + b) / 2;
+        out.push(mid);
+        for (const step of [12, 24, 36]) {
+          if (mid - step >= a + 8 && mid + step <= b - 8) {
+            out.push(mid - step, mid + step);
+          }
+        }
+      }
+    }
+  };
+  addGutterLanes(xs1, extraX);
+  addGutterLanes(ys1, extraY);
 
   return {
-    xs: dedupeSorted([...xs1, ...midX], 3),
-    ys: dedupeSorted([...ys1, ...midY], 3),
+    xs: dedupeSorted([...xs1, ...extraX], 4),
+    ys: dedupeSorted([...ys1, ...extraY], 4),
   };
 }
 
@@ -344,16 +534,21 @@ function routeOrthogonalAStar(
   startStub: Point,
   endStub: Point,
   endPort: Point,
+  fromSide: Side,
+  toSide: Side,
   baseXs: number[],
   baseYs: number[],
   obstacles: Obstacle[],
-  usedSegments: Map<string, number>,
+  trackIndex: UsedTrackIndex,
+  edgeId: string,
   srcId: string,
-  dstId: string
+  dstId: string,
+  busId?: string
 ): Point[] {
-  // Fast check: direct L or Z path only if EVERY segment is completely unobstructed
-  const tryDirect = (pts: Point[]): Point[] | null => {
+  const evalDirect = (pts: Point[]): { path: Point[]; crossings: number; bends: number } | null => {
     const clean = simplifyOrthogonal(pts);
+    if (countMicroJogs(clean) > 0) return null;
+    let crossings = 0;
     for (let i = 0; i < clean.length - 1; i++) {
       const ignore = new Set<string>();
       if (i === 0) ignore.add(srcId);
@@ -362,34 +557,86 @@ function routeOrthogonalAStar(
       // Also make sure endpoint segments do not slice back through own box interior
       if (i === 0 && segmentBlocked(clean[i], clean[i + 1], obstacles.filter((o) => o.id === srcId), -1)) return null;
       if (i === clean.length - 2 && segmentBlocked(clean[i], clean[i + 1], obstacles.filter((o) => o.id === dstId), -1)) return null;
+      if (trackIndex.overlapCount(clean[i], clean[i + 1], edgeId, busId, 6) > 0) return null;
+      crossings += trackIndex.crossingCount(clean[i], clean[i + 1], edgeId, busId);
     }
-    return clean;
+    return { path: clean, crossings, bends: Math.max(0, clean.length - 2) };
   };
 
-  if (Math.abs(startStub.x - endStub.x) < 1 || Math.abs(startStub.y - endStub.y) < 1) {
-    const straight = tryDirect([startPort, startStub, endStub, endPort]);
-    if (straight) return straight;
-  } else {
+  // 1. Exact collinear straight wire (0 bends)
+  if (Math.abs(startPort.x - endPort.x) < 1 || Math.abs(startPort.y - endPort.y) < 1) {
+    const straight = evalDirect([startPort, endPort]);
+    if (straight) return straight.path;
+  }
+
+  // 2. Score clean 1-bend L and multi-lane 2-bend Z direct paths (zero overlap, minimal crossings)
+  const candidates: Array<{ path: Point[]; score: number }> = [];
+  const fromHoriz = fromSide === 'east' || fromSide === 'west';
+  const toHoriz = toSide === 'east' || toSide === 'west';
+  const fromVert = !fromHoriz;
+  const toVert = !toHoriz;
+
+  if (fromHoriz !== toHoriz) {
+    // 1-bend L-paths when sides are perpendicular
+    const l1 = evalDirect([startPort, startStub, { x: endStub.x, y: startStub.y }, endStub, endPort]);
+    if (l1) candidates.push({ path: l1.path, score: l1.crossings * 500 + l1.bends * 40 });
+    const l2 = evalDirect([startPort, startStub, { x: startStub.x, y: endStub.y }, endStub, endPort]);
+    if (l2) candidates.push({ path: l2.path, score: l2.crossings * 500 + l2.bends * 40 });
+  }
+
+  const laneOffsets = [0, -14, 14, -28, 28, -42, 42, -56, 56];
+
+  if (fromHoriz && toHoriz) {
     const midX = (startStub.x + endStub.x) / 2;
+    const minSpanX = Math.min(startStub.x, endStub.x);
+    const maxSpanX = Math.max(startStub.x, endStub.x);
+    for (const off of laneOffsets) {
+      const mx = midX + off;
+      if (off !== 0 && (mx < minSpanX - 4 || mx > maxSpanX + 4)) continue;
+      const cand = evalDirect([
+        startPort,
+        startStub,
+        { x: mx, y: startStub.y },
+        { x: mx, y: endStub.y },
+        endStub,
+        endPort,
+      ]);
+      if (cand) {
+        candidates.push({
+          path: cand.path,
+          score: cand.crossings * 500 + cand.bends * 40 + Math.abs(off),
+        });
+      }
+    }
+  }
+
+  if (fromVert && toVert) {
     const midY = (startStub.y + endStub.y) / 2;
-    const zH = tryDirect([
-      startPort,
-      startStub,
-      { x: midX, y: startStub.y },
-      { x: midX, y: endStub.y },
-      endStub,
-      endPort,
-    ]);
-    if (zH) return zH;
-    const zV = tryDirect([
-      startPort,
-      startStub,
-      { x: startStub.x, y: midY },
-      { x: endStub.x, y: midY },
-      endStub,
-      endPort,
-    ]);
-    if (zV) return zV;
+    const minSpanY = Math.min(startStub.y, endStub.y);
+    const maxSpanY = Math.max(startStub.y, endStub.y);
+    for (const off of laneOffsets) {
+      const my = midY + off;
+      if (off !== 0 && (my < minSpanY - 4 || my > maxSpanY + 4)) continue;
+      const cand = evalDirect([
+        startPort,
+        startStub,
+        { x: startStub.x, y: my },
+        { x: endStub.x, y: my },
+        endStub,
+        endPort,
+      ]);
+      if (cand) {
+        candidates.push({
+          path: cand.path,
+          score: cand.crossings * 500 + cand.bends * 40 + Math.abs(off),
+        });
+      }
+    }
+  }
+
+  if (candidates.length > 0) {
+    candidates.sort((a, b) => a.score - b.score);
+    return candidates[0].path;
   }
 
   const xs = dedupeSorted([...baseXs, startStub.x, endStub.x], 1);
@@ -415,7 +662,7 @@ function routeOrthogonalAStar(
   const exi = findNearest(xs, endStub.x);
   const eyi = findNearest(ys, endStub.y);
 
-  const runSearch = (pad: number): Point[] | null => {
+  const runSearch = (pad: number, allowOverlap: boolean, minSep: number): Point[] | null => {
     const total = nx * ny * 2;
     const dist = new Float64Array(total);
     dist.fill(Infinity);
@@ -426,10 +673,12 @@ function routeOrthogonalAStar(
     const heap = new MinHeap<number>();
 
     const h0 = Math.abs(xs[exi] - xs[sxi]) + Math.abs(ys[eyi] - ys[syi]);
+    const initDir = fromHoriz ? 0 : 1;
     for (const d of [0, 1]) {
       const sid = stateId(sxi, syi, d);
-      dist[sid] = 0;
-      heap.push(h0, sid);
+      const initCost = d === initDir ? 0 : 48;
+      dist[sid] = initCost;
+      heap.push(h0 + initCost, sid);
     }
 
     const dirs: Array<[number, number, number]> = [
@@ -467,13 +716,15 @@ function routeOrthogonalAStar(
 
         if (segmentBlocked(pA, pB, obstacles, pad)) continue;
 
+        const ov = trackIndex.overlapCount(pA, pB, edgeId, busId, minSep);
+        if (!allowOverlap && ov > 0) continue;
+
         const segLen = Math.abs(pB.x - pA.x) + Math.abs(pB.y - pA.y);
-        const bend = nDir !== uDir ? 42 : 0;
-        const segKey = `${Math.min(pA.x, pB.x).toFixed(0)},${Math.min(pA.y, pB.y).toFixed(0)}-${Math.max(pA.x, pB.x).toFixed(0)},${Math.max(pA.y, pB.y).toFixed(0)}`;
-        const reuse = (usedSegments.get(segKey) ?? 0) * 22;
+        const bend = nDir !== uDir ? 48 : 0;
+        const cr = trackIndex.crossingCount(pA, pB, edgeId, busId);
 
         const v = stateId(vxi, vyi, nDir);
-        const nd = gU + segLen + bend + reuse;
+        const nd = gU + segLen + bend + ov * 2500 + cr * 64;
         if (nd < dist[v]) {
           dist[v] = nd;
           parent[v] = u;
@@ -498,10 +749,12 @@ function routeOrthogonalAStar(
     return simplifyOrthogonal([startPort, startStub, ...path, endStub, endPort]);
   };
 
-  // Try comfortable 6px obstacle clearance first, fall back to 2px if tight corridor
+  // Strict zero-overlap passes first; only fall back to overlap penalty if physically constrained
   return (
-    runSearch(6) ??
-    runSearch(2) ??
+    runSearch(6, false, 6) ??
+    runSearch(4, false, 5) ??
+    runSearch(2, false, 4) ??
+    runSearch(2, true, 4) ??
     simplifyOrthogonal([
       startPort,
       startStub,
@@ -512,15 +765,6 @@ function routeOrthogonalAStar(
       endPort,
     ])
   );
-}
-
-function recordUsedSegments(pts: Point[], used: Map<string, number>) {
-  for (let i = 1; i < pts.length - 2; i++) {
-    const a = pts[i];
-    const b = pts[i + 1];
-    const k = `${Math.min(a.x, b.x).toFixed(0)},${Math.min(a.y, b.y).toFixed(0)}-${Math.max(a.x, b.x).toFixed(0)},${Math.max(a.y, b.y).toFixed(0)}`;
-    used.set(k, (used.get(k) ?? 0) + 1);
-  }
 }
 
 function placeEdgeLabel(
@@ -641,6 +885,7 @@ export function routeSceneEdges(params: {
       rect: n.rect,
       isZone: false,
       isDecision: n.node.kind === 'decision',
+      isHub: n.node.kind === 'hub',
       tone: n.node.tone,
     });
   }
@@ -650,6 +895,7 @@ export function routeSceneEdges(params: {
       rect: z.rect,
       isZone: true,
       isDecision: false,
+      isHub: false,
       tone: z.zone.tone,
     });
   }
@@ -675,9 +921,15 @@ export function routeSceneEdges(params: {
   }
 
   const { xs: baseXs, ys: baseYs } = buildBaseGridCoords(obstacles, zones);
-  const usedSegments = new Map<string, number>();
+  const trackIndex = new UsedTrackIndex();
+  const busOccupiedSides = new Set<string>();
   const placedLabels: Rect[] = [];
   const routed: RoutedEdge[] = [];
+
+  // Route structured buses first so their geometric rails claim clean spines before wrap-around edges.
+  for (const bus of view.buses ?? []) {
+    routeBus(bus, endpoints, obstacles, baseXs, baseYs, trackIndex, busOccupiedSides, placedLabels, routed);
+  }
 
   // Boundary zones lookup to mark boundary crossings
   const boundaryZones = zones.filter((z) => z.zone.kind === 'boundary');
@@ -709,12 +961,17 @@ export function routeSceneEdges(params: {
     if (!src || !dst) continue;
     const tone = inferEdgeTone(e, dst);
     const style = inferEdgeStyle(e, tone);
-    const { fromSide, toSide } = pickSides(src, dst, {
-      kind: e.kind,
-      port_hint: e.port_hint,
-      tone,
-      label: e.label,
-    });
+    const { fromSide, toSide } = pickSides(
+      src,
+      dst,
+      {
+        kind: e.kind,
+        port_hint: e.port_hint,
+        tone,
+        label: e.label,
+      },
+      busOccupiedSides
+    );
     pending.push({
       id: e.id,
       from: e.from,
@@ -738,7 +995,7 @@ export function routeSceneEdges(params: {
     const src = endpoints.get(fromId);
     const dst = endpoints.get(toId);
     if (!src || !dst) continue;
-    const { fromSide, toSide } = pickSides(src, dst, { kind: 'relation' });
+    const { fromSide, toSide } = pickSides(src, dst, { kind: 'relation' }, busOccupiedSides);
     pending.push({
       id: `ix-wire-${ix.id}`,
       from: fromId,
@@ -754,29 +1011,109 @@ export function routeSceneEdges(params: {
     });
   }
 
-  // Count side usage for port slot spreading
-  const outCounts = new Map<string, number>();
-  const inCounts = new Map<string, number>();
-  const outIndex = new Map<string, number>();
-  const inIndex = new Map<string, number>();
-
-  for (const w of pending) {
-    const ok = `${w.from}:${w.fromSide}`;
-    const ik = `${w.to}:${w.toSide}`;
-    outCounts.set(ok, (outCounts.get(ok) ?? 0) + 1);
-    inCounts.set(ik, (inCounts.get(ik) ?? 0) + 1);
+  // Sort ALL ports (incoming + outgoing + bus reservations) jointly per (node, side)
+  // so no two distinct wires ever share the same card port or stub.
+  interface PortSlotEntry {
+    wireId: string;
+    role: 'out' | 'in' | 'bus';
+    nodeId: string;
+    side: Side;
+    peerPrimary: number;
+    peerSecondary: number;
   }
 
-  // Route every pending wire via obstacle-aware A*
+  const sideGroups = new Map<string, PortSlotEntry[]>();
+  const addSlot = (entry: PortSlotEntry) => {
+    const key = `${entry.nodeId}:${entry.side}`;
+    const list = sideGroups.get(key) ?? [];
+    list.push(entry);
+    sideGroups.set(key, list);
+  };
+
   for (const w of pending) {
     const src = endpoints.get(w.from)!;
     const dst = endpoints.get(w.to)!;
-    const ok = `${w.from}:${w.fromSide}`;
-    const ik = `${w.to}:${w.toSide}`;
-    const oi = outIndex.get(ok) ?? 0;
-    const ii = inIndex.get(ik) ?? 0;
-    outIndex.set(ok, oi + 1);
-    inIndex.set(ik, ii + 1);
+    const sHoriz = w.fromSide === 'north' || w.fromSide === 'south';
+    const dHoriz = w.toSide === 'north' || w.toSide === 'south';
+    addSlot({
+      wireId: w.id,
+      role: 'out',
+      nodeId: w.from,
+      side: w.fromSide,
+      peerPrimary: sHoriz ? dst.rect.x + dst.rect.w / 2 : dst.rect.y + dst.rect.h / 2,
+      peerSecondary: sHoriz ? dst.rect.y + dst.rect.h / 2 : dst.rect.x + dst.rect.w / 2,
+    });
+    addSlot({
+      wireId: w.id,
+      role: 'in',
+      nodeId: w.to,
+      side: w.toSide,
+      peerPrimary: dHoriz ? src.rect.x + src.rect.w / 2 : src.rect.y + src.rect.h / 2,
+      peerSecondary: dHoriz ? src.rect.y + src.rect.h / 2 : src.rect.x + src.rect.w / 2,
+    });
+  }
+
+  // Reserve midpoint slot on any side already occupied by a routed bus so regular edges offset cleanly.
+  for (const occupied of busOccupiedSides) {
+    const list = sideGroups.get(occupied);
+    if (!list || list.length === 0) continue;
+    const splitIdx = occupied.lastIndexOf(':');
+    const nodeId = occupied.slice(0, splitIdx);
+    const side = occupied.slice(splitIdx + 1) as Side;
+    const ep = endpoints.get(nodeId);
+    if (!ep) continue;
+    const horiz = side === 'north' || side === 'south';
+    list.push({
+      wireId: `__bus_${occupied}`,
+      role: 'bus',
+      nodeId,
+      side,
+      peerPrimary: horiz ? ep.rect.x + ep.rect.w / 2 : ep.rect.y + ep.rect.h / 2,
+      peerSecondary: horiz ? ep.rect.y + ep.rect.h / 2 : ep.rect.x + ep.rect.w / 2,
+    });
+  }
+
+  const outPortMap = new Map<string, Point>();
+  const inPortMap = new Map<string, Point>();
+
+  for (const [, list] of sideGroups) {
+    const side = list[0].side;
+    const ep = endpoints.get(list[0].nodeId)!;
+    const sorted = [...list].sort((a, b) => {
+      if (Math.abs(a.peerPrimary - b.peerPrimary) > 0.5) return a.peerPrimary - b.peerPrimary;
+      if (Math.abs(a.peerSecondary - b.peerSecondary) > 0.5) return a.peerSecondary - b.peerSecondary;
+      return a.wireId.localeCompare(b.wireId);
+    });
+    const fracs = computePortFractions(
+      ep,
+      side,
+      sorted.map((s) => s.peerPrimary)
+    );
+    sorted.forEach((slot, idx) => {
+      if (slot.role === 'bus') return;
+      const pt = getPortPoint(ep, side, fracs[idx]);
+      if (slot.role === 'out') outPortMap.set(slot.wireId, pt);
+      else inPortMap.set(slot.wireId, pt);
+    });
+  }
+
+  // Route straight/short primary wires first so inner spines stay clean and outer wires nest around them.
+  const orderedPending = [...pending].sort((a, b) => {
+    const rankOf = (w: PendingWire) => {
+      const sp = outPortMap.get(w.id)!;
+      const ep = inPortMap.get(w.id)!;
+      const aligned = Math.abs(sp.x - ep.x) < 1 || Math.abs(sp.y - ep.y) < 1;
+      const dist = Math.abs(sp.x - ep.x) + Math.abs(sp.y - ep.y);
+      const tier = w.kind === 'loop' ? 3 : w.intersectionId ? 2 : aligned ? 0 : 1;
+      return tier * 100000 + dist;
+    };
+    return rankOf(a) - rankOf(b);
+  });
+
+  // Route every pending wire via zero-overlap direct/A* routing
+  for (const w of orderedPending) {
+    const src = endpoints.get(w.from)!;
+    const dst = endpoints.get(w.to)!;
 
     let pts: Point[] | null = null;
 
@@ -795,7 +1132,7 @@ export function routeSceneEdges(params: {
           const bridgeY = Math.max(overlapTop, Math.min(overlapBottom, desiredY));
           const pStart = { x: horizLR ? srcRight : src.rect.x, y: bridgeY };
           const pEnd = { x: horizLR ? dst.rect.x : dstRight, y: bridgeY };
-          if (!segmentBlocked(pStart, pEnd, obstacles, 4)) {
+          if (!segmentBlocked(pStart, pEnd, obstacles, 4) && trackIndex.overlapCount(pStart, pEnd, w.id, w.busId, 6) === 0) {
             pts = [pStart, pEnd];
           }
         }
@@ -803,8 +1140,8 @@ export function routeSceneEdges(params: {
     }
 
     if (!pts) {
-      const startPort = getPortPoint(src, w.fromSide, oi, outCounts.get(ok) ?? 1);
-      const endPort = getPortPoint(dst, w.toSide, ii, inCounts.get(ik) ?? 1);
+      const startPort = outPortMap.get(w.id)!;
+      const endPort = inPortMap.get(w.id)!;
       const startStub = safeStub(startPort, w.fromSide, obstacles, src.isZone ? '__none__' : src.id);
       const endStub = safeStub(endPort, w.toSide, obstacles, dst.isZone ? '__none__' : dst.id);
 
@@ -813,15 +1150,19 @@ export function routeSceneEdges(params: {
         startStub,
         endStub,
         endPort,
+        w.fromSide,
+        w.toSide,
         baseXs,
         baseYs,
         obstacles,
-        usedSegments,
+        trackIndex,
+        w.id,
         src.isZone ? '__none__' : src.id,
-        dst.isZone ? '__none__' : dst.id
+        dst.isZone ? '__none__' : dst.id,
+        w.busId
       );
     }
-    recordUsedSegments(pts, usedSegments);
+    trackIndex.addPath(pts, w.id, w.busId);
 
     const fromZ = nodeZoneMap.get(w.from);
     const toZ = nodeZoneMap.get(w.to);
@@ -852,11 +1193,6 @@ export function routeSceneEdges(params: {
     });
   }
 
-  // Route buses (splitter, collector, outcome-bar) with strict zero-obstacle guarantee
-  for (const bus of view.buses ?? []) {
-    routeBus(bus, endpoints, obstacles, baseXs, baseYs, usedSegments, placedLabels, routed);
-  }
-
   return routed;
 }
 
@@ -866,7 +1202,8 @@ function routeBus(
   obstacles: Obstacle[],
   baseXs: number[],
   baseYs: number[],
-  usedSegments: Map<string, number>,
+  trackIndex: UsedTrackIndex,
+  busOccupiedSides: Set<string>,
   placedLabels: Rect[],
   out: RoutedEdge[]
 ) {
@@ -910,7 +1247,11 @@ function routeBus(
       }
 
       if (allDropsClean) {
+        busOccupiedSides.add(`${src.id}:south`);
         dropPaths.forEach(({ pts, target }, idx) => {
+          busOccupiedSides.add(`${target.ep.id}:north`);
+          const legId = `${bus.id}-leg-${idx}`;
+          trackIndex.addPath(pts, legId, bus.id);
           const legTone = target.spec.tone ?? target.ep.tone ?? busTone;
           const label =
             idx === 0 && bus.trunk_label
@@ -919,7 +1260,7 @@ function routeBus(
                 ? placeEdgeLabel(target.spec.label, legTone, pts, placedLabels, obstacles)
                 : undefined;
           out.push({
-            id: `${bus.id}-leg-${idx}`,
+            id: legId,
             from: src.id,
             to: target.ep.id,
             kind: 'flow',
@@ -947,7 +1288,13 @@ function routeBus(
       const railX = hasTrackLabels
         ? srcRight + Math.min(28, Math.max(16, gap * 0.22))
         : srcRight + gap / 2;
-      const startPt = { x: srcRight, y: src.rect.y + src.rect.h / 2 };
+      const srcMidY = src.rect.y + src.rect.h / 2;
+      // Align trunk exit Y to a nearly-centered target (<= 8px) so middle splitter legs stay razor-straight.
+      const alignedTarget = tgts.find((t) => {
+        const ty = t.ep.rect.y + t.ep.rect.h / 2;
+        return Math.abs(ty - srcMidY) <= 8 && ty >= src.rect.y + 10 && ty <= src.rect.y + src.rect.h - 10;
+      });
+      const startPt = { x: srcRight, y: alignedTarget ? alignedTarget.ep.rect.y + alignedTarget.ep.rect.h / 2 : srcMidY };
       const dropPaths: Array<{ pts: Point[]; target: typeof tgts[number]; horizSeg: [Point, Point] }> = [];
       let allClean = true;
       for (const t of tgts) {
@@ -965,7 +1312,11 @@ function routeBus(
         dropPaths.push({ pts, target: t, horizSeg: [railPt, endPt] });
       }
       if (allClean) {
+        busOccupiedSides.add(`${src.id}:east`);
         dropPaths.forEach(({ pts, target, horizSeg }, idx) => {
+          busOccupiedSides.add(`${target.ep.id}:west`);
+          const legId = `${bus.id}-leg-${idx}`;
+          trackIndex.addPath(pts, legId, bus.id);
           const legTone = target.spec.tone ?? target.ep.tone ?? busTone;
           const label =
             idx === 0 && bus.trunk_label
@@ -974,7 +1325,7 @@ function routeBus(
                 ? placeEdgeLabel(target.spec.label, legTone, horizSeg, placedLabels, obstacles)
                 : undefined;
           out.push({
-            id: `${bus.id}-leg-${idx}`,
+            id: legId,
             from: src.id,
             to: target.ep.id,
             kind: bus.kind === 'manifold' ? 'branch' : 'flow',
@@ -1014,14 +1365,18 @@ function routeBus(
         legs.push({ pts, src: s });
       }
       if (allClean) {
+        busOccupiedSides.add(`${tgt.ep.id}:west`);
         legs.forEach(({ pts, src }, idx) => {
+          busOccupiedSides.add(`${src.id}:east`);
+          const legId = `${bus.id}-leg-${idx}`;
+          trackIndex.addPath(pts, legId, bus.id);
           const legTone = tgt.spec.tone ?? busTone;
           const label =
             idx === 0 && bus.trunk_label
               ? placeEdgeLabel(bus.trunk_label, busTone, pts, placedLabels, obstacles)
               : undefined;
           out.push({
-            id: `${bus.id}-leg-${idx}`,
+            id: legId,
             from: src.id,
             to: tgt.ep.id,
             kind: 'flow',
@@ -1043,10 +1398,16 @@ function routeBus(
   let legIdx = 0;
   for (const src of srcs) {
     for (const t of tgts) {
+      const legId = `${bus.id}-leg-${legIdx++}`;
       const legTone = t.spec.tone ?? (bus.kind === 'collector' ? busTone : t.ep.tone ?? busTone);
-      const { fromSide, toSide } = pickSides(src, t.ep, { kind: 'flow', tone: legTone });
-      const startPort = getPortPoint(src, fromSide, 0, 1);
-      const endPort = getPortPoint(t.ep, toSide, 0, 1);
+      const { fromSide, toSide } =
+        bus.kind === 'outcome-bar'
+          ? { fromSide: 'south' as Side, toSide: 'north' as Side }
+          : pickSides(src, t.ep, { kind: 'flow', tone: legTone }, busOccupiedSides);
+      busOccupiedSides.add(`${src.id}:${fromSide}`);
+      busOccupiedSides.add(`${t.ep.id}:${toSide}`);
+      const startPort = getPortPoint(src, fromSide, 0.5);
+      const endPort = getPortPoint(t.ep, toSide, 0.5);
       const startStub = safeStub(startPort, fromSide, obstacles, src.isZone ? '__none__' : src.id);
       const endStub = safeStub(endPort, toSide, obstacles, t.ep.isZone ? '__none__' : t.ep.id);
 
@@ -1055,14 +1416,18 @@ function routeBus(
         startStub,
         endStub,
         endPort,
+        fromSide,
+        toSide,
         baseXs,
         baseYs,
         obstacles,
-        usedSegments,
+        trackIndex,
+        legId,
         src.isZone ? '__none__' : src.id,
-        t.ep.isZone ? '__none__' : t.ep.id
+        t.ep.isZone ? '__none__' : t.ep.id,
+        bus.id
       );
-      recordUsedSegments(pts, usedSegments);
+      trackIndex.addPath(pts, legId, bus.id);
 
       let label: RoutedEdgeLabel | undefined;
       if (!trunkLabelPlaced && bus.trunk_label) {
@@ -1073,7 +1438,7 @@ function routeBus(
       }
 
       out.push({
-        id: `${bus.id}-leg-${legIdx++}`,
+        id: legId,
         from: src.id,
         to: t.ep.id,
         kind: bus.kind === 'collector' ? 'return' : 'flow',
@@ -1090,20 +1455,23 @@ function routeBus(
 
 export function reportScene(scene: LayoutScene): LayoutReport {
   let wiresThroughNodes = 0;
+  let overlappingSegments = 0;
+  let microJogs = 0;
   let bends = 0;
   let crossings = 0;
 
   // Check every edge segment against every non-endpoint node interior (inset by 1px)
-  const segments: Array<{ edgeId: string; from: string; to: string; a: Point; b: Point }> = [];
+  const segments: Array<{ edgeId: string; busId?: string; from: string; to: string; a: Point; b: Point }> = [];
 
   for (const edge of scene.edges) {
     const pts = edge.points;
     if (pts.length > 2) bends += pts.length - 2;
+    microJogs += countMicroJogs(pts);
 
     for (let i = 0; i < pts.length - 1; i++) {
       const a = pts[i];
       const b = pts[i + 1];
-      segments.push({ edgeId: edge.id, from: edge.from, to: edge.to, a, b });
+      segments.push({ edgeId: edge.id, busId: edge.busId, from: edge.from, to: edge.to, a, b });
 
       for (const n of scene.nodes) {
         // Endpoint nodes are allowed to touch at exact port boundary, never slice through interior
@@ -1115,7 +1483,7 @@ export function reportScene(scene: LayoutScene): LayoutReport {
     }
   }
 
-  // Count proper perpendicular H/V crossings between distinct edges
+  // Count proper perpendicular H/V crossings and collinear overlaps between distinct non-bus-sibling edges
   for (let i = 0; i < segments.length; i++) {
     const s1 = segments[i];
     const s1H = Math.abs(s1.a.y - s1.b.y) < 0.5;
@@ -1126,7 +1494,21 @@ export function reportScene(scene: LayoutScene): LayoutReport {
       if (s1.from === s2.from && s1.to === s2.to) continue;
       const s2H = Math.abs(s2.a.y - s2.b.y) < 0.5;
       const s2V = Math.abs(s2.a.x - s2.b.x) < 0.5;
-      if (s1H && s2V) {
+      const sharedBus = !!(s1.busId && s1.busId === s2.busId);
+
+      if (s1H && s2H && !sharedBus) {
+        if (Math.abs(s1.a.y - s2.a.y) < 4) {
+          const overlap = Math.min(Math.max(s1.a.x, s1.b.x), Math.max(s2.a.x, s2.b.x)) -
+            Math.max(Math.min(s1.a.x, s1.b.x), Math.min(s2.a.x, s2.b.x));
+          if (overlap > 4) overlappingSegments++;
+        }
+      } else if (s1V && s2V && !sharedBus) {
+        if (Math.abs(s1.a.x - s2.a.x) < 4) {
+          const overlap = Math.min(Math.max(s1.a.y, s1.b.y), Math.max(s2.a.y, s2.b.y)) -
+            Math.max(Math.min(s1.a.y, s1.b.y), Math.min(s2.a.y, s2.b.y));
+          if (overlap > 4) overlappingSegments++;
+        }
+      } else if (s1H && s2V) {
         const y = s1.a.y;
         const x = s2.a.x;
         const minX = Math.min(s1.a.x, s1.b.x);
@@ -1165,6 +1547,8 @@ export function reportScene(scene: LayoutScene): LayoutReport {
     edgeCount: scene.edges.length,
     crossings,
     wiresThroughNodes,
+    overlappingSegments,
+    microJogs,
     bends,
     centerErrorPx: Number(centerErrorPx.toFixed(4)),
   };
