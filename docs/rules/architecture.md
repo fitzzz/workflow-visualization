@@ -42,6 +42,7 @@ schemas/workflow-graph.v1.schema.json
 5. **Rendering and measurements**
    - `src/core/text.ts` and `src/core/metrics.ts` measure visible card rows using the same type scale as `styles/tokens.css`. Summary and badge changes leave geometry intact. The Inspector reads both authored and live metadata.
    - `src/core/router.ts` places labels after all routes are known, preferring spans that leave the wires and moving dots visible. The preferred segment for a manifold label stays on its own branch.
+   - Default framed zones share a viewer-scoped SVG gradient over translucent fills. A separate top highlight keeps the outline and external dashes visible. CSS tokens update both layers when the theme changes. Focal and explicitly hued zones retain their own palettes.
    - `src/dom/painter.ts` emits one path per wire with a viewer-scoped ID. SVG `use` references it for the crossing halo. A separate layer above the wires uses `animateMotion` and `mpath` to move one outlined circle along each unblocked path. Bus legs have distinct start offsets on a shared SVG clock. The camera compensates for zoom to keep dots readable.
    - `renderStandaloneHtml` escapes closing script tags inside the bundled viewer before embedding it. Chromium exercises the exported HTML with the built IIFE and samples the SVG clock.
    - `scripts/render-examples.mjs` checks exact 100% camera scale and frame bounds, finishes the stage entrance and freezes the SVG clock for repeatable uniform-width PNGs.

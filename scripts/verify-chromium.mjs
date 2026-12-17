@@ -186,6 +186,60 @@ async function checkMotion(page, label) {
   await page.emulateMedia({ media: 'screen', reducedMotion: 'no-preference' });
 }
 
+async function checkZoneSurfaces(page, doc) {
+  // Keep two views on the page to catch cross-view SVG paint server collisions.
+  const [original, dark, light, restored] = await page.evaluate((doc) => {
+    const read = (root) => {
+      const gradients = root.querySelectorAll('defs linearGradient');
+      if (gradients.length !== 1) throw new Error('Expected one shared zone reflection');
+      const [gradient] = gradients;
+      const stops = [...gradient.children].map((stop) => getComputedStyle(stop));
+      const zones = [...root.querySelectorAll('[data-wv-zone]')].map((group) => {
+        const panel = getComputedStyle(group.querySelector('rect'));
+        const sheen = group.querySelector('.wv-zone-sheen');
+        const rim = getComputedStyle(group.querySelector('.wv-zone-rim'));
+        if (sheen.getAttribute('fill') !== `url(#${gradient.id})` || rim.strokeWidth !== '1px') {
+          throw new Error(`Missing local reflection or rim on ${group.dataset.wvZone}`);
+        }
+        return {
+          id: group.dataset.wvZone, fill: panel.fill, stroke: panel.stroke, dash: panel.strokeDasharray,
+          rim: rim.stroke, ink: getComputedStyle(group.querySelector('.wv-zone-header')).fill,
+        };
+      });
+      return { id: gradient.id, shine: stops[0].stopColor, opacity: stops.map((s) => Number(s.stopOpacity)), zones };
+    };
+    const host = document.body.appendChild(document.createElement('div'));
+    const viewer = window.WorkflowViewer.mountWorkflowViewer(host, { document: doc, theme: 'dark' });
+    const original = read(document.querySelector('#wv-app'));
+    const dark = read(host);
+    viewer.setTheme('light');
+    const light = read(host);
+    viewer.setTheme('dark');
+    const restored = read(host);
+    viewer.destroy();
+    host.remove();
+    return [original, dark, light, restored];
+  }, doc);
+
+  assert.notEqual(original.id, light.id);
+  assert.deepEqual(original.zones, light.zones);
+  assert.deepEqual(dark, restored);
+  assert.equal(light.shine, 'rgb(255, 255, 255)');
+  assert.notEqual(light.shine, dark.shine);
+  assert.ok(Math.max(...light.opacity) < 1 && Math.max(...light.opacity) > Math.min(...light.opacity));
+  assert.equal(light.zones.length, 4);
+  for (const [i, zone] of light.zones.entries()) {
+    assert.match(zone.fill, /^rgba\(255, 255, 255, 0\.\d+\)$/);
+    assert.equal(zone.rim, 'rgb(255, 255, 255)');
+    assert.equal(zone.dash, zone.id === 'z-carrier-pool' ? '5px, 4px' : 'none');
+    assert.match(dark.zones[i].fill, /^rgba\(.*?, 0\.\d+\)$/);
+    assert.equal(dark.zones[i].dash, zone.dash);
+    for (const key of ['fill', 'stroke', 'rim', 'ink']) {
+      assert.notEqual(zone[key], dark.zones[i][key], `${zone.id} ${key} must adapt to the theme`);
+    }
+  }
+}
+
 async function checkStandalone(browser) {
   const doc = JSON.parse(readFileSync(join(pkgRoot, 'examples/04-support-inbox-manifold.json'), 'utf8'));
   const html = renderStandaloneHtml(doc, {
@@ -208,6 +262,7 @@ async function checkStandalone(browser) {
     return Math.hypot(next.e - start.e, next.f - start.f);
   });
   assert.ok(moved > 0, 'Exported wire ball should move');
+  await checkZoneSurfaces(page, doc);
   await page.close();
 }
 
@@ -238,6 +293,7 @@ async function checkZoneHues(page, label) {
         viewer.setTheme(theme);
         for (const { id, hue, surface } of zones) {
           const group = document.querySelector(`[data-wv-zone="${id}"]`);
+          if (group.querySelector('.wv-zone-sheen, .wv-zone-rim')) throw new Error(`Unexpected reflection on ${id}`);
           const card = document.querySelector(`[data-wv-node="${id}-active"]`);
           const idle = document.querySelector(`[data-wv-node="${id}-idle"]`);
           for (const el of [group, ...group.children, card, idle]) {

@@ -3599,6 +3599,18 @@ function icon(d) {
   svg.appendChild(svgEl("path", { d }));
   return svg;
 }
+function zoneReflection(id) {
+  const gradient = svgEl("linearGradient", { id, x2: 1, y2: 1 });
+  const stops = [[0, 0.78], [0.21, 0.12], [0.35, 0.68], [0.365, 0.08], [0.68, 0], [1, 0.32]];
+  for (const [offset, opacity] of stops) {
+    gradient.appendChild(svgEl("stop", {
+      offset,
+      "stop-color": "var(--wv-zone-reflection)",
+      "stop-opacity": opacity
+    }));
+  }
+  return gradient;
+}
 function paintWorld(params) {
   const {
     scene,
@@ -3655,6 +3667,7 @@ function paintWorld(params) {
   svgLayer.appendChild(defs);
   const palettes = new Map;
   const zonesGroup = svgEl("g", { "data-wv-layer": "zones" });
+  let sheen;
   for (const pz of scene.zones) {
     const { x, y, w, h } = pz.rect;
     const isBoundary = pz.zone.kind === "boundary";
@@ -3672,7 +3685,7 @@ function paintWorld(params) {
     zonesGroup.appendChild(group);
     const border = pz.zone.border ?? (isBoundary ? "dashed" : "solid");
     const surface = isBoundary ? "boundary" : "zone";
-    const stroke = hue ? "var(--wv-hue-line)" : sidecar ? "var(--wv-card-border)" : `var(--wv-${surface}-border)`;
+    const stroke = hue ? "var(--wv-hue-line)" : `var(--wv-${surface}-border)`;
     if (border !== "none" || hue) {
       const rect = svgEl("rect", {
         ...attrs,
@@ -3688,6 +3701,27 @@ function paintWorld(params) {
       if (border === "dashed")
         rect.setAttribute("stroke-dasharray", "5 4");
       group.appendChild(rect);
+      if (!hue) {
+        if (!sheen) {
+          sheen = zoneReflection(`${markerPrefix}-sheen`);
+          defs.appendChild(sheen);
+        }
+        group.append(svgEl("rect", {
+          class: "wv-zone-sheen",
+          x: x + 1,
+          y: y + 1,
+          width: w - 2,
+          height: h - 2,
+          rx: 6,
+          fill: `url(#${sheen.id})`
+        }), svgEl("path", {
+          class: "wv-zone-rim",
+          fill: "none",
+          stroke: "var(--wv-zone-rim)",
+          "stroke-width": 1,
+          d: `M${x + 1.5} ${y + 7.5}a6 6 0 0 1 6-6h${w - 15}a6 6 0 0 1 6 6`
+        }));
+      }
     }
     const tag = !isFocal && (isBoundary || sidecar);
     const text = pz.zone.label.toUpperCase();
@@ -3699,8 +3733,8 @@ function paintWorld(params) {
         width: Math.min(w - 28, zoneHeaderWidth(text) + 18),
         height: 22,
         rx: 5,
-        fill: sidecar && !hue ? "var(--wv-ink)" : "var(--wv-surface)",
-        stroke: hue ? "var(--wv-card-border)" : sidecar ? "var(--wv-ink)" : "var(--wv-border)"
+        fill: "var(--wv-surface)",
+        stroke: hue ? "var(--wv-card-border)" : "var(--wv-zone-border)"
       }));
     }
     const header = svgEl("text", {
@@ -3709,7 +3743,7 @@ function paintWorld(params) {
       x: isFocal ? x + w / 2 : x + (tag ? 23 : 14),
       y: y + (tag ? 25 : 23),
       "text-anchor": isFocal ? "middle" : "start",
-      fill: hue ? "var(--wv-hue-ink)" : sidecar ? "var(--wv-bg)" : isBoundary ? "var(--wv-ink)" : "var(--wv-ink-muted)",
+      fill: hue ? "var(--wv-hue-ink)" : sidecar ? "var(--wv-handoff)" : "var(--wv-zone-ink)",
       "font-size": "var(--wv-fs-body)",
       "font-weight": 550,
       "font-family": "var(--wv-font-mono)",

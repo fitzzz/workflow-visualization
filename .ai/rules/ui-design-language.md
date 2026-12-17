@@ -27,9 +27,11 @@ The reference applies to the diagram alone. Keep the viewer independent of host 
 - Use rounded orthogonal wires with a 1.6px base stroke. Give each wire a solid 6px canvas-colored halo, including dashed lines. Paint the halos of shared bus legs together before their strokes so real junctions stay connected. Place borderless uppercase branch labels after routing and prefer positions clear of wires and crossings.
 - Give every unblocked wire a single `.wv-wire-ball` with a 3px radius, solid wire-colored fill and 1.6px canvas-colored outline. Keep ports flush. Draw balls above all line halos. Use SVG `animateMotion` with a local `mpath` reference to the exact rounded path, paced over a repeating four-second cycle from source to arrowhead. Stagger sibling branches and keep their slots stable on live updates. Reuse that path for the knockout with `use`.
 - Animate `.wv-stage` on entry and navigation from 96% scale and 40% opacity over 0.32s with ease-out. Disable transitions and entrance motion and hide the balls for reduced motion and print.
-- Keep hairline swimlanes, dashed external boundaries, safety strips and KPI panels quiet. Retain high contrast in the dark theme.
+- Default swimlanes and sidecars use translucent crystal white (34% white) with a 1px ice-blue `#c6dbee` border. External boundaries use 40% white and a stronger `#91b2d1` dashed outline. Keep the dot grid visible through each surface. Cards stay solid and elevated.
+- Share one viewer-scoped diagonal SVG reflection across those panels. Inset the sheen from the outline, with a 1px white highlight along the rounded top edge. In dark mode use translucent deep blue, a muted blue reflection and a pale rim. Switch the fill, reflection, rim and header colors together with CSS tokens. Leave hue palettes and unframed lanes untouched.
+- Use cool blue mono headings, with light outlined tags for boundaries and sidecars that adapt to dark mode. Keep safety strips and KPI panels quiet.
 
-Run `npm run verify` at both browser sizes (1440x900 and 390x844). Rebuild and inspect all seven 1600px-wide examples at 100% zoom with `npm run examples:screenshots`.
+Run `npm run verify` at both browser sizes (1440x900 and 390x844). Rebuild and inspect all seven 1720px-wide examples at 100% zoom with `npm run examples:screenshots`.
 
 ## Focal zones and ZoneHue
 

@@ -41,8 +41,11 @@
   --wv-surface-subtle: #f8f9fb;
   --wv-surface-muted: #f1f3f6;
   --wv-surface-standby: #fcfdff;
-  --wv-surface-zone: rgba(248, 249, 251, 0.78);
-  --wv-surface-boundary: #f8f9fb;
+  --wv-surface-zone: rgb(255 255 255 / 34%);
+  --wv-surface-boundary: rgb(255 255 255 / 40%);
+  --wv-zone-reflection: #ffffff;
+  --wv-zone-rim: #ffffff;
+  --wv-zone-ink: #385d80;
   --wv-dot-color: #58769738;
   --wv-dot-major: #58769738;
   --wv-wire: #407dae;
@@ -66,8 +69,8 @@
   --wv-card-border: #b8cadd;
   --wv-card-hover: #0874dc;
   --wv-title-hover: #005fc9;
-  --wv-zone-border: #e2e6ec;
-  --wv-boundary-border: #b9c4d4;
+  --wv-zone-border: #c6dbee;
+  --wv-boundary-border: #91b2d1;
 
   --wv-tone-internal: #1464ce;
   --wv-tone-external: #1464ce;
@@ -100,8 +103,11 @@
   --wv-surface-subtle: #12161c;
   --wv-surface-muted: #20252d;
   --wv-surface-standby: #13171e;
-  --wv-surface-zone: rgba(18, 22, 28, 0.78);
-  --wv-surface-boundary: #12161c;
+  --wv-surface-zone: rgb(15 33 55 / 50%);
+  --wv-surface-boundary: rgb(17 38 63 / 54%);
+  --wv-zone-reflection: rgb(156 207 255 / 10%);
+  --wv-zone-rim: rgb(188 223 255 / 26%);
+  --wv-zone-ink: #bad7f2;
   --wv-dot-color: rgba(87, 100, 118, 0.48);
   --wv-dot-major: rgba(111, 127, 148, 0.5);
   --wv-wire: #98bce3;
@@ -115,8 +121,8 @@
   --wv-frame-border: #2a303a;
   --wv-card-border: #485a70;
   --wv-card-hover: #7087a6;
-  --wv-zone-border: #2a303a;
-  --wv-boundary-border: #505b6b;
+  --wv-zone-border: #364f6b;
+  --wv-boundary-border: #7495b7;
   --wv-tone-internal: #87b8fa;
   --wv-tone-external: #87b8fa;
   --wv-tone-positive: #72cabc;
