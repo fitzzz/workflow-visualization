@@ -351,45 +351,44 @@ export function mountWorkflowViewer(
       });
     } else options.onOpenRef?.({ ref: target, nodeId: node.id });
   };
-  const preview = attachPreview(viewportEl, () => scene, navigate, markerPrefix + '-preview');
-
-  const inspectNode = (pn: PlacedNode, el: HTMLElement | null) => {
-    const { node } = pn;
-    selectedNodeId = node.id;
+  const clearInspector = () => {
     activeSafetyItemId = null;
-    options.onSelect?.({ nodeId: node.id, node });
-    inspectorPayload = {
-      kind: 'node',
-      title: node.label,
-      subtitle: node.summary,
-      node,
-      placedNode: pn,
-      anchorRect: el?.getBoundingClientRect(),
-    };
+    inspectorPayload = null;
+    externalHighlightIds = null;
     repaintOverlays();
-    syncPanelSlot();
   };
 
-  const handleNodeClick = (pn: PlacedNode, el: HTMLElement, inspectOnly = false) => {
-    const node = pn.node;
-
-    if (node.presentation === 'schedule') return preview.pin(el);
-    preview.close();
-    if (!inspectOnly && node.drill_to &&
-        (node.presentation === 'link' || (scene?.view.layout === 'hub' && pn.id !== scene.view.center_node_id)) &&
-        (options.onOpenRef || catalog.resolveTarget(node.drill_to.target, activeDocId))) {
-      return navigate(node);
+  const preview = attachPreview(
+    viewportEl, () => scene, navigate, markerPrefix + '-preview', options, () => liveState,
+    id => {
+      // A strip may have dimmed the world. Resolve the anchor after restoring it.
+      if (inspectorPayload) clearInspector();
+      return nodesLayer.querySelector<HTMLElement>(`[data-wv-node="${CSS.escape(id)}"]`);
+    },
+    node => {
+      selectedNodeId = node?.id ?? null;
+      options.onSelect?.({ nodeId: selectedNodeId, node });
+      syncPanelSlot();
     }
+  );
 
-    if (traceMode && !pn.isPortal) {
+  const handleNodeClick = (pn: PlacedNode, previewOnly = false) => {
+    const { node } = pn;
+    if (traceMode && !pn.isPortal && !previewOnly) {
+      preview.close();
       tracedNodeId = tracedNodeId === node.id ? null : node.id;
-      selectedNodeId = node.id;
-      inspectorPayload = null;
-      repaintOverlays();
+      selectedNodeId = tracedNodeId;
+      clearInspector();
       return;
     }
-
-    inspectNode(pn, el);
+    if (!previewOnly && node.drill_to &&
+        (node.presentation === 'link' || (scene?.view.layout === 'hub' && pn.id !== scene.view.center_node_id)) &&
+        (options.onOpenRef || catalog.resolveTarget(node.drill_to.target, activeDocId))) {
+      preview.close();
+      if (inspectorPayload) clearInspector();
+      return navigate(node);
+    }
+    preview.pin(node.id);
   };
 
   const handleSafetyItemClick = (strip: WorkflowStripV1, item: WorkflowStripItemV1) => {
@@ -402,7 +401,6 @@ export function mountWorkflowViewer(
       selectedNodeId = null;
       externalHighlightIds = item.targets?.length ? new Set(item.targets) : null;
       inspectorPayload = {
-        kind: 'safety',
         title: item.label,
         subtitle: item.summary,
         badges: ['Safety Net'],
@@ -417,7 +415,6 @@ export function mountWorkflowViewer(
     selectedNodeId = null;
     activeSafetyItemId = null;
     inspectorPayload = {
-      kind: 'strip',
       title: strip.label,
       subtitle: strip.summary,
       badges: [strip.kind, ...(strip.cadence ? [strip.cadence] : [])],
@@ -428,7 +425,9 @@ export function mountWorkflowViewer(
 
   const repaintOverlays = () => {
     if (!scene || !activeDoc) return;
-    preview.close();
+    const pinned = preview.pinnedId();
+    const restore = pinned && pinned === selectedNodeId && !inspectorPayload;
+    preview.close(!restore);
     const eff = getEffectiveHighlight();
 
     paintWorld({
@@ -504,32 +503,8 @@ export function mountWorkflowViewer(
       onSafetyItemClick: handleSafetyItemClick,
     });
 
-    renderInspector({
-      container: inspectorEl,
-      viewport: viewportEl,
-      payload: inspectorPayload,
-      live: liveState,
-      doc: activeDoc,
-      resolveRef: options.resolveRef,
-      renderDetailExtras: options.slots?.renderDetailExtras,
-      onClose: () => {
-        selectedNodeId = null;
-        activeSafetyItemId = null;
-        inspectorPayload = null;
-        externalHighlightIds = null;
-        options.onSelect?.({ nodeId: null, node: null });
-        repaintOverlays();
-        syncPanelSlot();
-      },
-      onDrill: navigate,
-      onTrace: (nId) => {
-        controller.traceOutcome(tracedNodeId === nId ? null : nId);
-      },
-      onOpenRef: (ref, nId) => {
-        options.onOpenRef?.({ ref, nodeId: nId });
-      },
-    });
-
+    renderInspector(inspectorEl, inspectorPayload, options, clearInspector);
+    if (restore) preview.restore(pinned);
     updateExampleBar();
   };
 
@@ -582,7 +557,7 @@ export function mountWorkflowViewer(
     }
   };
 
-  // Click empty viewport background closes Inspector
+  // A background click also clears independent strip and trace state.
   viewportEl.addEventListener('click', (e) => {
     const target = e.target as HTMLElement | null;
     if (target?.closest('[data-wv-node], .wv-guard-box, .wv-world-strip, .wv-inspector, .wv-example-bar, .wv-guard-badge')) {
@@ -621,8 +596,7 @@ export function mountWorkflowViewer(
       if (pn.node.drill_to) {
         navigate(pn.node);
       } else {
-        const el = nodesLayer.querySelector<HTMLElement>(`[data-wv-node="${CSS.escape(nodeId)}"]`);
-        if (el) handleNodeClick(pn, el);
+        handleNodeClick(pn);
       }
     },
     onEscape: () => {
@@ -783,10 +757,7 @@ export function mountWorkflowViewer(
 
     setLive(nextLive) {
       liveState = nextLive;
-      // The live repaint replaces the button, but a pinned schedule stays open.
-      const id = preview.pinnedId();
       repaintOverlays();
-      if (id) preview.pin(nodesLayer.querySelector<HTMLElement>(`[data-wv-node="${CSS.escape(id)}"]`)!);
       syncPanelSlot();
     },
 
@@ -796,18 +767,12 @@ export function mountWorkflowViewer(
     },
 
     select(nodeId) {
-      if (!nodeId || !scene) {
-        selectedNodeId = null;
-        inspectorPayload = null;
-        options.onSelect?.({ nodeId: null, node: null });
-        repaintOverlays();
-        syncPanelSlot();
-        return;
+      if (nodeId && scene) {
+        if (scene.nodes.some(n => n.id === nodeId)) preview.pin(nodeId, false);
+      } else {
+        preview.close();
+        if (inspectorPayload) clearInspector();
       }
-      const pn = scene.nodes.find((n) => n.id === nodeId);
-      if (!pn) return;
-      const el = nodesLayer.querySelector<HTMLElement>(`[data-wv-node="${CSS.escape(nodeId)}"]`);
-      inspectNode(pn, el);
     },
 
     centerOn(nodeId) {

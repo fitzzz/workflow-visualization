@@ -18,7 +18,7 @@ Stacked swimlanes (`Step 1` -> `Step 2` -> dashed external `Carrier Portal Pool`
 
 ### 2. Three-Column System Topology & Scheduled Routines
 **Domain: Media Streaming Platform** · [examples/03-streaming-topology-routines.json](examples/03-streaming-topology-routines.json)
-`layout: "topology"` pairing dashed external edge workers and direct APIs on the left, a sapphire focal stack (`surface: "focal"`) with a dashed shadow/standby slot in the center, and scheduled `routine` cards with right-aligned schedules on the right.
+`layout: "topology"` pairing dashed external edge workers and direct APIs on the left, a sapphire focal stack (`surface: "focal"`) with a dashed shadow/standby slot in the center, and scheduled `routine` cards with a centered time eyebrow on the right.
 
 ![Media Streaming Topology & Scheduled Routines](examples/screenshots/03-streaming-topology-routines.png)
 
@@ -66,7 +66,7 @@ Four-tier horizontal architecture (`layout: "tiers"`, `direction: "LR"`) combini
 
 ### 10. Four-Layer Architecture
 
-[Observatory Architecture JSON](examples/10-observatory-architecture.json) uses centered columns, short descriptions and strong borders for the two control points. Dotted routes carry results to read-only reviewers.
+[Observatory Architecture JSON](examples/10-observatory-architecture.json) uses centered columns and strong borders for the two control points. Hover or tap any card to read its description. Dotted routes carry results to read-only reviewers.
 
 ![Observatory Architecture with Four Layers](examples/screenshots/10-observatory-architecture.png)
 
@@ -76,7 +76,7 @@ Four-tier horizontal architecture (`layout: "tiers"`, `direction: "LR"`) combini
 
 - **Coordinate-free semantic graphs (`schemas/workflow-graph.v1.schema.json`):** Authors and agents describe meaning, never pixel coordinates; deterministic layout guarantees zero wires through nodes across desktop (`1440px`+) and mobile (`390px`).
 - **Multi-altitude focus & zoom:** Clicking a group centers that group on the dotted canvas (`<= 1.0px` center error) with cross-team intersection pathways and smooth cursor-anchored wheel zoom and pan.
-- **Centered cards** show an uppercase eyebrow and title. Click to inspect summaries, badges, facts, rules and references. On a drillable hub card, the title opens the linked view and the eyebrow opens its Inspector.
+- **Centered cards** show a short uppercase eyebrow and a two-to-four-word Title Case title. Keep descriptions in the preview, including in architecture diagrams. A routine uses its schedule as its eyebrow. The preview lists ensemble members.
 - **Semantic color and motion** distinguish navy triggers, dashed blue handoffs, white decision diamonds and warm amber exceptions. A moving dot traces each unblocked wire from its source to the arrowhead. Staggered dots follow each branch through shared rails, and a narrow gap separates crossing wires. Print and reduced motion hide the dots and disable transitions and the entrance animation.
 - **Translucent swimlanes** let the dot grid show through a crystal-white surface with a subtle diagonal reflection. External boundaries keep a dashed blue outline. Dark mode uses translucent midnight blue.
 - **Focal zones** default to sapphire with `surface: "focal"`. Set `hue` to `sapphire`, `indigo`, `emerald`, `burgundy`, `amber`, `slate` or `obsidian`. The first six adapt to light and dark themes. Obsidian stays dark.
@@ -93,7 +93,7 @@ Omit `presentation` for the standard centered card. Combine presentation with a 
 | `schedule` | `trigger` | Clock and one-line time or cadence in `label`. Use `caption` for the source name in the pinned preview. |
 | `link` | `trigger` for a caller, `portal` for a handoff | Artwork, the caller or destination name in `label`, and its workflow name in `caption`. |
 | `incoming` | `trigger` | White entry card with an explanation-only preview. Connect each external source to it with an ordinary edge. |
-| `description` | `step` | Left-aligned title and short `summary`. A `tiers` view with descriptive nodes centers its columns vertically. |
+| `description` | `step` | Centered eyebrow and title. A `tiers` view with this presentation centers its columns vertically. The summary appears only in the preview. |
 
 ```json
 {
@@ -107,7 +107,9 @@ Omit `presentation` for the standard centered card. Combine presentation with a 
 ```
 
 - **Images and icons** can travel inside the JSON as `artwork`, a base64 PNG or SVG image data URI. The renderer uses an image element. For local host assets, supply `visual_key` and fill the element passed to `slots.renderNodeVisual(node, el)`. Return a cleanup function for animated artwork. An initial fills an empty illustration slot. Set `hue` to a zone palette name to tint the node and its connections.
-- **Previews** use `detail.summary` or `summary`. Hover or focus a node and move into the preview to select text. Press Tab to enter a destination action. Click or tap a clock to pin it. Click outside or press Escape to dismiss. Standard cards still open the full Inspector.
+- **Previews** open on hover or keyboard focus. Click or tap a node to pin the same preview, or call `controller.select(nodeId)`. Select text or use Tab to reach links. Click again, press outside or use Escape to clear the selection. Hosts receive `onSelect` and the panel receives the current node ID. Toolbar Trace mode keeps its own click behavior.
+- **Details** include distinct `summary` and `detail.summary` text, live metadata, authored rules, facts, fallback plans, sources, references and optional `slots.renderDetailExtras`. Long previews scroll within the canvas. Safety items and strips retain a separate inspector that closes when a node preview opens.
+- **Drillable hub cards** open their destination directly by title. Click the eyebrow to pin details instead. Illustrated links navigate on activation.
 - **Destinations** use `drill_to.target`, such as `observatory-map#field-stations`. A catalog match navigates and calls `onNavigate`. An unresolved reference calls `onOpenRef({ ref, nodeId })` when supplied. The custom element emits `wv-open-ref` and the native bridge emits `openRef`. Standalone HTML can navigate within its embedded document.
 - **Canvas layout** keeps the 16px grid fixed and fits content at up to 100%. Linked multi-source flows switch from columns to rows on compact screens. Views with explicit presentations omit the automatic legend by default. Set `showLegend: true` to restore it. Safety strips appear only when authored.
 
@@ -124,7 +126,7 @@ npm run verify
 npm run examples:screenshots
 ```
 
-Serve the repository over any local static HTTP server (for example `python3 -m http.server 4762`) and open [examples/index.html](examples/index.html) to explore every example interactively with zoom, pan, inspector disclosure, trace stepping, and light/dark theme switching.
+Serve the repository over any local static HTTP server (for example `python3 -m http.server 4762`) and open [examples/index.html](examples/index.html) to explore every example interactively with zoom, pan, selectable previews, trace stepping, and light/dark theme switching.
 
 ## Package Exports
 

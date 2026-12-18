@@ -18,5 +18,5 @@ Use this skill when authoring, migrating, or auditing `workflow.v1` JSON documen
    - Every `topology` view needs at least 1 declared zone.
    - Flow graphs cannot contain non-`loop` cycles.
    - Never include Unicode `U+2014` em dashes or secret prefixes (`sk-`, `ghp_`, etc.).
-4. **Choose presentation only when needed.** Use the [node presentation guide](../../../README.md#optional-node-presentations). External schedules and callers are trigger nodes pointing to an incoming trigger. Linked destinations use `drill_to`. Use embedded PNG or SVG data for portable artwork, Title Case display names and source-side branch captions. Keep safety strips opt-in.
+4. **Choose presentation only when needed.** Use the [node presentation guide](../../../README.md#optional-node-presentations). External schedules and callers are trigger nodes pointing to an incoming trigger. Linked destinations use `drill_to`. Use embedded PNG or SVG data for portable artwork and source-side branch captions. Give each box a concise two-to-four-word Title Case title. Put prose in the preview through `summary` or `detail.summary`, including for architecture tiers. Keep safety strips opt-in.
 5. **Validate before shipping:** Run `npm test` and `npm run verify:agnosticism` after any schema or fixture update.

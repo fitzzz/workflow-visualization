@@ -61,7 +61,7 @@ function loadExampleCatalog(): WorkflowDocumentV1[] {
     .map((f) => JSON.parse(readFileSync(join(dir, f), 'utf8')) as WorkflowDocumentV1);
 }
 
-test('Inspector content never expands or reflows a card, visible structural rows do', () => {
+test('Preview content never expands or reflows a card, visible structural rows do', () => {
   const base = { kind: 'step', label: 'Review', id: 'review' } as const;
   const rich = {
     ...base, summary: 'Details '.repeat(30), badges: ['Pending', 'Queued', 'Check'],
@@ -72,7 +72,7 @@ test('Inspector content never expands or reflows a card, visible structural rows
     assert.equal(size.h, compact ? 56 : 64);
     assert.deepEqual(estimateNodeSize(rich, { compact }), size);
     const ensemble = { ...rich, kind: 'ensemble' as const, members: ['First', 'Second'] };
-    assert.ok(estimateNodeSize(ensemble, { compact }).h > size.h);
+    assert.equal(estimateNodeSize(ensemble, { compact }).h, size.h);
     const schedule = 'Weekdays 12:00 and 15:30 UTC';
     assert.ok(estimateNodeSize({ ...rich, schedule }, { compact }).w > size.w);
   }
@@ -463,11 +463,28 @@ test('illustrated flows align inlets with their triggers and keep captions near 
   }
 });
 
-test('descriptive tiers center all four layers and reserve room for the visible summary', () => {
+test('architecture tiers center all four layers and ignore preview prose in sizing', () => {
   const doc = loadExampleCatalog().find(d => d.id === 'observatory-architecture')!;
   const scene = layoutView(doc.views.layers, { sizeClass: 'regular', containerWidth: 1440 });
   assert.equal(new Set(scene.zones.map(z => z.rect.y + z.rect.h / 2)).size, 1);
   assert.deepEqual(scene.zones.map(z => scene.nodes.filter(n => n.node.zone_id === z.id).length), [3, 4, 9, 2]);
   const node = scene.nodes[0].node;
-  assert.ok(estimateNodeSize(node).h > estimateNodeSize({ ...node, summary: '' }).h);
+  for (const compact of [false, true]) {
+    const size = estimateNodeSize(node, { compact });
+    assert.deepEqual(size, estimateNodeSize({ ...node, summary: 'Details '.repeat(40) }, { compact }));
+    assert.equal(size.h, compact ? 56 : 64);
+  }
+});
+
+test('gallery boxes have concise titles and retain their explanations in the preview', () => {
+  for (const doc of loadExampleCatalog()) {
+    for (const view of Object.values(doc.views)) {
+      for (const node of view.nodes) {
+        if (['illustration', 'link', 'schedule'].includes(node.presentation ?? '')) continue;
+        const words = node.label.split(/\s+/);
+        assert.ok(words.length >= 2 && words.length <= 4, node.label);
+        assert.ok(node.summary || node.detail?.summary, node.id);
+      }
+    }
+  }
 });

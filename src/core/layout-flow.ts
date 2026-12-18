@@ -126,7 +126,7 @@ function layoutZoneContents(
     let contentW = Math.max(280, maxRowW);
     let contentH = curY - gapY + padBottom;
     for (const st of zoneStrips) {
-      const stripH = st.summary ? 56 : 40;
+      const stripH = 56;
       localStrips.push({ strip: st, x: padX, y: contentH - padBottom + 16, w: contentW - padX * 2, h: stripH });
       contentH += stripH + 16;
     }
@@ -163,7 +163,7 @@ function layoutZoneContents(
     const contentW = Math.max(260, maxColW + padX * 2);
     let contentH = curY - gapY + padBottom;
     for (const st of zoneStrips) {
-      const stripH = st.summary ? 56 : 40;
+      const stripH = 56;
       localStrips.push({ strip: st, x: padX, y: contentH - padBottom + 16, w: contentW - padX * 2, h: stripH });
       contentH += stripH + 16;
     }
@@ -327,7 +327,7 @@ function layoutZoneContents(
       const contentW = Math.max(360, rightEdgeX + padX);
       let contentH = padTop + totalTracksH + padBottom;
       for (const st of zoneStrips) {
-        const stripH = st.summary ? 56 : 40;
+        const stripH = 56;
         localStrips.push({ strip: st, x: padX, y: contentH - padBottom + 16, w: contentW - padX * 2, h: stripH });
         contentH += stripH + 16;
       }
@@ -567,7 +567,7 @@ function layoutZoneContents(
   const contentW = Math.max(300, curX - gapX + padX);
   let contentH = padTop + maxColH + padBottom;
   for (const st of zoneStrips) {
-    const stripH = st.summary ? 56 : 40;
+    const stripH = 56;
     localStrips.push({ strip: st, x: padX, y: contentH - padBottom + 16, w: contentW - padX * 2, h: stripH });
     contentH += stripH + 16;
   }

@@ -94,17 +94,13 @@ function estimateNodeSize(node, opts) {
     const w = Math.max(art + 32, snap8(text + (compact ? 8 : 16)), opts?.fixedWidth ?? 0);
     return { w, h: art + (plate ? 36 : caption ? 44 : 28) };
   }
-  if (!decision && node.presentation === "description") {
-    const w = opts?.fixedWidth ?? 256;
-    const title = wrapTextLines(node.label, w - 32, labelSize).length;
-    const body = wrapTextLines(node.summary ?? "", w - 32, BODY_SIZE).length;
-    return { w, h: Math.ceil((20 + title * 20 + body * 17) / 8) * 8 };
-  }
   const visualW = (node.visual_key || node.artwork ? 26 : 0) + (isHandoff(node) ? 20 : 0);
-  const scheduleW = node.schedule ? measureTextWidth(node.schedule, BODY_SIZE, true) : 0;
+  const scheduleW = node.schedule ? measureTextWidth(node.schedule, EYEBROW_SIZE, true, 0.06) : 0;
   let w;
   if (decision) {
     w = snap8(Math.max(compact ? 160 : 200, Math.min(224, labelW + 72)));
+  } else if (node.presentation === "description") {
+    w = opts?.fixedWidth ?? 224;
   } else if (opts?.fixedWidth) {
     w = snap8(opts.fixedWidth);
   } else if (hub) {
@@ -112,24 +108,18 @@ function estimateNodeSize(node, opts) {
   } else if (node.kind === "portal") {
     w = snap8(Math.max(176, Math.min(272, labelW + visualW + 32)));
   } else if (node.kind === "routine" || node.schedule) {
-    w = snap8(Math.max(compact ? 248 : 288, Math.min(compact ? 312 : 360, labelW + visualW + scheduleW + 40)));
+    w = snap8(Math.max(compact ? 184 : 224, Math.min(280, Math.max(labelW + visualW, scheduleW) + 32)));
   } else if (node.kind === "ensemble") {
     w = compact ? 200 : 224;
   } else {
     w = snap8(Math.max(compact ? 160 : 192, Math.min(compact ? 184 : 232, labelW + visualW + 32)));
   }
   const innerW = decision ? Math.floor(w * 0.66) : w - (compact ? 20 : 28);
-  const headW = innerW - visualW;
-  const schedule = Math.min(scheduleW, innerW * 0.48);
-  const titleW = headW - (schedule ? schedule + 6 : 0);
-  const labelLines = wrapTextLines(node.label, titleW, labelSize, false, tracking);
-  const scheduleLines = node.schedule ? wrapTextLines(node.schedule, schedule, BODY_SIZE, true).length : 0;
-  let contentH = Math.max(labelLines.length * labelLineHeight, scheduleLines * BODY_LINE_HEIGHT, node.visual_key || node.artwork ? 20 : 0);
+  const labelLines = wrapTextLines(node.label, innerW - visualW, labelSize, false, tracking);
+  const lines = node.schedule ? wrapTextLines(node.schedule, innerW, EYEBROW_SIZE, true, 0.06).length : 1;
+  const contentH = Math.max(labelLines.length * labelLineHeight, node.visual_key || node.artwork ? 20 : 0);
   const gap = compact ? 2 : 4;
-  if (node.kind === "ensemble" && node.members?.length) {
-    contentH += gap + wrapTextLines(node.members.join(" + "), innerW, BODY_SIZE).length * BODY_LINE_HEIGHT;
-  }
-  const h = decision ? Math.max(compact ? 96 : 112, 3 * contentH) : Math.max((compact ? 56 : 64) + (hub ? 8 : 0), (compact ? 12 : 18) + EYEBROW_SIZE * 1.4 + gap + contentH);
+  const h = decision ? Math.max(compact ? 96 : 112, 3 * contentH) : Math.max((compact ? 56 : 64) + (hub ? 8 : 0), (compact ? 12 : 18) + lines * EYEBROW_SIZE * 1.4 + gap + contentH);
   return { w, h: Math.ceil(h / 8) * 8 };
 }
 function estimateGuardSize(label, items, width) {
@@ -216,7 +206,7 @@ function layoutZoneContents(zone, nodes, view, zoneStrips, compact) {
     let contentW = Math.max(280, maxRowW);
     let contentH = curY - gapY + padBottom;
     for (const st of zoneStrips) {
-      const stripH = st.summary ? 56 : 40;
+      const stripH = 56;
       localStrips.push({ strip: st, x: padX, y: contentH - padBottom + 16, w: contentW - padX * 2, h: stripH });
       contentH += stripH + 16;
     }
@@ -253,7 +243,7 @@ function layoutZoneContents(zone, nodes, view, zoneStrips, compact) {
     const contentW = Math.max(260, maxColW + padX * 2);
     let contentH = curY - gapY + padBottom;
     for (const st of zoneStrips) {
-      const stripH = st.summary ? 56 : 40;
+      const stripH = 56;
       localStrips.push({ strip: st, x: padX, y: contentH - padBottom + 16, w: contentW - padX * 2, h: stripH });
       contentH += stripH + 16;
     }
@@ -377,7 +367,7 @@ function layoutZoneContents(zone, nodes, view, zoneStrips, compact) {
       const contentW = Math.max(360, rightEdgeX + padX);
       let contentH = padTop + totalTracksH + padBottom;
       for (const st of zoneStrips) {
-        const stripH = st.summary ? 56 : 40;
+        const stripH = 56;
         localStrips.push({ strip: st, x: padX, y: contentH - padBottom + 16, w: contentW - padX * 2, h: stripH });
         contentH += stripH + 16;
       }
@@ -596,7 +586,7 @@ function layoutZoneContents(zone, nodes, view, zoneStrips, compact) {
   const contentW = Math.max(300, curX - gapX + padX);
   let contentH = padTop + maxColH + padBottom;
   for (const st of zoneStrips) {
-    const stripH = st.summary ? 56 : 40;
+    const stripH = 56;
     localStrips.push({ strip: st, x: padX, y: contentH - padBottom + 16, w: contentW - padX * 2, h: stripH });
     contentH += stripH + 16;
   }
@@ -1225,7 +1215,7 @@ function layoutTopologyZone(zone, nodes, zoneStrips, colWidth, compact) {
   }
   let contentH = nodes.length > 0 ? curY - nodeGap + padBottom : padTop + 56 + padBottom;
   for (const st of zoneStrips) {
-    const stripH = st.summary ? 52 : 38;
+    const stripH = 52;
     localStrips.push({
       strip: st,
       x: padX,

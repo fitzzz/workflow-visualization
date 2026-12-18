@@ -166,17 +166,13 @@ function estimateNodeSize(node, opts) {
     const w = Math.max(art + 32, snap8(text + (compact ? 8 : 16)), opts?.fixedWidth ?? 0);
     return { w, h: art + (plate ? 36 : caption ? 44 : 28) };
   }
-  if (!decision && node.presentation === "description") {
-    const w = opts?.fixedWidth ?? 256;
-    const title = wrapTextLines(node.label, w - 32, labelSize).length;
-    const body = wrapTextLines(node.summary ?? "", w - 32, BODY_SIZE).length;
-    return { w, h: Math.ceil((20 + title * 20 + body * 17) / 8) * 8 };
-  }
   const visualW = (node.visual_key || node.artwork ? 26 : 0) + (isHandoff(node) ? 20 : 0);
-  const scheduleW = node.schedule ? measureTextWidth(node.schedule, BODY_SIZE, true) : 0;
+  const scheduleW = node.schedule ? measureTextWidth(node.schedule, EYEBROW_SIZE, true, 0.06) : 0;
   let w;
   if (decision) {
     w = snap8(Math.max(compact ? 160 : 200, Math.min(224, labelW + 72)));
+  } else if (node.presentation === "description") {
+    w = opts?.fixedWidth ?? 224;
   } else if (opts?.fixedWidth) {
     w = snap8(opts.fixedWidth);
   } else if (hub) {
@@ -184,24 +180,18 @@ function estimateNodeSize(node, opts) {
   } else if (node.kind === "portal") {
     w = snap8(Math.max(176, Math.min(272, labelW + visualW + 32)));
   } else if (node.kind === "routine" || node.schedule) {
-    w = snap8(Math.max(compact ? 248 : 288, Math.min(compact ? 312 : 360, labelW + visualW + scheduleW + 40)));
+    w = snap8(Math.max(compact ? 184 : 224, Math.min(280, Math.max(labelW + visualW, scheduleW) + 32)));
   } else if (node.kind === "ensemble") {
     w = compact ? 200 : 224;
   } else {
     w = snap8(Math.max(compact ? 160 : 192, Math.min(compact ? 184 : 232, labelW + visualW + 32)));
   }
   const innerW = decision ? Math.floor(w * 0.66) : w - (compact ? 20 : 28);
-  const headW = innerW - visualW;
-  const schedule = Math.min(scheduleW, innerW * 0.48);
-  const titleW = headW - (schedule ? schedule + 6 : 0);
-  const labelLines = wrapTextLines(node.label, titleW, labelSize, false, tracking);
-  const scheduleLines = node.schedule ? wrapTextLines(node.schedule, schedule, BODY_SIZE, true).length : 0;
-  let contentH = Math.max(labelLines.length * labelLineHeight, scheduleLines * BODY_LINE_HEIGHT, node.visual_key || node.artwork ? 20 : 0);
+  const labelLines = wrapTextLines(node.label, innerW - visualW, labelSize, false, tracking);
+  const lines = node.schedule ? wrapTextLines(node.schedule, innerW, EYEBROW_SIZE, true, 0.06).length : 1;
+  const contentH = Math.max(labelLines.length * labelLineHeight, node.visual_key || node.artwork ? 20 : 0);
   const gap = compact ? 2 : 4;
-  if (node.kind === "ensemble" && node.members?.length) {
-    contentH += gap + wrapTextLines(node.members.join(" + "), innerW, BODY_SIZE).length * BODY_LINE_HEIGHT;
-  }
-  const h = decision ? Math.max(compact ? 96 : 112, 3 * contentH) : Math.max((compact ? 56 : 64) + (hub ? 8 : 0), (compact ? 12 : 18) + EYEBROW_SIZE * 1.4 + gap + contentH);
+  const h = decision ? Math.max(compact ? 96 : 112, 3 * contentH) : Math.max((compact ? 56 : 64) + (hub ? 8 : 0), (compact ? 12 : 18) + lines * EYEBROW_SIZE * 1.4 + gap + contentH);
   return { w, h: Math.ceil(h / 8) * 8 };
 }
 function estimateGuardSize(label, items, width) {
@@ -289,7 +279,7 @@ function layoutZoneContents(zone, nodes, view, zoneStrips, compact) {
     let contentW = Math.max(280, maxRowW);
     let contentH = curY - gapY + padBottom;
     for (const st of zoneStrips) {
-      const stripH = st.summary ? 56 : 40;
+      const stripH = 56;
       localStrips.push({ strip: st, x: padX, y: contentH - padBottom + 16, w: contentW - padX * 2, h: stripH });
       contentH += stripH + 16;
     }
@@ -326,7 +316,7 @@ function layoutZoneContents(zone, nodes, view, zoneStrips, compact) {
     const contentW = Math.max(260, maxColW + padX * 2);
     let contentH = curY - gapY + padBottom;
     for (const st of zoneStrips) {
-      const stripH = st.summary ? 56 : 40;
+      const stripH = 56;
       localStrips.push({ strip: st, x: padX, y: contentH - padBottom + 16, w: contentW - padX * 2, h: stripH });
       contentH += stripH + 16;
     }
@@ -450,7 +440,7 @@ function layoutZoneContents(zone, nodes, view, zoneStrips, compact) {
       const contentW = Math.max(360, rightEdgeX + padX);
       let contentH = padTop + totalTracksH + padBottom;
       for (const st of zoneStrips) {
-        const stripH = st.summary ? 56 : 40;
+        const stripH = 56;
         localStrips.push({ strip: st, x: padX, y: contentH - padBottom + 16, w: contentW - padX * 2, h: stripH });
         contentH += stripH + 16;
       }
@@ -669,7 +659,7 @@ function layoutZoneContents(zone, nodes, view, zoneStrips, compact) {
   const contentW = Math.max(300, curX - gapX + padX);
   let contentH = padTop + maxColH + padBottom;
   for (const st of zoneStrips) {
-    const stripH = st.summary ? 56 : 40;
+    const stripH = 56;
     localStrips.push({ strip: st, x: padX, y: contentH - padBottom + 16, w: contentW - padX * 2, h: stripH });
     contentH += stripH + 16;
   }
@@ -1298,7 +1288,7 @@ function layoutTopologyZone(zone, nodes, zoneStrips, colWidth, compact) {
   }
   let contentH = nodes.length > 0 ? curY - nodeGap + padBottom : padTop + 56 + padBottom;
   for (const st of zoneStrips) {
-    const stripH = st.summary ? 52 : 38;
+    const stripH = 52;
     localStrips.push({
       strip: st,
       x: padX,
@@ -3541,7 +3531,6 @@ function paintWorld(params) {
     btn.style.height = `${pn.rect.h}px`;
     const liveNode = live?.nodes?.[n.id];
     const art = artworkSize(n);
-    const description = n.presentation === "description";
     if (n.presentation)
       btn.dataset.presentation = n.presentation;
     if (n.kind === "decision") {
@@ -3559,13 +3548,15 @@ function paintWorld(params) {
         "vector-effect": "non-scaling-stroke"
       }));
       btn.appendChild(diamond);
-    } else if (!art && !description) {
-      const cap = element("wv-node-eyebrow", exception ? "EXCEPTION" : eyebrow(n));
+    } else if (!art) {
+      const cap = element("wv-node-eyebrow", exception ? "EXCEPTION" : n.schedule || eyebrow(n));
+      if (n.schedule && !exception)
+        cap.classList.add("wv-node-schedule");
       if (scene.view.layout === "hub" && n.drill_to && n.id !== scene.view.center_node_id) {
-        cap.title = "Inspect details";
+        cap.setAttribute("aria-label", "Preview details");
         cap.addEventListener("click", (e) => {
           e.stopPropagation();
-          onNodeClick(pn, btn, true);
+          onNodeClick(pn, true);
         });
       }
       btn.appendChild(cap);
@@ -3599,21 +3590,12 @@ function paintWorld(params) {
     head.append(element("wv-node-label", n.label));
     if (art && n.presentation !== "schedule" && n.caption)
       head.append(element("wv-caption", n.caption));
-    if (!art && !description && handoff) {
+    if (!art && handoff) {
       const arrow = element("wv-node-arrow", "↗");
       arrow.setAttribute("aria-hidden", "true");
       head.append(arrow);
     }
-    if (!art && !description && n.schedule) {
-      head.classList.add("wv-node-title-row");
-      head.append(element("wv-node-schedule", n.schedule));
-    }
     btn.append(head);
-    if (description && n.summary)
-      btn.append(element("wv-caption", n.summary));
-    if (!art && !description && n.kind === "ensemble" && n.members?.length) {
-      btn.append(element("wv-ensemble-row", n.members.join(" + ")));
-    }
     if (liveNode?.status) {
       const dot = document.createElement("span");
       dot.className = "wv-live-dot";
@@ -3623,7 +3605,7 @@ function paintWorld(params) {
     }
     btn.addEventListener("click", (e) => {
       e.stopPropagation();
-      onNodeClick(pn, btn);
+      onNodeClick(pn);
     });
     nodesLayer.appendChild(btn);
   }
@@ -3649,35 +3631,22 @@ function paintWorld(params) {
     if (hostPlaced) {
       box.addEventListener("click", (e) => {
         e.stopPropagation();
-        onNodeClick(hostPlaced, box);
+        onNodeClick(hostPlaced, true);
       });
     }
     nodesLayer.appendChild(box);
   }
   for (const ps of scene.strips) {
-    const el = element("wv-world-strip");
-    el.setAttribute("role", "button");
-    el.setAttribute("tabindex", "0");
+    const el = document.createElement("button");
+    el.type = "button";
+    el.className = "wv-world-strip";
     el.setAttribute("data-kind", ps.strip.kind);
     el.setAttribute("data-wv-strip", ps.id);
     el.style.left = `${ps.rect.x}px`;
     el.style.top = `${ps.rect.y}px`;
     el.style.width = `${ps.rect.w}px`;
     el.style.minHeight = `${ps.rect.h}px`;
-    const left = document.createElement("div");
-    const lbl = element("wv-world-strip-label", ps.strip.label);
-    left.appendChild(lbl);
-    if (ps.strip.summary) {
-      const sub = element("wv-world-strip-sub", ps.strip.summary);
-      left.appendChild(sub);
-    }
-    el.appendChild(left);
-    if (ps.strip.cadence) {
-      const cad = document.createElement("span");
-      cad.className = "wv-world-strip-cadence";
-      cad.textContent = ps.strip.cadence;
-      el.appendChild(cad);
-    }
+    el.append(element("wv-node-eyebrow", ps.strip.cadence || ps.strip.kind), element("wv-world-strip-label", ps.strip.label));
     el.addEventListener("click", (e) => {
       e.stopPropagation();
       onStripClick(ps.strip);
@@ -3880,60 +3849,33 @@ function renderBottomRail(params) {
       container.appendChild(foot);
   }
 }
-function renderInspector(params) {
-  const { container, viewport, payload, doc } = params;
-  container.textContent = "";
-  if (!payload) {
-    container.style.display = "none";
+function renderInspector(container, payload, options, onClose) {
+  container.replaceChildren();
+  container.style.display = payload ? "flex" : "none";
+  if (!payload)
     return;
-  }
-  container.style.display = "flex";
   const head = element("wv-inspector-head");
-  const headLeft = document.createElement("div");
-  const title = element("wv-inspector-title", payload.title);
-  headLeft.appendChild(title);
+  const headLeft = element("wv-inspector-title", payload.title);
   const meta = element("wv-inspector-meta");
-  const badges = [...payload.badges ?? []];
-  const node = payload.node;
-  if (node) {
-    badges.push(node.kind, ...node.badges ?? []);
-    const liveBadge = params.live?.nodes?.[node.id]?.badge;
-    if (liveBadge)
-      badges.push(liveBadge);
-    if (node.notify)
-      badges.push(`notify: ${node.notify}`);
-    if (node.standby)
-      badges.push("standby");
-    if (node.schedule)
-      badges.push(node.schedule);
-    if (node.actor && doc.actors?.[node.actor])
-      badges.push(doc.actors[node.actor].label);
-  }
-  for (const b of new Set(badges)) {
-    const chip = document.createElement("span");
-    chip.className = "wv-badge";
-    chip.textContent = b;
-    meta.appendChild(chip);
-  }
-  if (meta.childNodes.length > 0)
-    headLeft.appendChild(meta);
+  for (const badge of payload.badges ?? [])
+    meta.append(element("wv-badge", badge));
+  if (meta.childElementCount)
+    headLeft.append(meta);
   const closeBtn = document.createElement("button");
   closeBtn.type = "button";
   closeBtn.className = "wv-inspector-close";
   closeBtn.setAttribute("aria-label", "Close details");
   closeBtn.appendChild(icon("M4 4l8 8M12 4l-8 8"));
-  closeBtn.addEventListener("click", params.onClose);
+  closeBtn.addEventListener("click", onClose);
   head.appendChild(headLeft);
   head.appendChild(closeBtn);
   container.appendChild(head);
-  const detail = payload.node?.detail ?? payload.safetyItem?.detail ?? payload.strip?.detail;
-  for (const summary of new Set([payload.subtitle, detail?.summary])) {
-    if (!summary)
-      continue;
-    const p = document.createElement("div");
-    p.style.color = "var(--wv-ink-muted)";
-    p.textContent = summary;
-    container.appendChild(p);
+  renderDetails(container, payload.subtitle, payload.safetyItem?.detail ?? payload.strip.detail, options, undefined, payload.safetyItem);
+}
+function renderDetails(container, summary, detail, options, node, safetyItem) {
+  for (const text of new Set([summary, detail?.summary])) {
+    if (text)
+      container.append(element("wv-preview-body", text));
   }
   const section = (heading) => {
     const sec = element("wv-inspector-section");
@@ -3950,11 +3892,14 @@ function renderInspector(params) {
     }
     section(heading).append(grid);
   };
-  if (payload.safetyItem) {
+  if (safetyItem) {
     facts([
-      { label: "Trigger", value: payload.safetyItem.trigger },
-      { label: "Recovery", value: payload.safetyItem.recovery }
+      { label: "Trigger", value: safetyItem.trigger },
+      { label: "Recovery", value: safetyItem.recovery }
     ]);
+  }
+  if (node?.kind === "ensemble" && node.members?.length) {
+    section("Members").append(element("wv-ensemble-row", node.members.join(" + ")));
   }
   if (node?.change_mark) {
     section(`Plan Change (${node.change_mark.kind})`).append(element("", node.change_mark.explanation));
@@ -3967,15 +3912,13 @@ function renderInspector(params) {
         sec.append(element("", fallback));
     }
   }
-  const list = (heading, items, mono = false) => {
+  const list = (heading, items) => {
     if (!items?.length)
       return;
     const ul = document.createElement("ul");
     ul.className = "wv-inspector-list";
     for (const text of items) {
       const li = document.createElement("li");
-      if (mono)
-        li.style.font = "500 var(--wv-fs-body)/1.38 var(--wv-font-mono)";
       li.textContent = text;
       ul.append(li);
     }
@@ -3986,72 +3929,39 @@ function renderInspector(params) {
   list("Effects & Writes", detail?.effects);
   if (detail?.facts?.length)
     facts(detail.facts, "Facts");
-  list("Code Anchors", detail?.source?.map((s) => s.symbol ? `${s.path} :: ${s.symbol}` : s.path), true);
-  if (detail?.links?.length) {
-    const row = document.createElement("div");
-    row.style.display = "flex";
-    row.style.flexWrap = "wrap";
-    row.style.gap = "6px";
-    for (const lnk of detail.links) {
-      const resolved = params.resolveRef?.(lnk.ref);
+  const refs = (heading, entries) => {
+    if (!entries?.length)
+      return;
+    const group = section(heading);
+    for (const { label, ref } of entries) {
+      const text = options.resolveRef?.(ref)?.label ?? label;
+      if (!options.onOpenRef) {
+        group.append(element("wv-preview-source", text));
+        continue;
+      }
       const btn = document.createElement("button");
       btn.type = "button";
-      btn.className = "wv-btn";
-      btn.textContent = resolved?.label ?? lnk.label;
-      btn.addEventListener("click", () => params.onOpenRef(lnk.ref, payload.node?.id));
-      row.appendChild(btn);
+      btn.className = "wv-preview-ref";
+      btn.textContent = text;
+      btn.onclick = () => options.onOpenRef({ ref, nodeId: node?.id });
+      group.append(btn);
     }
-    section("References").append(row);
-  }
-  if (payload.node && params.renderDetailExtras) {
+  };
+  refs("Code Anchors", detail?.source?.map((s) => ({
+    label: s.symbol ? `${s.path} :: ${s.symbol}` : s.path,
+    ref: s.path
+  })));
+  refs("References", detail?.links);
+  if (node && options.slots?.renderDetailExtras) {
     const extras = element("wv-inspector-section");
-    params.renderDetailExtras(payload.node, extras);
-    if (extras.childNodes.length > 0)
-      container.appendChild(extras);
+    options.slots.renderDetailExtras(node, extras);
+    if (extras.hasChildNodes())
+      container.append(extras);
   }
-  const actions = element("wv-inspector-actions");
-  if (payload.node?.drill_to) {
-    const drillBtn = document.createElement("button");
-    drillBtn.type = "button";
-    drillBtn.className = "wv-btn wv-btn-primary";
-    drillBtn.textContent = "Open Workflow";
-    drillBtn.addEventListener("click", () => params.onDrill(payload.node));
-    actions.appendChild(drillBtn);
-  }
-  if (payload.node && !payload.placedNode?.isPortal) {
-    const traceBtn = document.createElement("button");
-    traceBtn.type = "button";
-    traceBtn.className = "wv-btn";
-    traceBtn.textContent = "Trace Paths";
-    traceBtn.addEventListener("click", () => params.onTrace(payload.node.id));
-    actions.appendChild(traceBtn);
-  }
-  if (actions.childNodes.length > 0) {
-    container.appendChild(actions);
-  }
-  const vpBox = viewport.getBoundingClientRect();
-  const cardW = container.offsetWidth;
-  let left = vpBox.width - cardW - 14;
-  let top = 14;
-  if (payload.anchorRect) {
-    const relRight = payload.anchorRect.right - vpBox.left;
-    const relLeft = payload.anchorRect.left - vpBox.left;
-    const relTop = payload.anchorRect.top - vpBox.top;
-    if (relRight + 12 + cardW <= vpBox.width - 8) {
-      left = relRight + 12;
-    } else if (relLeft - 12 - cardW >= 8) {
-      left = relLeft - 12 - cardW;
-    } else {
-      left = Math.max(12, Math.min(vpBox.width - cardW - 12, relLeft));
-    }
-    top = Math.max(12, Math.min(vpBox.height - container.offsetHeight - 12, relTop));
-  }
-  container.style.left = `${Math.round(left)}px`;
-  container.style.top = `${Math.round(top)}px`;
 }
 
 // src/dom/preview.ts
-function attachPreview(viewport, scene, navigate, id) {
+function attachPreview(viewport, scene, navigate, id, options, getLive, prepare, select) {
   const tip = element("wv-preview");
   tip.id = id;
   tip.hidden = true;
@@ -4060,12 +3970,15 @@ function attachPreview(viewport, scene, navigate, id) {
   let pinned = false;
   let timer = 0;
   const cancel = () => clearTimeout(timer);
-  const close = () => {
+  const close = (notify = true) => {
     cancel();
     if (!anchor)
       return;
-    if (pinned)
+    const wasPinned = pinned;
+    if (pinned) {
       anchor.setAttribute("aria-pressed", "false");
+      anchor.removeAttribute("data-selected");
+    }
     anchor.removeAttribute("aria-describedby");
     tip.hidden = true;
     tip.replaceChildren();
@@ -4073,6 +3986,8 @@ function attachPreview(viewport, scene, navigate, id) {
     viewport.querySelectorAll(".wv-neighbor").forEach((el) => el.classList.remove("wv-neighbor"));
     anchor = null;
     pinned = false;
+    if (wasPinned && notify)
+      select(null);
   };
   function position() {
     if (!anchor)
@@ -4080,36 +3995,50 @@ function attachPreview(viewport, scene, navigate, id) {
     const box = anchor.getBoundingClientRect();
     const v = viewport.getBoundingClientRect();
     const left = box.left - v.left + (box.width - tip.offsetWidth) / 2;
-    const above = box.top - v.top - tip.offsetHeight;
-    const y = above >= 8 ? above : box.bottom - v.top;
+    const above = Math.floor(box.top - v.top);
+    const below = Math.floor(v.bottom - box.bottom);
+    tip.style.maxHeight = Math.min(v.height, Math.max(above, below)) + "px";
+    const y = above >= tip.offsetHeight ? above - tip.offsetHeight : box.bottom - v.top;
     tip.style.left = Math.max(8, Math.min(left, v.width - tip.offsetWidth - 8)) + "px";
     tip.style.top = Math.max(0, Math.min(y, v.height - tip.offsetHeight)) + "px";
   }
-  function show(el, pin = false) {
-    close();
+  function show(id, pin = false, refresh = false) {
+    close(!refresh);
+    const el = prepare(id);
     const graph = scene();
-    const n = graph.nodes.find((p) => p.id === el.dataset.wvNode).node;
-    const body = n.detail?.summary || n.summary;
-    if (!body && !n.drill_to && !pin && n.presentation !== "schedule")
+    const n = graph?.nodes.find((p) => p.id === id)?.node;
+    if (!el || !graph || !n)
       return;
     anchor = el;
     pinned = pin;
-    if (pin)
+    if (pin) {
       el.setAttribute("aria-pressed", "true");
-    el.setAttribute("aria-describedby", id);
+      el.setAttribute("data-selected", "true");
+    }
+    el.setAttribute("aria-describedby", tip.id);
     const content = element("wv-preview-content");
-    const schedule = n.presentation === "schedule";
-    if (n.presentation !== "incoming" || !body) {
-      if (schedule)
-        content.append(element("wv-preview-time", "◷  " + n.label));
-      else
-        content.append(element("wv-node-eyebrow", n.kind + " · " + graph.view.title));
+    const body = n.detail?.summary || n.summary;
+    if (n.presentation === "incoming" && body) {
+      content.append(element("wv-preview-body", body));
+    } else {
+      const schedule = n.presentation === "schedule";
+      const live = getLive()?.nodes?.[id];
+      const status = live?.status === "ok" && n.badges?.length ? undefined : live?.status;
+      const meta = new Set([
+        n.kind,
+        graph.view.title,
+        ...n.badges ?? [],
+        live?.badge || status,
+        n.notify,
+        n.standby && "Standby",
+        n.schedule
+      ].filter(Boolean));
+      content.append(schedule ? element("wv-preview-time", "◷  " + n.label) : element("wv-node-eyebrow", [...meta].join(" · ")));
       const title = schedule ? n.caption || n.schedule : n.label;
       if (title)
         content.append(element("wv-preview-title", title));
+      renderDetails(content, n.summary, n.detail, options, n);
     }
-    if (body)
-      content.append(element("wv-preview-body", body));
     if (n.drill_to && n.presentation !== "incoming") {
       const action = document.createElement("button");
       action.type = "button";
@@ -4139,6 +4068,8 @@ function attachPreview(viewport, scene, navigate, id) {
       if (near.has(item.dataset.wvNode || item.dataset.wvEdge || item.dataset.wvBall))
         item.classList.add("wv-neighbor");
     }
+    if (pin && !refresh)
+      select(n);
   }
   const leave = () => {
     cancel();
@@ -4157,7 +4088,7 @@ function attachPreview(viewport, scene, navigate, id) {
       return;
     cancel();
     if (el !== anchor)
-      timer = window.setTimeout(() => show(el), 140);
+      timer = window.setTimeout(() => show(el.dataset.wvNode), 140);
   };
   viewport.onpointerout = (e) => {
     if (node(e))
@@ -4170,7 +4101,7 @@ function attachPreview(viewport, scene, navigate, id) {
   viewport.addEventListener("focusin", (e) => {
     const el = node(e);
     if (el && el !== anchor && el.matches(":focus-visible"))
-      show(el);
+      show(el.dataset.wvNode);
     if (tip.contains(e.target))
       cancel();
   });
@@ -4200,9 +4131,16 @@ function attachPreview(viewport, scene, navigate, id) {
     close,
     position,
     pinnedId: () => pinned && anchor?.dataset.wvNode,
-    pin: (el) => pinned && el === anchor ? close() : show(el, true),
+    pin: (id, toggle = true) => {
+      if (pinned && id === anchor?.dataset.wvNode) {
+        if (toggle)
+          close();
+      } else
+        show(id, true);
+    },
+    restore: (id) => show(id, true, true),
     destroy() {
-      close();
+      close(false);
       document.removeEventListener("keydown", onKey, true);
       document.removeEventListener("pointerdown", outside);
     }
@@ -5120,39 +5058,37 @@ function mountWorkflowViewer(container, options) {
     } else
       options.onOpenRef?.({ ref: target, nodeId: node.id });
   };
-  const preview = attachPreview(viewportEl, () => scene, navigate, markerPrefix + "-preview");
-  const inspectNode = (pn, el) => {
-    const { node } = pn;
-    selectedNodeId = node.id;
+  const clearInspector = () => {
     activeSafetyItemId = null;
-    options.onSelect?.({ nodeId: node.id, node });
-    inspectorPayload = {
-      kind: "node",
-      title: node.label,
-      subtitle: node.summary,
-      node,
-      placedNode: pn,
-      anchorRect: el?.getBoundingClientRect()
-    };
+    inspectorPayload = null;
+    externalHighlightIds = null;
     repaintOverlays();
-    syncPanelSlot();
   };
-  const handleNodeClick = (pn, el, inspectOnly = false) => {
-    const node = pn.node;
-    if (node.presentation === "schedule")
-      return preview.pin(el);
-    preview.close();
-    if (!inspectOnly && node.drill_to && (node.presentation === "link" || scene?.view.layout === "hub" && pn.id !== scene.view.center_node_id) && (options.onOpenRef || catalog.resolveTarget(node.drill_to.target, activeDocId))) {
-      return navigate(node);
-    }
-    if (traceMode && !pn.isPortal) {
+  const preview = attachPreview(viewportEl, () => scene, navigate, markerPrefix + "-preview", options, () => liveState, (id) => {
+    if (inspectorPayload)
+      clearInspector();
+    return nodesLayer.querySelector(`[data-wv-node="${CSS.escape(id)}"]`);
+  }, (node) => {
+    selectedNodeId = node?.id ?? null;
+    options.onSelect?.({ nodeId: selectedNodeId, node });
+    syncPanelSlot();
+  });
+  const handleNodeClick = (pn, previewOnly = false) => {
+    const { node } = pn;
+    if (traceMode && !pn.isPortal && !previewOnly) {
+      preview.close();
       tracedNodeId = tracedNodeId === node.id ? null : node.id;
-      selectedNodeId = node.id;
-      inspectorPayload = null;
-      repaintOverlays();
+      selectedNodeId = tracedNodeId;
+      clearInspector();
       return;
     }
-    inspectNode(pn, el);
+    if (!previewOnly && node.drill_to && (node.presentation === "link" || scene?.view.layout === "hub" && pn.id !== scene.view.center_node_id) && (options.onOpenRef || catalog.resolveTarget(node.drill_to.target, activeDocId))) {
+      preview.close();
+      if (inspectorPayload)
+        clearInspector();
+      return navigate(node);
+    }
+    preview.pin(node.id);
   };
   const handleSafetyItemClick = (strip, item) => {
     if (activeSafetyItemId === item.id) {
@@ -5164,7 +5100,6 @@ function mountWorkflowViewer(container, options) {
       selectedNodeId = null;
       externalHighlightIds = item.targets?.length ? new Set(item.targets) : null;
       inspectorPayload = {
-        kind: "safety",
         title: item.label,
         subtitle: item.summary,
         badges: ["Safety Net"],
@@ -5178,7 +5113,6 @@ function mountWorkflowViewer(container, options) {
     selectedNodeId = null;
     activeSafetyItemId = null;
     inspectorPayload = {
-      kind: "strip",
       title: strip.label,
       subtitle: strip.summary,
       badges: [strip.kind, ...strip.cadence ? [strip.cadence] : []],
@@ -5189,7 +5123,9 @@ function mountWorkflowViewer(container, options) {
   const repaintOverlays = () => {
     if (!scene || !activeDoc)
       return;
-    preview.close();
+    const pinned = preview.pinnedId();
+    const restore = pinned && pinned === selectedNodeId && !inspectorPayload;
+    preview.close(!restore);
     const eff = getEffectiveHighlight();
     paintWorld({
       tracing: !!(activeExampleId || tracedNodeId),
@@ -5264,31 +5200,9 @@ function mountWorkflowViewer(container, options) {
       activeSafetyItemId,
       onSafetyItemClick: handleSafetyItemClick
     });
-    renderInspector({
-      container: inspectorEl,
-      viewport: viewportEl,
-      payload: inspectorPayload,
-      live: liveState,
-      doc: activeDoc,
-      resolveRef: options.resolveRef,
-      renderDetailExtras: options.slots?.renderDetailExtras,
-      onClose: () => {
-        selectedNodeId = null;
-        activeSafetyItemId = null;
-        inspectorPayload = null;
-        externalHighlightIds = null;
-        options.onSelect?.({ nodeId: null, node: null });
-        repaintOverlays();
-        syncPanelSlot();
-      },
-      onDrill: navigate,
-      onTrace: (nId) => {
-        controller.traceOutcome(tracedNodeId === nId ? null : nId);
-      },
-      onOpenRef: (ref, nId) => {
-        options.onOpenRef?.({ ref, nodeId: nId });
-      }
-    });
+    renderInspector(inspectorEl, inspectorPayload, options, clearInspector);
+    if (restore)
+      preview.restore(pinned);
     updateExampleBar();
   };
   const rebuildScene = (shouldFit, focusNodeId) => {
@@ -5370,9 +5284,7 @@ function mountWorkflowViewer(container, options) {
       if (pn.node.drill_to) {
         navigate(pn.node);
       } else {
-        const el = nodesLayer.querySelector(`[data-wv-node="${CSS.escape(nodeId)}"]`);
-        if (el)
-          handleNodeClick(pn, el);
+        handleNodeClick(pn);
       }
     },
     onEscape: () => {
@@ -5525,10 +5437,7 @@ function mountWorkflowViewer(container, options) {
     },
     setLive(nextLive) {
       liveState = nextLive;
-      const id = preview.pinnedId();
       repaintOverlays();
-      if (id)
-        preview.pin(nodesLayer.querySelector(`[data-wv-node="${CSS.escape(id)}"]`));
       syncPanelSlot();
     },
     setTheme(nextTheme) {
@@ -5536,19 +5445,14 @@ function mountWorkflowViewer(container, options) {
       applyTheme();
     },
     select(nodeId) {
-      if (!nodeId || !scene) {
-        selectedNodeId = null;
-        inspectorPayload = null;
-        options.onSelect?.({ nodeId: null, node: null });
-        repaintOverlays();
-        syncPanelSlot();
-        return;
+      if (nodeId && scene) {
+        if (scene.nodes.some((n) => n.id === nodeId))
+          preview.pin(nodeId, false);
+      } else {
+        preview.close();
+        if (inspectorPayload)
+          clearInspector();
       }
-      const pn = scene.nodes.find((n) => n.id === nodeId);
-      if (!pn)
-        return;
-      const el = nodesLayer.querySelector(`[data-wv-node="${CSS.escape(nodeId)}"]`);
-      inspectNode(pn, el);
     },
     centerOn(nodeId) {
       if (!scene)

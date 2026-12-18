@@ -20,7 +20,7 @@ Sections and items are ordered by descending importance. Scores follow `1-10` (`
 | --- | --- | --- | --- | --- | --- | --- | --- | --- |
 | Strict `workflow.v1` schema + 10 semantic rules | 10 | Ramp 1 | Yes | Yes | Yes | Yes | Yes | `tests/schema.test.ts` |
 | Deterministic zero-overlap orthogonal routing (`wiresThroughNodes === 0`) | 10 | Ramp 1 | Yes | Yes | Yes | Yes | Yes | `tests/layout-router.test.ts` |
-| Illustrated hubs, schedule sources, linked workflows and descriptive tiers | 9 | Ramp 1 | Yes | Yes | Embedded artwork | Embedded artwork | Embedded artwork | `tests/layout-router.test.ts`, `tests/schema.test.ts`, `scripts/verify-chromium.mjs` |
+| Illustrated hubs, schedule sources, linked workflows and centered architecture tiers | 9 | Ramp 1 | Yes | Yes | Embedded artwork | Embedded artwork | Embedded artwork | `tests/layout-router.test.ts`, `tests/schema.test.ts`, `scripts/verify-chromium.mjs` |
 | Selectable previews, pinned schedules and handoff navigation | 9 | Ramp 1 | Yes | Yes | `wv-open-ref` | `openRef` | Within document | `scripts/verify-chromium.mjs` |
 | Multi-altitude hub centering (`centerErrorPx <= 1.0px`) & drill-down | 9 | Ramp 1 | Yes | Yes | Yes | Yes | Partial (static snapshot) | `tests/layout-router.test.ts`, `scripts/verify-chromium.mjs` |
 | Flowchart primitives (multi-band swimlanes, zones, diamonds, ensembles, vertical `manifold` fan-out, `collector` rails, safety strips) | 9 | Ramp 1 | Yes | Yes | Yes | Yes | Yes | `tests/layout-router.test.ts`, `scripts/verify-chromium.mjs` |
@@ -34,7 +34,7 @@ Sections and items are ordered by descending importance. Scores follow `1-10` (`
 | Capability | Score | Ramp | Browser DOM | React | Custom Element | WKWebView (`viewer.html`) | Standalone HTML Export | Verification |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- |
 | Split-view bottom KPI panel with node cross-highlighting & confirmable controls | 8 | Ramp 1 | Yes | Yes | Yes | Yes | Partial (read-only) | `scripts/verify-chromium.mjs` |
-| Click-to-inspect progressive disclosure panel (summaries, badges, facts, rules, fallbacks, effects and references) | 8 | Ramp 1 | Yes | Yes | Yes | Yes | Partial | `scripts/verify-chromium.mjs` |
+| One selectable hover and pin preview for node details, live text, rules, fallbacks, facts and links. Safety items and strips alone use the inspector. | 8 | Ramp 1 | Yes | Yes | Yes | Yes | Partial | `scripts/verify-chromium.mjs` |
 | Lossless Legacy Plan v1 adapter (`fromPlanDiagramV1` / `toPlanDiagramV1`) + anchor parity | 8 | Ramp 1 | Yes | Yes | Yes | Yes | Yes | `tests/adapter-plan-v1.test.ts`, `scripts/verify-chromium.mjs` |
 | Synthetic step-by-step trace playback ("Show example") & backward/forward trace highlight | 7 | Ramp 1 | Yes | Yes | Yes | Yes | Partial | `tests/diff-and-trace.test.ts`, `scripts/verify-chromium.mjs` |
 | Semantic document diff (`diffDocuments`) with `was[]` rename tracking | 7 | Ramp 1 | Yes (API) | Yes (API) | Yes (API) | Yes (API) | N/A | `tests/diff-and-trace.test.ts` |

@@ -96,7 +96,7 @@
         {
           "id": "hold",
           "kind": "outcome",
-          "label": "Wait for Clear Skies",
+          "label": "Await Clear Skies",
           "tone": "negative",
           "summary": "Keep the request in the queue until the next check."
         }

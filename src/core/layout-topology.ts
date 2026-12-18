@@ -63,7 +63,7 @@ function layoutTopologyZone(
 
   let contentH = nodes.length > 0 ? curY - nodeGap + padBottom : padTop + 56 + padBottom;
   for (const st of zoneStrips) {
-    const stripH = st.summary ? 52 : 38;
+    const stripH = 52;
     localStrips.push({
       strip: st,
       x: padX,
@@ -125,7 +125,7 @@ export function buildTopologyLayout(
 
   const colWidths: Record<ZoneColumn, number> = compact
     ? { left: 320, center: 320, right: 320 }
-    // Leave the right rail room for a 14px title and a 12px monospace schedule.
+    // Keep a uniform column for centered routine titles and schedule eyebrows.
     : { left: 360, center: 376, right: 408 };
 
   const zoneGapY = 24;

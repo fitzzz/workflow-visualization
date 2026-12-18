@@ -1,3 +1,4 @@
+import type { WorkflowDetailV1 } from '../schema/types.ts';
 import { artworkSize } from '../core/metrics.ts';
 import { ARTWORK_RE } from '../schema/validate.ts';
 import { isHandoff, zoneHeaderWidth } from '../core/text.ts';
@@ -87,7 +88,7 @@ export interface PaintWorldParams {
   highlightedEdgeIds: Set<string> | null;
   getNodeAttributes?: MountOptions['getNodeAttributes'];
   renderNodeVisual?: NonNullable<MountOptions['slots']>['renderNodeVisual'];
-  onNodeClick: (node: PlacedNode, el: HTMLElement, inspectOnly?: boolean) => void;
+  onNodeClick: (node: PlacedNode, previewOnly?: boolean) => void;
   onStripClick: (strip: WorkflowStripV1) => void;
   visualCleanups: Array<() => void>;
 }
@@ -412,7 +413,6 @@ export function paintWorld(params: PaintWorldParams): void {
 
     const liveNode = live?.nodes?.[n.id];
     const art = artworkSize(n);
-    const description = n.presentation === 'description';
     if (n.presentation) btn.dataset.presentation = n.presentation;
     if (n.kind === 'decision') {
       const diamond = svgEl('svg', {
@@ -424,14 +424,15 @@ export function paintWorld(params: PaintWorldParams): void {
         'stroke-width': 1.35, 'vector-effect': 'non-scaling-stroke',
       }));
       btn.appendChild(diamond);
-    } else if (!art && !description) {
-      const cap = element('wv-node-eyebrow', exception ? 'EXCEPTION' : eyebrow(n));
+    } else if (!art) {
+      const cap = element('wv-node-eyebrow', exception ? 'EXCEPTION' : n.schedule || eyebrow(n));
+      if (n.schedule && !exception) cap.classList.add('wv-node-schedule');
       // Keep one-click navigation on hubs while making the original details reachable.
       if (scene.view.layout === 'hub' && n.drill_to && n.id !== scene.view.center_node_id) {
-        cap.title = 'Inspect details';
+        cap.setAttribute('aria-label', 'Preview details');
         cap.addEventListener('click', (e) => {
           e.stopPropagation();
-          onNodeClick(pn, btn, true);
+          onNodeClick(pn, true);
         });
       }
       btn.appendChild(cap);
@@ -463,20 +464,12 @@ export function paintWorld(params: PaintWorldParams): void {
 
     head.append(element('wv-node-label', n.label));
     if (art && n.presentation !== 'schedule' && n.caption) head.append(element('wv-caption', n.caption));
-    if (!art && !description && handoff) {
+    if (!art && handoff) {
       const arrow = element('wv-node-arrow', '↗');
       arrow.setAttribute('aria-hidden', 'true');
       head.append(arrow);
     }
-    if (!art && !description && n.schedule) {
-      head.classList.add('wv-node-title-row');
-      head.append(element('wv-node-schedule', n.schedule));
-    }
     btn.append(head);
-    if (description && n.summary) btn.append(element('wv-caption', n.summary));
-    if (!art && !description && n.kind === 'ensemble' && n.members?.length) {
-      btn.append(element('wv-ensemble-row', n.members.join(' + ')));
-    }
 
     // Live status dot
     if (liveNode?.status) {
@@ -489,7 +482,7 @@ export function paintWorld(params: PaintWorldParams): void {
 
     btn.addEventListener('click', (e) => {
       e.stopPropagation();
-      onNodeClick(pn, btn);
+      onNodeClick(pn);
     });
 
     nodesLayer.appendChild(btn);
@@ -521,7 +514,7 @@ export function paintWorld(params: PaintWorldParams): void {
     if (hostPlaced) {
       box.addEventListener('click', (e) => {
         e.stopPropagation();
-        onNodeClick(hostPlaced, box);
+        onNodeClick(hostPlaced, true);
       });
     }
     nodesLayer.appendChild(box);
@@ -529,9 +522,9 @@ export function paintWorld(params: PaintWorldParams): void {
 
   // 6. Zone-scoped strips (e.g., continuous human control strip)
   for (const ps of scene.strips) {
-    const el = element('wv-world-strip');
-    el.setAttribute('role', 'button');
-    el.setAttribute('tabindex', '0');
+    const el = document.createElement('button');
+    el.type = 'button';
+    el.className = 'wv-world-strip';
     el.setAttribute('data-kind', ps.strip.kind);
     el.setAttribute('data-wv-strip', ps.id);
     el.style.left = `${ps.rect.x}px`;
@@ -539,21 +532,10 @@ export function paintWorld(params: PaintWorldParams): void {
     el.style.width = `${ps.rect.w}px`;
     el.style.minHeight = `${ps.rect.h}px`;
 
-    const left = document.createElement('div');
-    const lbl = element('wv-world-strip-label', ps.strip.label);
-    left.appendChild(lbl);
-    if (ps.strip.summary) {
-      const sub = element('wv-world-strip-sub', ps.strip.summary);
-      left.appendChild(sub);
-    }
-    el.appendChild(left);
-
-    if (ps.strip.cadence) {
-      const cad = document.createElement('span');
-      cad.className = 'wv-world-strip-cadence';
-      cad.textContent = ps.strip.cadence;
-      el.appendChild(cad);
-    }
+    el.append(
+      element('wv-node-eyebrow', ps.strip.cadence || ps.strip.kind),
+      element('wv-world-strip-label', ps.strip.label)
+    );
 
     el.addEventListener('click', (e) => {
       e.stopPropagation();
@@ -809,83 +791,45 @@ export function renderBottomRail(params: {
 }
 
 export interface InspectorPayload {
-  kind: 'node' | 'safety' | 'strip';
   title: string;
   subtitle?: string;
   badges?: string[];
-  node?: WorkflowNodeV1;
-  placedNode?: PlacedNode;
   safetyItem?: WorkflowStripItemV1;
-  strip?: WorkflowStripV1;
-  anchorRect?: { left: number; top: number; right: number; bottom: number };
+  strip: WorkflowStripV1;
 }
 
-export function renderInspector(params: {
-  container: HTMLElement;
-  viewport: HTMLElement;
-  payload: InspectorPayload | null;
-  live?: LiveState;
-  doc: WorkflowDocumentV1;
-  resolveRef?: MountOptions['resolveRef'];
-  renderDetailExtras?: NonNullable<MountOptions['slots']>['renderDetailExtras'];
-  onClose: () => void;
-  onDrill: (node: WorkflowNodeV1) => void;
-  onTrace: (nodeId: string) => void;
-  onOpenRef: (ref: string, nodeId?: string) => void;
-}): void {
-  const { container, viewport, payload, doc } = params;
-  container.textContent = '';
-  if (!payload) {
-    container.style.display = 'none';
-    return;
-  }
-
-  container.style.display = 'flex';
+// Only non-node controls use the side panel.
+export function renderInspector(
+  container: HTMLElement, payload: InspectorPayload | null, options: MountOptions, onClose: () => void
+) {
+  container.replaceChildren();
+  container.style.display = payload ? 'flex' : 'none';
+  if (!payload) return;
   const head = element('wv-inspector-head');
-
-  const headLeft = document.createElement('div');
-  const title = element('wv-inspector-title', payload.title);
-  headLeft.appendChild(title);
-
+  const headLeft = element('wv-inspector-title', payload.title);
   const meta = element('wv-inspector-meta');
-  const badges = [...(payload.badges ?? [])];
-  const node = payload.node;
-  if (node) {
-    badges.push(node.kind, ...(node.badges ?? []));
-    const liveBadge = params.live?.nodes?.[node.id]?.badge;
-    if (liveBadge) badges.push(liveBadge);
-    if (node.notify) badges.push(`notify: ${node.notify}`);
-    if (node.standby) badges.push('standby');
-    if (node.schedule) badges.push(node.schedule);
-    if (node.actor && doc.actors?.[node.actor]) badges.push(doc.actors[node.actor].label);
-  }
-  for (const b of new Set(badges)) {
-    const chip = document.createElement('span');
-    chip.className = 'wv-badge';
-    chip.textContent = b;
-    meta.appendChild(chip);
-  }
-  if (meta.childNodes.length > 0) headLeft.appendChild(meta);
-
+  for (const badge of payload.badges ?? []) meta.append(element('wv-badge', badge));
+  if (meta.childElementCount) headLeft.append(meta);
   const closeBtn = document.createElement('button');
   closeBtn.type = 'button';
   closeBtn.className = 'wv-inspector-close';
   closeBtn.setAttribute('aria-label', 'Close details');
   closeBtn.appendChild(icon('M4 4l8 8M12 4l-8 8'));
-  closeBtn.addEventListener('click', params.onClose);
+  closeBtn.addEventListener('click', onClose);
 
   head.appendChild(headLeft);
   head.appendChild(closeBtn);
   container.appendChild(head);
 
-  const detail = payload.node?.detail ?? payload.safetyItem?.detail ?? payload.strip?.detail;
+  renderDetails(container, payload.subtitle, payload.safetyItem?.detail ?? payload.strip.detail, options, undefined, payload.safetyItem);
+}
 
-  for (const summary of new Set([payload.subtitle, detail?.summary])) {
-    if (!summary) continue;
-    const p = document.createElement('div');
-    p.style.color = 'var(--wv-ink-muted)';
-    p.textContent = summary;
-    container.appendChild(p);
+export function renderDetails(
+  container: HTMLElement, summary: string | undefined, detail: WorkflowDetailV1 | undefined,
+  options: MountOptions, node?: WorkflowNodeV1, safetyItem?: WorkflowStripItemV1
+) {
+  for (const text of new Set([summary, detail?.summary])) {
+    if (text) container.append(element('wv-preview-body', text));
   }
 
   const section = (heading?: string) => {
@@ -902,11 +846,14 @@ export function renderInspector(params: {
     }
     section(heading).append(grid);
   };
-  if (payload.safetyItem) {
+  if (safetyItem) {
     facts([
-      { label: 'Trigger', value: payload.safetyItem.trigger },
-      { label: 'Recovery', value: payload.safetyItem.recovery },
+      { label: 'Trigger', value: safetyItem.trigger },
+      { label: 'Recovery', value: safetyItem.recovery },
     ]);
+  }
+  if (node?.kind === 'ensemble' && node.members?.length) {
+    section('Members').append(element('wv-ensemble-row', node.members.join(' + ')));
   }
   if (node?.change_mark) {
     section(`Plan Change (${node.change_mark.kind})`).append(element('', node.change_mark.explanation));
@@ -919,13 +866,12 @@ export function renderInspector(params: {
     }
   }
 
-  const list = (heading: string, items?: string[], mono = false) => {
+  const list = (heading: string, items?: string[]) => {
     if (!items?.length) return;
     const ul = document.createElement('ul');
     ul.className = 'wv-inspector-list';
     for (const text of items) {
       const li = document.createElement('li');
-      if (mono) li.style.font = '500 var(--wv-fs-body)/1.38 var(--wv-font-mono)';
       li.textContent = text;
       ul.append(li);
     }
@@ -935,74 +881,30 @@ export function renderInspector(params: {
   list('Rules Evaluated', detail?.rules?.map(r => r.binds ? `${r.label} (${r.binds})` : r.label));
   list('Effects & Writes', detail?.effects);
   if (detail?.facts?.length) facts(detail.facts, 'Facts');
-  list('Code Anchors', detail?.source?.map(s => s.symbol ? `${s.path} :: ${s.symbol}` : s.path), true);
-
-  if (detail?.links?.length) {
-    const row = document.createElement('div');
-    row.style.display = 'flex';
-    row.style.flexWrap = 'wrap';
-    row.style.gap = '6px';
-    for (const lnk of detail.links) {
-      const resolved = params.resolveRef?.(lnk.ref);
+  const refs = (heading: string, entries?: { label: string; ref: string }[]) => {
+    if (!entries?.length) return;
+    const group = section(heading);
+    for (const { label, ref } of entries) {
+      const text = options.resolveRef?.(ref)?.label ?? label;
+      if (!options.onOpenRef) {
+        group.append(element('wv-preview-source', text));
+        continue;
+      }
       const btn = document.createElement('button');
       btn.type = 'button';
-      btn.className = 'wv-btn';
-      btn.textContent = resolved?.label ?? lnk.label;
-      btn.addEventListener('click', () => params.onOpenRef(lnk.ref, payload.node?.id));
-      row.appendChild(btn);
+      btn.className = 'wv-preview-ref';
+      btn.textContent = text;
+      btn.onclick = () => options.onOpenRef!({ ref, nodeId: node?.id });
+      group.append(btn);
     }
-    section('References').append(row);
-  }
-
-  if (payload.node && params.renderDetailExtras) {
+  };
+  refs('Code Anchors', detail?.source?.map(s => ({
+    label: s.symbol ? `${s.path} :: ${s.symbol}` : s.path, ref: s.path,
+  })));
+  refs('References', detail?.links);
+  if (node && options.slots?.renderDetailExtras) {
     const extras = element('wv-inspector-section');
-    params.renderDetailExtras(payload.node, extras);
-    if (extras.childNodes.length > 0) container.appendChild(extras);
+    options.slots.renderDetailExtras(node, extras);
+    if (extras.hasChildNodes()) container.append(extras);
   }
-
-  // Action buttons
-  const actions = element('wv-inspector-actions');
-
-  if (payload.node?.drill_to) {
-    const drillBtn = document.createElement('button');
-    drillBtn.type = 'button';
-    drillBtn.className = 'wv-btn wv-btn-primary';
-    drillBtn.textContent = 'Open Workflow';
-    drillBtn.addEventListener('click', () => params.onDrill(payload.node!));
-    actions.appendChild(drillBtn);
-  }
-
-  if (payload.node && !payload.placedNode?.isPortal) {
-    const traceBtn = document.createElement('button');
-    traceBtn.type = 'button';
-    traceBtn.className = 'wv-btn';
-    traceBtn.textContent = 'Trace Paths';
-    traceBtn.addEventListener('click', () => params.onTrace(payload.node!.id));
-    actions.appendChild(traceBtn);
-  }
-
-  if (actions.childNodes.length > 0) {
-    container.appendChild(actions);
-  }
-
-  // Viewport collision-aware placement on regular/wide viewports
-  const vpBox = viewport.getBoundingClientRect();
-  const cardW = container.offsetWidth;
-  let left = vpBox.width - cardW - 14;
-  let top = 14;
-  if (payload.anchorRect) {
-    const relRight = payload.anchorRect.right - vpBox.left;
-    const relLeft = payload.anchorRect.left - vpBox.left;
-    const relTop = payload.anchorRect.top - vpBox.top;
-    if (relRight + 12 + cardW <= vpBox.width - 8) {
-      left = relRight + 12;
-    } else if (relLeft - 12 - cardW >= 8) {
-      left = relLeft - 12 - cardW;
-    } else {
-      left = Math.max(12, Math.min(vpBox.width - cardW - 12, relLeft));
-    }
-    top = Math.max(12, Math.min(vpBox.height - container.offsetHeight - 12, relTop));
-  }
-  container.style.left = `${Math.round(left)}px`;
-  container.style.top = `${Math.round(top)}px`;
 }

@@ -73,7 +73,7 @@
           "zone_id": "z-edge-pool",
           "actor": "edge-pool",
           "tone": "external",
-          "label": "1. Live RTMP/SRT Ingest",
+          "label": "Live RTMP/SRT Ingest",
           "summary": "Validates stream keys -> emits mezzanine frames"
         },
         {
@@ -82,7 +82,7 @@
           "zone_id": "z-edge-pool",
           "actor": "edge-pool",
           "tone": "external",
-          "label": "2. Adaptive HLS / DASH Ladder",
+          "label": "Adaptive HLS/DASH Ladder",
           "summary": "Encodes 4K to 360p segments at 2s latency"
         },
         {
@@ -91,7 +91,7 @@
           "zone_id": "z-edge-pool",
           "actor": "edge-pool",
           "tone": "external",
-          "label": "3. Multi-DRM Key Signer",
+          "label": "Multi-DRM Key Signer",
           "summary": "Rotates per-session playback keys on request"
         },
         {
@@ -154,8 +154,8 @@
           "zone_id": "z-playback-core",
           "actor": "control-plane",
           "tone": "external",
-          "label": "Edge Pool Receiver (Always Listening)",
-          "summary": "Ingests segment completions & encoder alerts"
+          "label": "Edge Pool Receiver",
+          "summary": "Always listens for segment completions and encoder alerts."
         },
         {
           "id": "core-state-db",
@@ -163,8 +163,8 @@
           "zone_id": "z-playback-core",
           "actor": "control-plane",
           "tone": "neutral",
-          "label": "Session & Catalog Store (Postgres)",
-          "summary": "Active streams · Entitlements · Rights · Audits"
+          "label": "Session and Catalog Store",
+          "summary": "Postgres tracks active streams, entitlements, rights and audits."
         },
         {
           "id": "core-noc",
@@ -172,8 +172,8 @@
           "zone_id": "z-playback-core",
           "actor": "control-plane",
           "tone": "neutral",
-          "label": "Broadcast NOC Console (Live Web)",
-          "summary": "Real-time PoP map, bitrate curves & kill switches"
+          "label": "Broadcast NOC Console",
+          "summary": "Live web console, PoP map, bitrate curves and kill switches"
         },
         {
           "id": "core-shadow-rec",
@@ -232,9 +232,9 @@
           "zone_id": "z-routines",
           "actor": "cron",
           "tone": "judgment",
-          "label": "Daily Rebuffer & Codec Drift Audit",
+          "label": "Rebuffer and Codec Audit",
           "schedule": "Daily 23:30 UTC",
-          "summary": "Flags encoder regressions & anomalous stall spikes"
+          "summary": "Check codec drift, encoder regressions and rebuffer spikes."
         }
       ],
       "edges": [

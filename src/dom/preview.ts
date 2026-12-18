@@ -1,12 +1,16 @@
-import type { LayoutScene, WorkflowNodeV1 } from '../schema/types.ts';
-import { element } from './painter.ts';
+import type { LayoutScene, LiveState, MountOptions, WorkflowNodeV1 } from '../schema/types.ts';
+import { element, renderDetails } from './painter.ts';
 
 // A sibling of the transformed stage, so text and hit targets stay at native size.
 export function attachPreview(
   viewport: HTMLElement,
   scene: () => LayoutScene | null,
   navigate: (node: WorkflowNodeV1) => void,
-  id: string
+  id: string,
+  options: MountOptions,
+  getLive: () => LiveState | undefined,
+  prepare: (id: string) => HTMLElement | null,
+  select: (node: WorkflowNodeV1 | null) => void,
 ) {
   const tip = element('wv-preview');
   tip.id = id;
@@ -16,10 +20,14 @@ export function attachPreview(
   let pinned = false;
   let timer = 0;
   const cancel = () => clearTimeout(timer);
-  const close = () => {
+  const close = (notify = true) => {
     cancel();
     if (!anchor) return;
-    if (pinned) anchor.setAttribute('aria-pressed', 'false');
+    const wasPinned = pinned;
+    if (pinned) {
+      anchor.setAttribute('aria-pressed', 'false');
+      anchor.removeAttribute('data-selected');
+    }
     anchor.removeAttribute('aria-describedby');
     tip.hidden = true;
     tip.replaceChildren();
@@ -27,6 +35,7 @@ export function attachPreview(
     viewport.querySelectorAll('.wv-neighbor').forEach(el => el.classList.remove('wv-neighbor'));
     anchor = null;
     pinned = false;
+    if (wasPinned && notify) select(null);
   };
 
   function position() {
@@ -34,31 +43,44 @@ export function attachPreview(
     const box = anchor.getBoundingClientRect();
     const v = viewport.getBoundingClientRect();
     const left = box.left - v.left + (box.width - tip.offsetWidth) / 2;
-    const above = box.top - v.top - tip.offsetHeight;
-    const y = above >= 8 ? above : box.bottom - v.top;
+    const above = Math.floor(box.top - v.top);
+    const below = Math.floor(v.bottom - box.bottom);
+    // On short split canvases scroll the details, keeping the anchor clear.
+    tip.style.maxHeight = Math.min(v.height, Math.max(above, below)) + 'px';
+    const y = above >= tip.offsetHeight ? above - tip.offsetHeight : box.bottom - v.top;
     tip.style.left = Math.max(8, Math.min(left, v.width - tip.offsetWidth - 8)) + 'px';
     tip.style.top = Math.max(0, Math.min(y, v.height - tip.offsetHeight)) + 'px';
   }
 
-  function show(el: HTMLElement, pin = false) {
-    close();
-    const graph = scene()!;
-    const n = graph.nodes.find(p => p.id === el.dataset.wvNode)!.node;
-    const body = n.detail?.summary || n.summary;
-    if (!body && !n.drill_to && !pin && n.presentation !== 'schedule') return;
+  function show(id: string, pin = false, refresh = false) {
+    close(!refresh);
+    const el = prepare(id);
+    const graph = scene();
+    const n = graph?.nodes.find(p => p.id === id)?.node;
+    if (!el || !graph || !n) return;
     anchor = el;
     pinned = pin;
-    if (pin) el.setAttribute('aria-pressed', 'true');
-    el.setAttribute('aria-describedby', id);
+    if (pin) {
+      el.setAttribute('aria-pressed', 'true');
+      el.setAttribute('data-selected', 'true');
+    }
+    el.setAttribute('aria-describedby', tip.id);
     const content = element('wv-preview-content');
-    const schedule = n.presentation === 'schedule';
-    if (n.presentation !== 'incoming' || !body) {
-      if (schedule) content.append(element('wv-preview-time', '◷  ' + n.label));
-      else content.append(element('wv-node-eyebrow', n.kind + ' · ' + graph.view.title));
+    const body = n.detail?.summary || n.summary;
+    if (n.presentation === 'incoming' && body) {
+      content.append(element('wv-preview-body', body));
+    } else {
+      const schedule = n.presentation === 'schedule';
+      const live = getLive()?.nodes?.[id];
+      const status = live?.status === 'ok' && n.badges?.length ? undefined : live?.status;
+      const meta = new Set([n.kind, graph.view.title, ...(n.badges ?? []), live?.badge || status,
+        n.notify, n.standby && 'Standby', n.schedule].filter(Boolean));
+      content.append(schedule ? element('wv-preview-time', '◷  ' + n.label) :
+        element('wv-node-eyebrow', [...meta].join(' · ')));
       const title = schedule ? n.caption || n.schedule : n.label;
       if (title) content.append(element('wv-preview-title', title));
+      renderDetails(content, n.summary, n.detail, options, n);
     }
-    if (body) content.append(element('wv-preview-body', body));
     if (n.drill_to && n.presentation !== 'incoming') {
       const action = document.createElement('button');
       action.type = 'button';
@@ -86,6 +108,7 @@ export function attachPreview(
     for (const item of viewport.querySelectorAll<HTMLElement>('[data-wv-node],[data-wv-edge],[data-wv-ball]')) {
       if (near.has(item.dataset.wvNode || item.dataset.wvEdge || item.dataset.wvBall!)) item.classList.add('wv-neighbor');
     }
+    if (pin && !refresh) select(n);
   }
 
   const leave = () => {
@@ -100,7 +123,7 @@ export function attachPreview(
     const el = node(e);
     if (!el) return;
     cancel();
-    if (el !== anchor) timer = window.setTimeout(() => show(el), 140);
+    if (el !== anchor) timer = window.setTimeout(() => show(el.dataset.wvNode!), 140);
   };
   viewport.onpointerout = e => {
     if (node(e)) leave();
@@ -111,7 +134,7 @@ export function attachPreview(
   tip.onclick = e => e.stopPropagation();
   viewport.addEventListener('focusin', e => {
     const el = node(e);
-    if (el && el !== anchor && el.matches(':focus-visible')) show(el);
+    if (el && el !== anchor && el.matches(':focus-visible')) show(el.dataset.wvNode!);
     if (tip.contains(e.target as Node)) cancel();
   });
   viewport.addEventListener('focusout', leave);
@@ -135,9 +158,14 @@ export function attachPreview(
   return {
     close, position,
     pinnedId: () => pinned && anchor?.dataset.wvNode,
-    pin: (el: HTMLElement) => pinned && el === anchor ? close() : show(el, true),
+    pin: (id: string, toggle = true) => {
+      if (pinned && id === anchor?.dataset.wvNode) {
+        if (toggle) close();
+      } else show(id, true);
+    },
+    restore: (id: string) => show(id, true, true),
     destroy() {
-      close();
+      close(false);
       document.removeEventListener('keydown', onKey, true);
       document.removeEventListener('pointerdown', outside);
     },

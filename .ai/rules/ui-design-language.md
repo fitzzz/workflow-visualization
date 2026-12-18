@@ -17,8 +17,8 @@ When Antigravity (`agy`) is the primary workspace agent, delegate all UI, CSS, v
 The reference applies to the diagram alone. Keep the viewer independent of host names, data and surrounding application controls.
 
 - Use a `#f8fbfe` canvas in a `1px solid #ccd9e6` frame with a 7px radius. Keep the grid fixed to the viewport during zoom and pan. Draw `#58769738` dots on a 16px grid over `radial-gradient(ellipse at center, #e6f4ff88, transparent 64%)`.
-- Center each standard card with `text-align: center` and `align-items: center`. Put a `#59718a` uppercase 10px Geist Mono eyebrow above a `#17191c` 14px Inter Variable title (16px for hubs). Use a 4px gap (2px compact). Allow long titles to wrap.
-- Keep summaries, authored and live badges, notifications, fallback descriptions, rules, facts and source links in the Inspector. Exclude them from card measurements. Retain the live status dot, right-aligned mono schedule beside routine titles and a centered, muted member line joined by ` + ` below ensemble titles.
+- Every workflow box, including four-layer architecture and legacy plan boxes, uses centered text and alignment. Put a short uppercase `#59718a` 10px Geist Mono eyebrow over a concise two-to-four-word Title Case `#17191c` 14px Inter Variable title (16px for hubs). Use a 4px gap (2px compact). Preserve acronyms and allow wrapping. A routine may use its time as the eyebrow. Retain live status dots.
+- Keep descriptions and subtext exclusively in the node preview. Never repeat prose on a box or measure it for card geometry. Keep ensemble members, authored badges, rules, facts, fallbacks and source links in that same preview.
 - Use white cards with a `1px solid #b8cadd` border, 6px radius and `0 2px 5px rgba(37, 74, 112, 0.055)` shadow. Hover changes text to `#005fc9` and border to `#0874dc`.
 - Triggers use `#12243a` fill and border, a white title and a `#c5d4e4` eyebrow.
 - Drill targets, portals and external nodes use a dashed `#b8cadd` border and `#175693` title with an inline ↗. Never use an Open badge.
@@ -35,8 +35,10 @@ The reference applies to the diagram alone. Keep the viewer independent of host 
 
 - Keep minimal cards as the default. For `illustration`, place unboxed artwork over a white outlined nameplate with an optional count. Use 120px art on hubs and 72px on satellites. Target the image perimeter or bottom of the caption. Keep the dot grid stationary and cap automatic zoom at 100%.
 - Use a 28px clock above one unbroken schedule label. Link sources and destinations use 56px artwork with the name above a muted workflow caption. Align horizontal leads with artwork centers. Use Title Case for names and branch captions, preserving acronyms and times.
-- A selectable, viewport-clamped preview stays open while the pointer travels into it. Pin schedules on click or tap. Incoming trigger previews show only an explanation. Align a destination icon with the first line of its action. Support keyboard focus and Escape.
-- In descriptive architecture tiers, vertically center the columns and left-align the title and brief summary. Keep strong borders for control points and dotted styling for read-only destinations. Omit unrequested rails and legends.
+- Use one `.wv-preview` for hover, keyboard focus, click, touch and programmatic node selection. Position it above the node or below if space is limited. Clamp it within the viewport and allow scrolling for longer content. Keep text selectable while the pointer moves into it.
+- Pin on click or tap and clear the selection on repeat activation, outside press or Escape. A linked hub title or illustrated link navigates directly. A drillable card eyebrow pins its preview. Preserve toolbar Trace mode and host selection callbacks.
+- Use a quiet uppercase eyebrow, title and body. Include only authored or live details, with metadata as text. Avoid chip rows, close buttons and Trace actions in node previews. Show only the explanation for an incoming trigger. Keep a destination icon aligned with the first line of its action. Reserve `.wv-inspector` for safety items and strips. Never show both surfaces at once.
+- In architecture tiers, vertically center the columns. Use the same centered eyebrow and title as every other box. The `description` presentation affects column layout only. Keep strong borders for control points and dotted styling for read-only destinations. Omit unrequested rails and legends.
 
 Run `npm run verify` at both browser sizes (1440x900 and 390x844). Rebuild and inspect all ten 1720px-wide examples at 100% zoom with `npm run examples:screenshots`.
 
@@ -56,11 +58,11 @@ Use the bundled Inter Variable and Geist Mono fonts with automatic optical sizin
 
 | Token | Regular | Compact | Typography and use |
 | --- | --- | --- | --- |
-| `--wv-fs-eyebrow` | 10px | 10px | Uppercase Geist Mono, weight 500 to 550, tracking 0.06em. Use for eyebrows, Inspector badges, guard and section headings, safety titles and KPI metadata. Edge labels use weight 520 and tracking 0.05em. |
-| `--wv-fs-body` | 12px | 12px | Inter Variable 400 with 1.38 line height for prose, ensemble members, guards, legends, notes and tables. Use Geist Mono 500 for telemetry, schedules, values and code references. Zone headers use uppercase Geist Mono 550 with 0.06em tracking. |
+| `--wv-fs-eyebrow` | 10px | 10px | Uppercase Geist Mono, weight 500 to 550, tracking 0.06em. Use for eyebrows, preview metadata, guard and section headings, safety titles and KPI metadata. Edge labels use weight 520 and tracking 0.05em. |
+| `--wv-fs-body` | 12px | 12px | Inter Variable 400 with 1.38 line height for prose, ensemble members, guards, legends, notes and tables. Use Geist Mono 500 for telemetry, values and code references. Zone headers use uppercase Geist Mono 550 with 0.06em tracking. |
 | `--wv-fs-chrome` | 12px | 12px | Inter Variable 500 for buttons, tabs, playback controls, safety chips, guard prompts, strip labels and KPI labels. |
 | `--wv-fs-title` | 14px | 14px | Inter Variable 575 with 1.28 line height and -0.01em tracking for standard card titles. Decisions use weight 520 and 1.32 line height. Inspector titles use weight 600. |
 | `--wv-fs-hub` | 16px | 16px | Inter Variable 600 with 1.25 line height and -0.015em tracking for hub titles and the gallery heading. |
 | `--wv-fs-kpi` | 20px | 18px | Geist Mono 550 with tabular numerals and -0.03em tracking for KPI values. |
 
-Keep the text measurements in `src/core/text.ts` and `src/core/metrics.ts` aligned with these line heights and letter spacing. Measure uppercase labels as displayed while preserving the original text in the document.
+Keep the text measurements in `src/core/text.ts` and `src/core/metrics.ts` aligned with these line heights and letter spacing. Measure eyebrow text as displayed while preserving the original text in the document.

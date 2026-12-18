@@ -103,7 +103,8 @@
           "zone_id": "z-sup-s1",
           "actor": "support-srv",
           "tone": "decision",
-          "label": "Matched order record?"
+          "label": "Order Record Matched?",
+          "summary": "Confirm the ticket matches a single order."
         },
         {
           "id": "sup-escalate-agent",
@@ -112,8 +113,8 @@
           "actor": "support-srv",
           "tone": "negative",
           "notify": "alert",
-          "label": "Route to Human Agent",
-          "summary": "Leaves ticket UNREAD · never guesses"
+          "label": "Route to Agent",
+          "summary": "Leave the ticket unread for a human agent to review."
         },
         {
           "id": "sup-classify",
@@ -157,7 +158,8 @@
           "zone_id": "z-sup-s2",
           "actor": "support-srv",
           "tone": "decision",
-          "label": "Proof of delivery in API?"
+          "label": "API Delivery Confirmed?",
+          "summary": "Check whether the carrier API includes proof of delivery."
         },
         {
           "id": "sup-dual-claim",
@@ -166,6 +168,7 @@
           "actor": "support-srv",
           "tone": "judgment",
           "label": "Dual-Model Claim Check",
+          "summary": "Compare the parcel photo with the claim policy.",
           "members": ["Policy Model", "Vision Audit"],
           "quorum": "all"
         },
@@ -193,7 +196,7 @@
           "zone_id": "z-carrier-pool",
           "actor": "carrier-pool",
           "tone": "external",
-          "label": "1. Open Carrier Portal",
+          "label": "Open Carrier Portal",
           "summary": "Loads live tracking page (5 carriers)"
         },
         {
@@ -202,7 +205,8 @@
           "zone_id": "z-carrier-pool",
           "actor": "carrier-pool",
           "tone": "decision",
-          "label": "Captcha / Login / Timeout?"
+          "label": "Portal Access Blocked?",
+          "summary": "Stop if the portal shows a captcha, login prompt or timeout."
         },
         {
           "id": "car-snap-pod",
@@ -210,7 +214,7 @@
           "zone_id": "z-carrier-pool",
           "actor": "carrier-pool",
           "tone": "external",
-          "label": "2. Capture Delivery Photo",
+          "label": "Capture Delivery Photo",
           "summary": "Saves proof-of-delivery screenshot read-only"
         },
         {
@@ -229,7 +233,7 @@
           "zone_id": "z-carrier-pool",
           "actor": "carrier-pool",
           "tone": "external",
-          "label": "3. Portal Worker Ends",
+          "label": "Portal Worker Ends",
           "summary": "Posts delivery image to server webhook"
         },
         {
@@ -238,7 +242,7 @@
           "zone_id": "z-sup-return",
           "actor": "support-srv",
           "tone": "positive",
-          "label": "4. Verify Photo & Resolve",
+          "label": "Verify and Resolve Photo",
           "summary": "Vision + Policy -> Reship or Reply -> Closed"
         }
       ],

@@ -444,9 +444,17 @@ async function checkIllustrations(page, viewport, checkOverflow) {
   await tip.locator('button').click();
   assert.equal(await page.evaluate(() => window.__WV_CONTROLLER.getState().docId), 'observatory-map');
   await open('observatory-architecture');
-  assert.equal(await page.locator('.wv-caption').count(), 18);
+  assert.equal(await page.locator('.wv-node-eyebrow').count(), 18);
+  assert.equal(await page.locator('.wv-node .wv-caption').count(), 0);
+  const desk = button('operations-desk');
+  await desk.hover();
+  await tip.waitFor({ timeout: 2000 });
+  assert.match(await tip.textContent(), /Approve the night plan/);
+  assert.doesNotMatch(await desk.textContent(), /Approve the night plan/);
+  await page.keyboard.press('Escape');
   assert.equal(await page.locator('[data-border="dotted"]').count(), 2);
 
+  await page.mouse.move(1, 1);
   // Host destination and inline visual slots also work without a catalog entry.
   await page.evaluate(() => {
     const ctrl = window.__WV_CONTROLLER;
@@ -455,9 +463,25 @@ async function checkIllustrations(page, viewport, checkOverflow) {
     const first = view.nodes[0];
     Object.assign(first, { presentation: 'link', caption: 'Open Schedule', visual_key: 'host',
       drill_to: { target: 'external/calendar' } });
+    const desk = view.nodes[1];
+    desk.inline_fallback = { label: 'Backup', summary: 'Use the alternate desk' };
+    desk.detail = {
+      summary: desk.summary, rules: [{ label: 'Operator present' }],
+      source: [{ path: 'local/source', symbol: 'review' }],
+      links: [{ label: 'Notes', ref: 'local/notes' }],
+    };
+    view.panel = { slot: 'custom', entity_ref: 'local', kpis: [] };
+    window.selections = [];
     window.__WV_CONTROLLER = window.WorkflowViewer.mountWorkflowViewer(document.querySelector('#viewer-mount'), {
-      document: { id: 'local', root_view: view.id, title: 'Local', views: { [view.id]: view } },
-      slots: { renderNodeVisual(node, el) { el.textContent = '✧'; } },
+      document: { schema_version: 'workflow.v1', id: 'local', root_view: view.id, title: 'Local', views: { [view.id]: view } },
+      slots: {
+        renderNodeVisual(node, el) { el.textContent = '✧'; },
+        renderDetailExtras(node, el) { if (node.id === desk.id) el.textContent = 'Extra detail'; },
+        renderPanel() {
+          return { update(next) { window.panelSelection = next.selectedNodeId; }, destroy() {} };
+        },
+      },
+      onSelect(event) { window.selections.push(event.nodeId); },
       onOpenRef(event) { window.opened = event; },
     });
   });
@@ -465,10 +489,27 @@ async function checkIllustrations(page, viewport, checkOverflow) {
   assert.equal(await host.locator('.wv-art').textContent(), '✧');
   await host.click();
   assert.deepEqual(await page.evaluate(() => window.opened), { nodeId: 'observer-console', ref: 'external/calendar' });
+  await page.evaluate(() => window.__WV_CONTROLLER.select('operations-desk'));
+  assert.equal(await tip.locator('.wv-preview-body').count(), 1, 'Duplicate summary prose');
+  assert.equal(await page.evaluate(() => window.panelSelection), 'operations-desk');
+  assert.match(await tip.textContent(), /Extra detail/);
+  assert.match(await tip.textContent(), /Use the alternate desk/);
+  assert.match(await tip.textContent(), /Operator present/);
+  assert.ok(await page.locator('.wv-inspector').isHidden());
+  for (const ref of ['local/source', 'local/notes']) {
+    await tip.getByRole('button', { name: ref === 'local/source' ? /review/ : 'Notes' }).click();
+    assert.deepEqual(await page.evaluate(() => window.opened), { nodeId: 'operations-desk', ref });
+  }
+  await page.evaluate(() => window.__WV_CONTROLLER.setLive({ nodes: { 'operations-desk': { badge: 'Online' } } }));
+  assert.match(await tip.textContent(), /Online/);
+  await page.keyboard.press('Escape');
+  assert.deepEqual(await page.evaluate(() => window.selections), ['operations-desk', null]);
+  assert.equal(await page.evaluate(() => window.panelSelection), null);
+  assert.ok(await tip.isHidden());
 }
 
 async function runViewportChecks(browser, url, viewport, label) {
-  const context = await browser.newContext({ viewport });
+  const context = await browser.newContext({ viewport, hasTouch: viewport.width < 640 });
   const page = await context.newPage();
 
   const consoleErrors = [];
@@ -518,14 +559,13 @@ async function runViewportChecks(browser, url, viewport, label) {
         const title = getComputedStyle(card.querySelector('.wv-node-label'));
         const size = kind === 'hub' ? '16px' : '14px';
         const style = getComputedStyle(card);
-        const descriptive = card.dataset.presentation === 'description';
-        if (style.textAlign !== (descriptive ? 'left' : 'center') ||
-            style.alignItems !== (descriptive ? 'flex-start' : 'center') ||
-            card.querySelector('.wv-badge, .wv-node-summary, .wv-live-badge')) {
+        if (style.textAlign !== 'center' || style.alignItems !== 'center' ||
+            (!card.hasAttribute('data-art') && card.querySelector('.wv-caption')) ||
+            card.querySelector('.wv-badge, .wv-node-summary, .wv-live-badge, .wv-ensemble-row')) {
           unexpectedTitles.push([id, 'Expected a centered card without prose or badges']);
         }
         const eyebrow = card.querySelector('.wv-node-eyebrow');
-        if (kind === 'decision' || descriptive || card.hasAttribute('data-art') ? eyebrow : !eyebrow || getComputedStyle(eyebrow).fontSize !== '10px') {
+        if (kind === 'decision' || card.hasAttribute('data-art') ? eyebrow : !eyebrow || getComputedStyle(eyebrow).fontSize !== '10px') {
           unexpectedTitles.push([id, 'Unexpected eyebrow']);
         }
         const weight = kind === 'hub' ? '600' : kind === 'decision' ? '520' : '575';
@@ -569,15 +609,48 @@ async function runViewportChecks(browser, url, viewport, label) {
       `[${label}/${stage}] Horizontal overflow: scrollWidth=${metrics.scrollW} > clientWidth=${metrics.clientW}`
     );
   };
+  const preview = page.locator('.wv-preview');
+  const inspector = page.locator('.wv-inspector');
+  const assertPinned = async (id, expected) => {
+    await preview.waitFor({ timeout: 2000 });
+    assert.ok(await inspector.isHidden(), `[${label}] Unexpected node inspector on ${id}`);
+    assert.equal(await page.locator('.wv-preview:visible').count(), 1);
+    assert.equal(await preview.locator('.wv-badge, .wv-inspector-close, .wv-inspector-actions').count(), 0);
+    const text = await preview.textContent();
+    assert.doesNotMatch(text, /Trace Paths/);
+    for (const value of expected) assert.ok(text.includes(value), `[${label}] Missing ${value} in ${text}`);
+    const errors = await preview.evaluate((tip, id) => {
+      const el = document.querySelector(`[data-wv-node="${id}"]`);
+      const box = el.getBoundingClientRect();
+      const r = tip.getBoundingClientRect();
+      const v = tip.closest('.wv-viewport').getBoundingClientRect();
+      const errors = [];
+      if (r.left < v.left - 1 || r.top < v.top - 1 || r.right > v.right + 1 || r.bottom > v.bottom + 1 ||
+          tip.scrollWidth > tip.clientWidth + 1) errors.push('outside viewport');
+      if (r.bottom > box.top + 1 && r.top < box.bottom - 1) errors.push('covers anchor');
+      const content = tip.firstElementChild;
+      if (content.scrollWidth > content.clientWidth + 1) errors.push('horizontal overflow');
+      if (content.scrollHeight > content.clientHeight + 1 && getComputedStyle(content).overflowY !== 'auto') {
+        errors.push('unreachable detail');
+      }
+      if (!el.hasAttribute('data-selected') || el.getAttribute('aria-pressed') !== 'true' ||
+          el.getAttribute('aria-describedby') !== tip.id || !el.classList.contains('wv-neighbor')) errors.push('pin state');
+      return errors;
+    }, id);
+    assert.deepEqual(errors, [], `[${label}] Preview bounds and selection on ${id}`);
+  };
+  const assertClosed = async () => {
+    assert.ok(await preview.isHidden());
+    assert.ok(await inspector.isHidden());
+    assert.equal(await page.locator('.wv-neighbor, [data-wv-node][data-selected]').count(), 0);
+  };
   await checkOverflow('robotics-fleet-hub');
   const drillable = page.locator('[data-wv-node="sub-navigation"]');
   assert.equal(await drillable.locator('.wv-node-arrow').textContent(), '↗');
   await drillable.locator('.wv-node-eyebrow').click();
-  const details = await page.locator('.wv-inspector').textContent();
-  for (const text of ['Conflict-free multi-agent routing', 'Computes deadlock-free trajectories', 'Live', 'Open Workflow']) {
-    assert.ok(details.includes(text), `[${label}] Missing drillable card details: ${text}`);
-  }
-  await page.click('.wv-inspector-close');
+  await assertPinned('sub-navigation', ['Conflict-free multi-agent routing', 'Computes deadlock-free trajectories', 'Live', 'Open Path Planner']);
+  await page.keyboard.press('Escape');
+  await assertClosed();
 
   // 1. Drill from Robotics Fleet Hub -> Path Planner Subsystem Hub (clicking canvas node)
   await page.click('[data-wv-node="sub-navigation"]');
@@ -606,6 +679,21 @@ async function runViewportChecks(browser, url, viewport, label) {
   );
   assert.ok(hubCheck.portals >= 4, `[${label}] Expected >= 4 intersection portals on Path Planner, got ${hubCheck.portals}`);
 
+  const aisle = page.locator('[data-wv-node="nav-aisle-locks"]');
+  await aisle.hover();
+  await preview.waitFor({ timeout: 2000 });
+  const hoverText = await preview.textContent();
+  if (viewport.width < 640) await aisle.tap();
+  else await aisle.click();
+  await assertPinned('nav-aisle-locks', ['Aisle Reservation Broker', 'Prevents head-on deadlocks']);
+  assert.equal(await preview.textContent(), hoverText);
+  await aisle.click();
+  await assertClosed();
+  await page.evaluate(() => window.__WV_CONTROLLER.select('nav-aisle-locks'));
+  await assertPinned('nav-aisle-locks', ['Aisle Reservation Broker']);
+  await page.mouse.click(1, 1);
+  await assertClosed();
+
   // 2. Navigate into CI/CD Release Pipeline (Split View + KPIs + Safety Nets + Trace)
   await page.click('[data-example-target="cicd-release-pipeline"]');
   await page.waitForSelector('[data-wv-node="policy-gate"]');
@@ -614,8 +702,9 @@ async function runViewportChecks(browser, url, viewport, label) {
   await checkCardStyles(page, label);
   assert.equal(await page.locator('[data-wv-node="out-blocked"] .wv-node-eyebrow').textContent(), 'EXCEPTION');
   await page.click('[data-wv-node="git-tag-push"]');
-  assert.ok((await page.locator('.wv-inspector').textContent()).includes('v2.18.4'));
-  await page.click('.wv-inspector-close');
+  await assertPinned('git-tag-push', ['v2.18.4']);
+  await page.keyboard.press('Escape');
+  await assertClosed();
 
   const splitCheck = await page.evaluate(() => {
     const canvas = document.querySelector('.wv-canvas-pane').getBoundingClientRect();
@@ -661,14 +750,34 @@ async function runViewportChecks(browser, url, viewport, label) {
     ['Geist Mono', compact ? '18px' : '20px', '550'],
   ], `[${label}] Unexpected workflow typography`);
 
-  // 3. Click decision diamond -> Inspector opens
-  await page.click('[data-wv-node="policy-gate"]');
-  await page.waitForSelector('.wv-inspector');
-  const inspectorText = await page.locator('.wv-inspector').textContent();
-  assert.ok(inspectorText && inspectorText.includes('Hard policy violation?'), `[${label}] Inspector must display decision title`);
-  assert.ok(inspectorText.includes('4 gates'), `[${label}] Missing authored badge`);
-  assert.ok(inspectorText.includes('Zero critical CVEs in image'), `[${label}] Inspector must display rule predicates`);
+  // 3. Safety items retain their own details, never alongside a node preview.
+  const chip = page.locator('[data-wv-safety-item]').first();
+  await chip.click();
+  await inspector.waitFor({ timeout: 2000 });
+  assert.ok(await preview.isHidden());
+  const gate = page.locator('[data-wv-node="policy-gate"]');
+  await gate.hover();
+  await preview.waitFor({ timeout: 2000 });
+  assert.ok(await inspector.isHidden());
+  await gate.click();
+  await assertPinned('policy-gate', ['Hard Policy Violation?', '4 gates', 'Zero critical CVEs in image']);
+  await chip.click();
+  assert.ok(await preview.isHidden());
+  assert.ok(await inspector.isVisible());
   await page.click('.wv-inspector-close');
+  await assertClosed();
+
+  // Trace owns clicks while enabled. Disabling it restores ordinary pinning.
+  const trace = page.getByRole('button', { name: 'Trace', exact: true });
+  await trace.click();
+  await gate.click();
+  assert.ok(await preview.isHidden());
+  assert.equal(await gate.getAttribute('data-highlighted'), 'true');
+  await trace.click();
+  await gate.click();
+  await assertPinned('policy-gate', ['4 gates']);
+  await page.keyboard.press('Escape');
+  await assertClosed();
 
   // 4. Click KPI -> highlights linked nodes on canvas
   await page.click('[data-wv-kpi="policy-pass"]');
@@ -705,6 +814,13 @@ async function runViewportChecks(browser, url, viewport, label) {
   await page.waitForSelector('[data-wv-node="core-shadow-rec"][data-standby="true"]');
   await page.waitForSelector('[data-wv-node="cron-archive"] .wv-node-schedule');
   await checkOverflow('streaming-topology-routines');
+  const strip = page.locator('[data-wv-strip="strip-edge-proto"]');
+  assert.doesNotMatch(await strip.textContent(), /Mutual TLS/);
+  await strip.click();
+  assert.ok(await inspector.isVisible());
+  assert.match(await inspector.textContent(), /Mutual TLS/);
+  assert.ok(await preview.isHidden());
+  await page.click('.wv-inspector-close');
   assert.equal(await page.locator('[data-wv-node="core-shadow-rec"] .wv-node-eyebrow').textContent(), 'STANDBY');
 
   await page.click('#theme-toggle');
@@ -732,7 +848,10 @@ async function runViewportChecks(browser, url, viewport, label) {
   await page.waitForSelector('[data-wv-node="sup-inbox-zero"]');
   await page.waitForSelector('[data-wv-node="sup-return-verify"]');
   await checkOverflow('support-inbox-manifold');
-  assert.equal(await page.locator('.wv-ensemble-row').textContent(), 'Policy Model + Vision Audit');
+  assert.equal(await page.locator('.wv-node .wv-ensemble-row').count(), 0);
+  await page.locator('.wv-node[data-kind="ensemble"]').click();
+  assert.equal(await preview.locator('.wv-ensemble-row').textContent(), 'Policy Model + Vision Audit');
+  await page.keyboard.press('Escape');
 
   const manifoldCheck = await page.evaluate(() => ({
     watchdogs: document.querySelectorAll('[data-wv-safety-item]').length,

@@ -19,7 +19,7 @@ Keep domain language consistent across JSON Schema (`schemas/workflow-graph.v1.s
 | --- | --- | --- | --- |
 | Schema | Canonical `workflow.v1` types, strict/legacy validation, semantic diffing | `src/schema/`, `schemas/` | Spec, Model, AST |
 | Layout & Routing Core | Deterministic coordinate-free placement, orthogonal edge routing, camera math, trace highlighting | `src/core/` | GraphEngine, CanvasMath, Renderer |
-| DOM Renderer | Interactive dotted-canvas painter, gestures, inspector, split-view KPI panel, HTML export | `src/dom/` | View, Widget, UIKit |
+| DOM Renderer | Interactive dotted-canvas painter, gestures, node preview, safety inspector, split-view KPI panel, HTML export | `src/dom/` | View, Widget, UIKit |
 | Framework Wrappers | Thin React component, Web Component (`<workflow-viewer>`), WKWebView bridge | `src/react/`, `src/embed/` | Plugins, SDKs |
 | Adapters | Lossless converters between external diagram formats and `workflow.v1` | `src/adapters/` | Parsers, Importers |
 

@@ -218,7 +218,7 @@
             flow: 'row',
             nodes: [
               { id: 'plan-api', title: 'Plans Controller', sub: 'Validates <= 256 KiB JSON', border: 'strong' },
-              { id: 'plan-validator', title: 'plan-cli put', sub: 'Schema & anchor verifier', border: 'strong' }
+              { id: 'plan-validator', title: 'Plan Validator', sub: 'plan-cli put checks schema and anchors', border: 'strong' }
             ]
           },
           {
@@ -226,7 +226,7 @@
             label: 'Storage',
             flow: 'column',
             nodes: [
-              { id: 'plans-store', title: 'plans/<slug>.json', sub: 'Canonical plan contract', border: 'plain' },
+              { id: 'plans-store', title: 'Plan Storage', sub: 'Canonical plans/<slug>.json contract', border: 'plain' },
               { id: 'notes-store', title: 'Plan Notes', sub: 'data-note-anchor="diagram:<id>"', border: 'dotted' }
             ]
           }

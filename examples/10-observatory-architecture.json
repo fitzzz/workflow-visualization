@@ -126,7 +126,7 @@
           "kind": "step",
           "presentation": "description",
           "zone_id": "layer-2",
-          "label": "Scheduler",
+          "label": "Observation Scheduler",
           "summary": "Reserve equipment and observing time.",
           "border": "plain"
         },
@@ -153,7 +153,7 @@
           "kind": "step",
           "presentation": "description",
           "zone_id": "layer-2",
-          "label": "Calibration",
+          "label": "Sensor Calibration",
           "summary": "Correct drift and sensor noise.",
           "border": "plain"
         },
@@ -180,7 +180,7 @@
           "kind": "step",
           "presentation": "description",
           "zone_id": "layer-2",
-          "label": "Publication",
+          "label": "Result Publication",
           "summary": "Release the approved observations.",
           "border": "plain"
         },

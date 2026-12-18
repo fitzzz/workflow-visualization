@@ -117,7 +117,8 @@
           "zone_id": "z-med-scoring",
           "actor": "triage-srv",
           "tone": "decision",
-          "label": "Red-flag vitals hit?",
+          "label": "Red-Flag Vitals Detected?",
+          "summary": "Screen for an urgent finding before assigning a care pathway.",
           "badges": ["ESI-1/2"]
         },
         {
@@ -127,6 +128,7 @@
           "actor": "triage-srv",
           "tone": "judgment",
           "label": "Dual Acuity Assessment",
+          "summary": "Compare the two independent acuity assessments.",
           "members": ["ESI Protocol", "Clinical Assist"],
           "quorum": "all"
         },
@@ -136,7 +138,8 @@
           "zone_id": "z-med-scoring",
           "actor": "triage-srv",
           "tone": "decision",
-          "label": "Do acuity scores agree?"
+          "label": "Do Acuity Scores Agree?",
+          "summary": "Route disagreements to the charge nurse for review."
         },
         {
           "id": "med-md-review",
