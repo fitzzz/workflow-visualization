@@ -10,7 +10,7 @@ import type {
   WorkflowViewV1,
   WorkflowZoneV1,
 } from '../schema/types.ts';
-import { estimateGuardSize, estimateNodeSize, snap8 } from './metrics.ts';
+import { artworkSize, estimateGuardSize, estimateNodeSize, snap8 } from './metrics.ts';
 import { edgeLabelWidth } from './text.ts';
 
 export interface FlowLayoutResult {
@@ -73,8 +73,10 @@ function layoutZoneContents(
   const sizes = new Map<string, { w: number; h: number }>();
   const guardSizes = new Map<string, { w: number; h: number }>();
 
+  const linked = nodes.some(artworkSize);
   for (const n of nodes) {
-    const sz = estimateNodeSize(n, { compact });
+    const fixedWidth = compact && linked && n.presentation === 'incoming' ? 112 : undefined;
+    const sz = estimateNodeSize(n, { compact, fixedWidth });
     sizes.set(n.id, sz);
     if (n.guards && n.guards.items.length > 0) {
       guardSizes.set(n.id, estimateGuardSize(n.guards.label, n.guards.items, sz.w));
@@ -484,6 +486,36 @@ function layoutZoneContents(
       });
       syncPositions();
     }
+  }
+
+  // Linked flows align sources, triggers and handoffs by their visible centers.
+  // Turn ranks into rows on narrow screens without rotating the artwork or text.
+  if (linked && !guardSizes.size && !zoneStrips.length) {
+    const pitches = cols.map(col =>
+      Math.max(...col.map(id => compact ? sizes.get(id)!.w : sizes.get(id)!.h)) + (compact ? 16 : gapY)
+    );
+    const tracks = Math.max(...cols.map(col => col.length));
+    const cell = compact
+      ? Math.max(...cols.map((col, i) => col.length * pitches[i])) / tracks
+      : Math.max(...pitches);
+    const span = cell * tracks;
+    let offset = 0;
+    for (const [index, col] of cols.entries()) {
+      const depth = Math.max(...col.map(id => compact ? sizes.get(id)!.h : sizes.get(id)!.w));
+      col.forEach((id, i) => {
+        const node = nodeMap.get(id)!;
+        const { w, h } = sizes.get(id)!;
+        const across = span / 2 + (i - (col.length - 1) / 2) * Math.max(cell, pitches[index]);
+        const along = offset + depth / 2;
+        const x = padX + (compact ? across : along) - w / 2;
+        const y = padTop + (compact ? along - h / 2 : across - (artworkSize(node) || h) / 2);
+        localNodes.push({ node, x, y, w, h });
+      });
+      offset += depth + Math.max(56, ...col.map(id => gapAfter.get(id) ?? 0));
+    }
+    const width = Math.max(...localNodes.map(n => n.x + n.w)) + padX;
+    const height = Math.max(...localNodes.map(n => n.y + n.h)) + padBottom;
+    return { zone, width, height, headerHeight, localNodes, localGuards, localStrips };
   }
 
   // Compute column widths and heights

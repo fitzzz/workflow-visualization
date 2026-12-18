@@ -39,7 +39,7 @@ function formatKpiValue(
 }
 
 export function createFallbackPanelSlot(ctx: PanelSlotContext): PanelSlotHandle {
-  let state = {
+  let state: Parameters<PanelSlotHandle['update']>[0] = {
     doc: ctx.doc,
     view: ctx.view,
     panel: ctx.panel,

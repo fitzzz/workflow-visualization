@@ -21,7 +21,7 @@ import type {
   WorkflowStripV1,
   WorkflowViewerController,
 } from '../schema/types.ts';
-import { createDotGrid } from './dot-grid.ts';
+import { attachPreview } from './preview.ts';
 import { attachGestures } from './gestures.ts';
 import {
   type InspectorPayload,
@@ -53,7 +53,6 @@ export function mountWorkflowViewer(
   const wheelMode = options.wheelMode ?? 'zoom';
   const showToolbar = options.showToolbar !== false;
   const showBreadcrumbs = options.showBreadcrumbs !== false;
-  const showLegend = options.showLegend !== false;
   const allowSplit = options.splitView !== false;
 
   let catalog: WorkflowCatalog = composeCatalog(
@@ -123,9 +122,6 @@ export function mountWorkflowViewer(
   viewportEl.className = 'wv-viewport';
   viewportEl.setAttribute('tabindex', '0');
   viewportEl.setAttribute('role', 'region');
-
-  const dotGrid = createDotGrid();
-  viewportEl.appendChild(dotGrid.el);
 
   const stageEl = document.createElement('div');
   stageEl.className = 'wv-stage';
@@ -210,7 +206,7 @@ export function mountWorkflowViewer(
     stageEl.style.transform = `translate3d(${camera.tx.toFixed(2)}px, ${camera.ty.toFixed(2)}px, 0) scale(${camera.scale.toFixed(4)})`;
     // Keep the moving markers legible at the same screen size as the wire strokes.
     svgLayer.style.setProperty('--wv-ball-radius', `${3 / camera.scale}px`);
-    dotGrid.update(camera);
+    preview.position();
     const readout = root.querySelector<HTMLElement>('[data-wv-zoom-readout]');
     if (readout) readout.textContent = `${Math.round(camera.scale * 100)}%`;
   };
@@ -346,14 +342,16 @@ export function mountWorkflowViewer(
     }
   };
 
-  const handleDrill = (target: string, viewId?: string, focusNodeId?: string) => {
-    const resolved = catalog.resolveTarget(target, activeDocId);
-    if (!resolved) return;
-    const nextDocId = resolved.docId;
-    const nextViewId = viewId ?? resolved.viewId;
-    const nextFocus = focusNodeId ?? resolved.focusNodeId;
-    controller.setView(nextDocId, nextViewId, { focusNodeId: nextFocus, pushHistory: true });
+  const navigate = (node: PlacedNode['node']) => {
+    const { target, view_id, focus_node_id } = node.drill_to!;
+    const dest = catalog.resolveTarget(target, activeDocId);
+    if (dest) {
+      controller.setView(dest.docId, view_id ?? dest.viewId, {
+        focusNodeId: focus_node_id ?? dest.focusNodeId, pushHistory: true,
+      });
+    } else options.onOpenRef?.({ ref: target, nodeId: node.id });
   };
+  const preview = attachPreview(viewportEl, () => scene, navigate, markerPrefix + '-preview');
 
   const inspectNode = (pn: PlacedNode, el: HTMLElement | null) => {
     const { node } = pn;
@@ -375,13 +373,12 @@ export function mountWorkflowViewer(
   const handleNodeClick = (pn: PlacedNode, el: HTMLElement, inspectOnly = false) => {
     const node = pn.node;
 
-    // On hub views, clicking a drillable group/unit/portal navigates directly (centered on that target!)
-    if (!inspectOnly && scene?.view.layout === 'hub' && node.drill_to && pn.id !== scene.view.center_node_id) {
-      const resolved = catalog.resolveTarget(node.drill_to.target, activeDocId);
-      if (resolved) {
-        handleDrill(node.drill_to.target, node.drill_to.view_id, node.drill_to.focus_node_id);
-        return;
-      }
+    if (node.presentation === 'schedule') return preview.pin(el);
+    preview.close();
+    if (!inspectOnly && node.drill_to &&
+        (node.presentation === 'link' || (scene?.view.layout === 'hub' && pn.id !== scene.view.center_node_id)) &&
+        (options.onOpenRef || catalog.resolveTarget(node.drill_to.target, activeDocId))) {
+      return navigate(node);
     }
 
     if (traceMode && !pn.isPortal) {
@@ -431,6 +428,7 @@ export function mountWorkflowViewer(
 
   const repaintOverlays = () => {
     if (!scene || !activeDoc) return;
+    preview.close();
     const eff = getEffectiveHighlight();
 
     paintWorld({
@@ -501,7 +499,7 @@ export function mountWorkflowViewer(
     renderBottomRail({
       container: bottomRailEl,
       scene,
-      showLegend,
+      showLegend: options.showLegend ?? !scene.nodes.some(({ node }) => node.presentation),
       activeSafetyItemId,
       onSafetyItemClick: handleSafetyItemClick,
     });
@@ -523,7 +521,7 @@ export function mountWorkflowViewer(
         repaintOverlays();
         syncPanelSlot();
       },
-      onDrill: handleDrill,
+      onDrill: navigate,
       onTrace: (nId) => {
         controller.traceOutcome(tracedNodeId === nId ? null : nId);
       },
@@ -621,7 +619,7 @@ export function mountWorkflowViewer(
       const pn = scene?.nodes.find((n) => n.id === nodeId);
       if (!pn) return;
       if (pn.node.drill_to) {
-        handleDrill(pn.node.drill_to.target, pn.node.drill_to.view_id, pn.node.drill_to.focus_node_id);
+        navigate(pn.node);
       } else {
         const el = nodesLayer.querySelector<HTMLElement>(`[data-wv-node="${CSS.escape(nodeId)}"]`);
         if (el) handleNodeClick(pn, el);
@@ -785,8 +783,10 @@ export function mountWorkflowViewer(
 
     setLive(nextLive) {
       liveState = nextLive;
-      // Strict zero re-layout on live updates: only re-paint overlays & panel
+      // The live repaint replaces the button, but a pinned schedule stays open.
+      const id = preview.pinnedId();
       repaintOverlays();
+      if (id) preview.pin(nodesLayer.querySelector<HTMLElement>(`[data-wv-node="${CSS.escape(id)}"]`)!);
       syncPanelSlot();
     },
 
@@ -877,6 +877,7 @@ export function mountWorkflowViewer(
       if (resizeTimer !== null) window.clearTimeout(resizeTimer);
       resizeObserver?.disconnect();
       gestures.destroy();
+      preview.destroy();
       splitDivider?.destroy();
       panelHandle?.destroy();
       for (const fn of visualCleanups) {

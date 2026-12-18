@@ -1,0 +1,158 @@
+{
+  "schema_version": "workflow.v1",
+  "id": "observation-window",
+  "title": "Observation Window",
+  "root_view": "window",
+  "views": {
+    "window": {
+      "id": "window",
+      "title": "Observation Window",
+      "layout": "flow",
+      "nodes": [
+        {
+          "id": "weekend",
+          "kind": "trigger",
+          "presentation": "schedule",
+          "label": "Thu to Sat",
+          "caption": "Weekend Observations",
+          "hue": "amber",
+          "detail": {
+            "summary": "On Thursday, Friday and Saturday, check for open slots before the night shift begins."
+          }
+        },
+        {
+          "id": "dawn",
+          "kind": "trigger",
+          "presentation": "schedule",
+          "label": "5:30 AM ET",
+          "caption": "Morning Observation Window",
+          "hue": "amber",
+          "detail": {
+            "summary": "Every morning at 5:30 AM Eastern time, collect the latest weather reports and reserve a clear observing window."
+          }
+        },
+        {
+          "id": "caller",
+          "kind": "trigger",
+          "presentation": "link",
+          "label": "Night Desk",
+          "caption": "Priority Requests",
+          "hue": "amber",
+          "artwork": "data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAxMDAgMTAwIj48ZGVmcz48cmFkaWFsR3JhZGllbnQgaWQ9ImEiIGN4PSIuMzIiIGN5PSIuMTkiIHI9Ii43NiI+PHN0b3Agc3RvcC1jb2xvcj0iI2ZmYzlkNyIvPjxzdG9wIG9mZnNldD0iLjQ0IiBzdG9wLWNvbG9yPSIjZTQ0ODc4Ii8+PHN0b3Agb2Zmc2V0PSIxIiBzdG9wLWNvbG9yPSIjNjYxNTQ2Ii8+PC9yYWRpYWxHcmFkaWVudD48bGluZWFyR3JhZGllbnQgaWQ9ImIiIHgyPSIxIiB5Mj0iMSI+PHN0b3Agc3RvcC1jb2xvcj0iI2ZmYzlkNyIvPjxzdG9wIG9mZnNldD0iLjM4IiBzdG9wLWNvbG9yPSIjZTQ0ODc4Ii8+PHN0b3Agb2Zmc2V0PSIuNTYiIHN0b3AtY29sb3I9IndoaXRlIi8+PHN0b3Agb2Zmc2V0PSIxIiBzdG9wLWNvbG9yPSIjNjYxNTQ2Ii8+PC9saW5lYXJHcmFkaWVudD48L2RlZnM+PGNpcmNsZSBjeD0iNTAiIGN5PSI1MCIgcj0iNDgiIGZpbGw9InVybCgjYSkiIHN0cm9rZT0iIzY2MTU0NiIvPjxjaXJjbGUgY3g9IjUwIiBjeT0iNTAiIHI9IjQ0IiBmaWxsPSJub25lIiBzdHJva2U9InVybCgjYikiIHN0cm9rZS13aWR0aD0iNCIvPjxjaXJjbGUgY3g9IjUwIiBjeT0iNTAiIHI9IjM4IiBmaWxsPSJub25lIiBzdHJva2U9IiNmZmM5ZDciIG9wYWNpdHk9Ii42NSIvPjxwYXRoIGQ9Ik0yOSA1NUEyMSAyMSAwIDEgMSA3MSA1NVY2Nkg2MVY1MUg3MU0yOSA1MUgzOVY2NkgyOVpNNjYgNjZRNjIgNzMgNTIgNzMiIHN0cm9rZT0id2hpdGUiIHN0cm9rZS13aWR0aD0iNCIgc3Ryb2tlLWxpbmVqb2luPSJyb3VuZCIgc3Ryb2tlLWxpbmVjYXA9InJvdW5kIiBmaWxsPSJub25lIi8+PHBhdGggZD0iTTIxIDMwUTQyIDQgNzEgMjFRNDEgMTYgMjEgMzAiIGZpbGw9IndoaXRlIiBvcGFjaXR5PSIuNyIvPjwvc3ZnPg==",
+          "summary": "Urgent requests can start a run at any time.",
+          "drill_to": {
+            "target": "observatory-map#night-desk"
+          }
+        },
+        {
+          "id": "batch",
+          "kind": "trigger",
+          "presentation": "incoming",
+          "label": "Weekend Queue",
+          "summary": "Collect observations requested for the weekend."
+        },
+        {
+          "id": "morning",
+          "kind": "trigger",
+          "presentation": "incoming",
+          "label": "Morning Forecast",
+          "summary": "The timer starts a fresh check of local weather conditions."
+        },
+        {
+          "id": "urgent",
+          "kind": "trigger",
+          "presentation": "incoming",
+          "label": "Priority Queue",
+          "summary": "The night desk sends a time-sensitive request."
+        },
+        {
+          "id": "match",
+          "kind": "step",
+          "label": "Match Observing Slots",
+          "summary": "Match requested targets to available instruments.",
+          "detail": {
+            "summary": "Compare the queue with the latest forecast and instrument availability. Prefer requests with the shortest remaining window."
+          }
+        },
+        {
+          "id": "clear",
+          "kind": "decision",
+          "label": "Clear Skies?",
+          "summary": "Check visibility at the selected site."
+        },
+        {
+          "id": "station",
+          "kind": "portal",
+          "presentation": "link",
+          "label": "Field Stations",
+          "caption": "Start Observation",
+          "artwork": "data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAxMDAgMTAwIj48ZGVmcz48cmFkaWFsR3JhZGllbnQgaWQ9ImEiIGN4PSIuMzIiIGN5PSIuMTkiIHI9Ii43NiI+PHN0b3Agc3RvcC1jb2xvcj0iI2QwZmZlMSIvPjxzdG9wIG9mZnNldD0iLjQ0IiBzdG9wLWNvbG9yPSIjMTZiYjkyIi8+PHN0b3Agb2Zmc2V0PSIxIiBzdG9wLWNvbG9yPSIjMDY1MDY3Ii8+PC9yYWRpYWxHcmFkaWVudD48bGluZWFyR3JhZGllbnQgaWQ9ImIiIHgyPSIxIiB5Mj0iMSI+PHN0b3Agc3RvcC1jb2xvcj0iI2QwZmZlMSIvPjxzdG9wIG9mZnNldD0iLjM4IiBzdG9wLWNvbG9yPSIjMTZiYjkyIi8+PHN0b3Agb2Zmc2V0PSIuNTYiIHN0b3AtY29sb3I9IndoaXRlIi8+PHN0b3Agb2Zmc2V0PSIxIiBzdG9wLWNvbG9yPSIjMDY1MDY3Ii8+PC9saW5lYXJHcmFkaWVudD48L2RlZnM+PGNpcmNsZSBjeD0iNTAiIGN5PSI1MCIgcj0iNDgiIGZpbGw9InVybCgjYSkiIHN0cm9rZT0iIzA2NTA2NyIvPjxjaXJjbGUgY3g9IjUwIiBjeT0iNTAiIHI9IjQ0IiBmaWxsPSJub25lIiBzdHJva2U9InVybCgjYikiIHN0cm9rZS13aWR0aD0iNCIvPjxjaXJjbGUgY3g9IjUwIiBjeT0iNTAiIHI9IjM4IiBmaWxsPSJub25lIiBzdHJva2U9IiNkMGZmZTEiIG9wYWNpdHk9Ii42NSIvPjxwYXRoIGQ9Ik0yNyA2NSA0NCAzMCA2MSA2NVpNNTIgNDYgNjEgMzUgNzUgNjVINjFNNDAgMzkgNDMgNDUgNDggNDBNNjUgNjciIHN0cm9rZT0id2hpdGUiIHN0cm9rZS13aWR0aD0iNCIgc3Ryb2tlLWxpbmVqb2luPSJyb3VuZCIgc3Ryb2tlLWxpbmVjYXA9InJvdW5kIiBmaWxsPSJub25lIi8+PHBhdGggZD0iTTIxIDMwUTQyIDQgNzEgMjFRNDEgMTYgMjEgMzAiIGZpbGw9IndoaXRlIiBvcGFjaXR5PSIuNyIvPjwvc3ZnPg==",
+          "hue": "sapphire",
+          "summary": "The field station takes over the selected instrument.",
+          "drill_to": {
+            "target": "observatory-map#field-stations"
+          }
+        },
+        {
+          "id": "hold",
+          "kind": "outcome",
+          "label": "Wait for Clear Skies",
+          "tone": "negative",
+          "summary": "Keep the request in the queue until the next check."
+        }
+      ],
+      "edges": [
+        {
+          "id": "weekend-batch",
+          "from": "weekend",
+          "to": "batch"
+        },
+        {
+          "id": "dawn-morning",
+          "from": "dawn",
+          "to": "morning"
+        },
+        {
+          "id": "caller-urgent",
+          "from": "caller",
+          "to": "urgent"
+        },
+        {
+          "id": "batch-match",
+          "from": "batch",
+          "to": "match"
+        },
+        {
+          "id": "morning-match",
+          "from": "morning",
+          "to": "match"
+        },
+        {
+          "id": "urgent-match",
+          "from": "urgent",
+          "to": "match"
+        },
+        {
+          "id": "match-clear",
+          "from": "match",
+          "to": "clear"
+        },
+        {
+          "id": "clear-station",
+          "from": "clear",
+          "to": "station",
+          "kind": "branch",
+          "label": "Yes",
+          "style": "dashed"
+        },
+        {
+          "id": "clear-hold",
+          "from": "clear",
+          "to": "hold",
+          "kind": "branch",
+          "label": "No"
+        }
+      ]
+    }
+  }
+}

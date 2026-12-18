@@ -19,6 +19,7 @@ import type {
   WorkflowViewV1,
 } from '../schema/types.ts';
 import { computeCameraFit } from './camera.ts';
+import { artworkSize } from './metrics.ts';
 import { BODY_SIZE, edgeLabelWidth, measureTextWidth, zoneHeaderWidth } from './text.ts';
 
 type Side = 'east' | 'west' | 'north' | 'south';
@@ -30,6 +31,8 @@ interface Obstacle {
 
 interface EndpointTarget {
   id: string;
+  art?: number;
+  incoming?: boolean;
   rect: Rect;
   isZone: boolean;
   isDecision: boolean;
@@ -233,12 +236,8 @@ function simplifyOrthogonal(pts: Point[]): Point[] {
 
 export function pointsToRoundedSvgPath(pts: Point[], radius = 10): string {
   if (pts.length === 0) return '';
-  if (pts.length === 1) return `M ${pts[0].x.toFixed(1)} ${pts[0].y.toFixed(1)}`;
-  if (pts.length === 2) {
-    return `M ${pts[0].x.toFixed(1)} ${pts[0].y.toFixed(1)} L ${pts[1].x.toFixed(1)} ${pts[1].y.toFixed(1)}`;
-  }
-
   let d = `M ${pts[0].x.toFixed(1)} ${pts[0].y.toFixed(1)}`;
+  if (pts.length === 1) return d;
   for (let i = 1; i < pts.length - 1; i++) {
     const prev = pts[i - 1];
     const cur = pts[i];
@@ -355,6 +354,8 @@ function pickSides(
   let fromSide: Side;
   if (edge.port_hint && edge.port_hint !== 'auto') {
     fromSide = edge.port_hint;
+  } else if (src.incoming && dy > 0 && Math.abs(dx) < (src.rect.w + dst.rect.w) / 2) {
+    fromSide = 'south';
   } else if (src.isDecision) {
     // Decision compass ports: east = forward/pass, south = reject/down, north = bypass/tie-break, west = retry/loop
     if (edge.kind === 'loop') {
@@ -444,11 +445,11 @@ function pickSides(
 function getPortPoint(target: EndpointTarget, side: Side, frac: number): Point {
   const { x, y, w, h } = target.rect;
   const f = target.isDecision ? 0.5 : frac;
-
-  if (side === 'east') return { x: x + w, y: y + h * f };
-  if (side === 'west') return { x, y: y + h * f };
-  if (side === 'north') return { x: x + w * f, y };
-  return { x: x + w * f, y: y + h };
+  if (side === 'east' || side === 'west') {
+    return { x: side === 'east' ? x + w : x, y: y + (target.art || h) * f };
+  }
+  const offset = target.art ? Math.round((f - 0.5) * target.art / 4) * 4 : (f - 0.5) * w;
+  return { x: x + w / 2 + offset, y: side === 'north' ? y : y + h };
 }
 
 function computePortFractions(
@@ -907,6 +908,7 @@ function routeOrthogonalAStar(
 
 interface LabelRequest {
   text: string;
+  branch?: boolean;
   tone: WorkflowTone;
   pts: Point[];
 }
@@ -914,7 +916,7 @@ interface LabelRequest {
 type Route = Omit<RoutedEdge, 'label'> & { label?: LabelRequest };
 
 function placeEdgeLabel(
-  { text, tone, pts }: LabelRequest,
+  { text, tone, pts, branch }: LabelRequest,
   placedLabels: Rect[],
   obstacles: Obstacle[],
   visibleZones: PlacedZone[],
@@ -939,7 +941,7 @@ function placeEdgeLabel(
       segs.push({ a, b: { x: b.x, y: a.y }, len: Math.abs(a.x - b.x) });
     }
   }
-  segs.sort((x, y) => y.len - x.len);
+  if (!branch) segs.sort((x, y) => y.len - x.len);
 
   const overlaps = (cx: number, cy: number): boolean => {
     const r: Rect = { x: cx - w / 2, y: cy - h / 2, w, h };
@@ -980,7 +982,8 @@ function placeEdgeLabel(
   let fallback: Point | undefined;
   for (const seg of segs) {
     const horizontal = seg.a.y === seg.b.y;
-    for (const f of [0.5, 0.35, 0.65, 0.25, 0.75, 1, 0]) {
+    const near = Math.min(0.5, ((horizontal ? w : h) / 2 + 10) / seg.len);
+    for (const f of [branch ? near : 0.5, 0.35, 0.65, 0.25, 0.75, 1, 0]) {
       const mx = seg.a.x + (seg.b.x - seg.a.x) * f;
       const my = seg.a.y + (seg.b.y - seg.a.y) * f;
       const offset = horizontal ? -13 : w / 2 + 5;
@@ -1049,6 +1052,8 @@ export function routeSceneEdges(params: {
   for (const n of nodes) {
     endpoints.set(n.id, {
       id: n.id,
+      art: artworkSize(n.node),
+      incoming: n.node.presentation === 'incoming',
       rect: n.rect,
       isZone: false,
       isDecision: n.node.kind === 'decision',
@@ -1144,6 +1149,10 @@ export function routeSceneEdges(params: {
       busOccupiedSides,
       pickCtx
     );
+    // A diamond has only one port per side. Split parallel downward branches
+    // onto the outward corner when a preceding branch already owns the tip.
+    const shared = src.isDecision && (!e.port_hint || e.port_hint === 'auto') &&
+      pending.some(w => w.from === e.from && w.fromSide === fromSide);
     pending.push({
       id: e.id,
       from: e.from,
@@ -1153,7 +1162,7 @@ export function routeSceneEdges(params: {
       style,
       label: e.label,
       bidirectional: e.bidirectional,
-      fromSide,
+      fromSide: shared ? (dst.rect.x < src.rect.x ? 'west' : 'east') : fromSide,
       toSide,
       sourceEdge: e,
     });
@@ -1360,7 +1369,7 @@ export function routeSceneEdges(params: {
       bidirectional: w.bidirectional,
       points: pts,
       svgPath: pointsToRoundedSvgPath(pts, 10),
-      label: w.label ? { text: w.label, tone: w.tone, pts } : undefined,
+      label: w.label ? { text: w.label, tone: w.tone, pts, branch: src.isDecision || w.kind === 'branch' } : undefined,
       sourceEdge: w.sourceEdge,
       intersectionId: w.intersectionId,
       crossesBoundary,
@@ -1369,10 +1378,28 @@ export function routeSceneEdges(params: {
 
   // Later routes can cross earlier ones, so place labels only once every path is known.
   const placedLabels: Rect[] = [];
-  return routed.map(({ label, ...edge }) => ({
-    ...edge,
-    label: label && placeEdgeLabel(label, placedLabels, obstacles, visibleZones, routed),
-  }));
+  return routed.map(({ label, ...edge }) => {
+    // Keep the full caption footprint reserved for routing. Only the rendered
+    // top and side leads extend inside that footprint to the circular image.
+    const pts = edge.points.slice();
+    for (const [id, i] of [[edge.from, 0], [edge.to, pts.length - 1]] as const) {
+      const ep = endpoints.get(id)!;
+      if (!ep.art) continue;
+      const { x, w, y } = ep.rect;
+      const p = pts[i];
+      const r = ep.art / 2;
+      const arc = (d: number) => Math.sqrt(Math.max(0, r * r - d * d));
+      if (p.y === y) {
+        pts[i] = { x: p.x, y: y + r - arc(p.x - x - w / 2) };
+      } else if (p.x === x || p.x === x + w) {
+        pts[i] = { x: x + w / 2 + (p.x === x ? -1 : 1) * arc(p.y - y - r), y: p.y };
+      }
+    }
+    if (pts[0] !== edge.points[0] || pts.at(-1) !== edge.points.at(-1)) {
+      edge.svgPath = pointsToRoundedSvgPath(pts, edge.busId ? 8 : 10);
+    }
+    return { ...edge, label: label && placeEdgeLabel(label, placedLabels, obstacles, visibleZones, routed) };
+  });
 }
 
 function routeBus(
@@ -1483,17 +1510,17 @@ function routeBus(
       const railX = hasTrackLabels
         ? srcRight + Math.min(28, Math.max(16, gap * 0.22))
         : srcRight + gap / 2;
-      const srcMidY = src.rect.y + src.rect.h / 2;
+      const srcMidY = getPortPoint(src, 'east', 0.5).y;
       // Align trunk exit Y to a nearly-centered target (<= 8px) so middle splitter legs stay razor-straight.
       const alignedTarget = tgts.find((t) => {
-        const ty = t.ep.rect.y + t.ep.rect.h / 2;
+        const ty = getPortPoint(t.ep, 'west', 0.5).y;
         return Math.abs(ty - srcMidY) <= 8 && ty >= src.rect.y + 10 && ty <= src.rect.y + src.rect.h - 10;
       });
-      const startPt = { x: srcRight, y: alignedTarget ? alignedTarget.ep.rect.y + alignedTarget.ep.rect.h / 2 : srcMidY };
+      const startPt = { x: srcRight, y: alignedTarget ? getPortPoint(alignedTarget.ep, 'west', 0.5).y : srcMidY };
       const dropPaths: Array<{ pts: Point[]; target: typeof tgts[number]; horizSeg: [Point, Point] }> = [];
       let allClean = true;
       for (const t of tgts) {
-        const ty = t.ep.rect.y + t.ep.rect.h / 2;
+        const ty = getPortPoint(t.ep, 'west', 0.5).y;
         const railPt = { x: railX, y: ty };
         const endPt = { x: t.ep.rect.x, y: ty };
         const pts = simplifyOrthogonal([startPt, { x: railX, y: startPt.y }, railPt, endPt]);
@@ -1543,11 +1570,11 @@ function routeBus(
     const maxSrcRight = Math.max(...srcs.map((s) => s.rect.x + s.rect.w));
     if (tgt.ep.rect.x > maxSrcRight + 20) {
       const railX = maxSrcRight + (tgt.ep.rect.x - maxSrcRight) * 0.52;
-      const endPt = { x: tgt.ep.rect.x, y: tgt.ep.rect.y + tgt.ep.rect.h / 2 };
+      const endPt = { x: tgt.ep.rect.x, y: getPortPoint(tgt.ep, 'west', 0.5).y };
       const legs: Array<{ pts: Point[]; src: EndpointTarget }> = [];
       let allClean = true;
       for (const s of srcs) {
-        const sy = s.rect.y + s.rect.h / 2;
+        const sy = getPortPoint(s, 'east', 0.5).y;
         const startPt = { x: s.rect.x + s.rect.w, y: sy };
         const pts = simplifyOrthogonal([startPt, { x: railX, y: sy }, { x: railX, y: endPt.y }, endPt]);
         const ignore = new Set([s.id, tgt.ep.id]);

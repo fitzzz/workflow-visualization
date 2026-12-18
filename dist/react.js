@@ -141,6 +141,15 @@ function wrapTextLines(text, maxWidth, fontSize = TITLE_SIZE, mono = false, trac
     lines.push(current);
   return lines;
 }
+function artworkSize(node) {
+  if (node.kind === "decision")
+    return 0;
+  if (node.presentation === "schedule")
+    return 28;
+  if (node.presentation === "link")
+    return 56;
+  return node.presentation === "illustration" ? node.kind === "hub" ? 120 : 72 : 0;
+}
 function estimateNodeSize(node, opts) {
   const compact = !!opts?.compact;
   const hub = node.kind === "hub" || opts?.isHubCenter;
@@ -149,7 +158,21 @@ function estimateNodeSize(node, opts) {
   const tracking = node.kind === "hub" ? -0.015 : -0.01;
   const labelLineHeight = labelSize * (node.kind === "hub" ? 1.25 : decision ? 1.32 : 1.28);
   const labelW = measureTextWidth(node.label, labelSize, false, tracking);
-  const visualW = (node.visual_key ? 26 : 0) + (isHandoff(node) ? 20 : 0);
+  const art = artworkSize(node);
+  if (art) {
+    const plate = node.presentation === "illustration";
+    const caption = node.presentation === "schedule" ? 0 : measureTextWidth(node.caption ?? "", BODY_SIZE);
+    const text = plate ? labelW + (caption ? caption + 22 : 0) + 24 : Math.max(labelW, caption);
+    const w = Math.max(art + 32, snap8(text + (compact ? 8 : 16)), opts?.fixedWidth ?? 0);
+    return { w, h: art + (plate ? 36 : caption ? 44 : 28) };
+  }
+  if (!decision && node.presentation === "description") {
+    const w = opts?.fixedWidth ?? 256;
+    const title = wrapTextLines(node.label, w - 32, labelSize).length;
+    const body = wrapTextLines(node.summary ?? "", w - 32, BODY_SIZE).length;
+    return { w, h: Math.ceil((20 + title * 20 + body * 17) / 8) * 8 };
+  }
+  const visualW = (node.visual_key || node.artwork ? 26 : 0) + (isHandoff(node) ? 20 : 0);
   const scheduleW = node.schedule ? measureTextWidth(node.schedule, BODY_SIZE, true) : 0;
   let w;
   if (decision) {
@@ -173,7 +196,7 @@ function estimateNodeSize(node, opts) {
   const titleW = headW - (schedule ? schedule + 6 : 0);
   const labelLines = wrapTextLines(node.label, titleW, labelSize, false, tracking);
   const scheduleLines = node.schedule ? wrapTextLines(node.schedule, schedule, BODY_SIZE, true).length : 0;
-  let contentH = Math.max(labelLines.length * labelLineHeight, scheduleLines * BODY_LINE_HEIGHT, node.visual_key ? 20 : 0);
+  let contentH = Math.max(labelLines.length * labelLineHeight, scheduleLines * BODY_LINE_HEIGHT, node.visual_key || node.artwork ? 20 : 0);
   const gap = compact ? 2 : 4;
   if (node.kind === "ensemble" && node.members?.length) {
     contentH += gap + wrapTextLines(node.members.join(" + "), innerW, BODY_SIZE).length * BODY_LINE_HEIGHT;
@@ -216,8 +239,10 @@ function layoutZoneContents(zone, nodes, view, zoneStrips, compact) {
   const authoredIndex = new Map(nodes.map((n, i) => [n.id, i]));
   const sizes = new Map;
   const guardSizes = new Map;
+  const linked = nodes.some(artworkSize);
   for (const n of nodes) {
-    const sz = estimateNodeSize(n, { compact });
+    const fixedWidth = compact && linked && n.presentation === "incoming" ? 112 : undefined;
+    const sz = estimateNodeSize(n, { compact, fixedWidth });
     sizes.set(n.id, sz);
     if (n.guards && n.guards.items.length > 0) {
       guardSizes.set(n.id, estimateGuardSize(n.guards.label, n.guards.items, sz.w));
@@ -579,6 +604,29 @@ function layoutZoneContents(zone, nodes, view, zoneStrips, compact) {
       syncPositions();
     }
   }
+  if (linked && !guardSizes.size && !zoneStrips.length) {
+    const pitches = cols.map((col) => Math.max(...col.map((id) => compact ? sizes.get(id).w : sizes.get(id).h)) + (compact ? 16 : gapY));
+    const tracks = Math.max(...cols.map((col) => col.length));
+    const cell = compact ? Math.max(...cols.map((col, i) => col.length * pitches[i])) / tracks : Math.max(...pitches);
+    const span = cell * tracks;
+    let offset = 0;
+    for (const [index, col] of cols.entries()) {
+      const depth = Math.max(...col.map((id) => compact ? sizes.get(id).h : sizes.get(id).w));
+      col.forEach((id, i) => {
+        const node = nodeMap.get(id);
+        const { w, h } = sizes.get(id);
+        const across = span / 2 + (i - (col.length - 1) / 2) * Math.max(cell, pitches[index]);
+        const along = offset + depth / 2;
+        const x = padX + (compact ? across : along) - w / 2;
+        const y = padTop + (compact ? along - h / 2 : across - (artworkSize(node) || h) / 2);
+        localNodes.push({ node, x, y, w, h });
+      });
+      offset += depth + Math.max(56, ...col.map((id) => gapAfter.get(id) ?? 0));
+    }
+    const width = Math.max(...localNodes.map((n) => n.x + n.w)) + padX;
+    const height = Math.max(...localNodes.map((n) => n.y + n.h)) + padBottom;
+    return { zone, width, height, headerHeight, localNodes, localGuards, localStrips };
+  }
   const colWidths = cols.map((col) => col.reduce((max, id) => Math.max(max, sizes.get(id).w), 160));
   const colHeights = cols.map((col) => {
     let h = 0;
@@ -883,9 +931,10 @@ function buildHubLayout(view, sizeClass, showIntersections = true) {
         placeAtCenter(satellites[topCount + i], x, rowGapY);
       }
     } else {
-      const topRow = satellites.slice(0, 4);
-      const botRow = satellites.slice(4, 8);
-      const midFlanks = satellites.slice(8, 12);
+      const rows = centerNode.presentation === "illustration" ? Math.max(8, Math.min(10, n - 2)) : 8;
+      const topRow = satellites.slice(0, Math.ceil(rows / 2));
+      const botRow = satellites.slice(topRow.length, rows);
+      const midFlanks = satellites.slice(rows, 12);
       const overflow = satellites.slice(12);
       topRow.forEach((sat, i) => {
         const x = (i - (topRow.length - 1) / 2) * colGap;
@@ -1123,7 +1172,8 @@ function buildTiersLayout(view, sizeClass) {
   const headerH = 30;
   const lanePadTop = headerH + 12;
   const lanePadBottom = 16;
-  const nodeGapY = 20;
+  const descriptive = view.nodes.some((n) => n.presentation === "description");
+  const nodeGapY = descriptive ? 10 : 20;
   const nodeGapX = 28;
   const laneGutterX = 56;
   const laneBlocks = lanes.map((lane) => {
@@ -1187,9 +1237,10 @@ function buildTiersLayout(view, sizeClass) {
       curY += blk.h + 44;
     }
   } else {
-    const y = 24;
+    const tallest = Math.max(...laneBlocks.map((b) => b.h));
     let curX = 24;
     for (const blk of laneBlocks) {
+      const y = 24 + (descriptive ? (tallest - blk.h) / 2 : 0);
       if (blk.lane.id !== "__lane_0") {
         placedZones.push({
           id: blk.lane.id,
@@ -1582,12 +1633,9 @@ function simplifyOrthogonal(pts) {
 function pointsToRoundedSvgPath(pts, radius = 10) {
   if (pts.length === 0)
     return "";
-  if (pts.length === 1)
-    return `M ${pts[0].x.toFixed(1)} ${pts[0].y.toFixed(1)}`;
-  if (pts.length === 2) {
-    return `M ${pts[0].x.toFixed(1)} ${pts[0].y.toFixed(1)} L ${pts[1].x.toFixed(1)} ${pts[1].y.toFixed(1)}`;
-  }
   let d = `M ${pts[0].x.toFixed(1)} ${pts[0].y.toFixed(1)}`;
+  if (pts.length === 1)
+    return d;
   for (let i = 1;i < pts.length - 1; i++) {
     const prev = pts[i - 1];
     const cur = pts[i];
@@ -1665,6 +1713,8 @@ function pickSides(src, dst, edge, busOccupiedSides, ctx) {
   let fromSide;
   if (edge.port_hint && edge.port_hint !== "auto") {
     fromSide = edge.port_hint;
+  } else if (src.incoming && dy > 0 && Math.abs(dx) < (src.rect.w + dst.rect.w) / 2) {
+    fromSide = "south";
   } else if (src.isDecision) {
     if (edge.kind === "loop") {
       fromSide = "west";
@@ -1732,13 +1782,11 @@ function pickSides(src, dst, edge, busOccupiedSides, ctx) {
 function getPortPoint(target, side, frac) {
   const { x, y, w, h } = target.rect;
   const f = target.isDecision ? 0.5 : frac;
-  if (side === "east")
-    return { x: x + w, y: y + h * f };
-  if (side === "west")
-    return { x, y: y + h * f };
-  if (side === "north")
-    return { x: x + w * f, y };
-  return { x: x + w * f, y: y + h };
+  if (side === "east" || side === "west") {
+    return { x: side === "east" ? x + w : x, y: y + (target.art || h) * f };
+  }
+  const offset = target.art ? Math.round((f - 0.5) * target.art / 4) * 4 : (f - 0.5) * w;
+  return { x: x + w / 2 + offset, y: side === "north" ? y : y + h };
 }
 function computePortFractions(target, side, otherCenters) {
   const n = otherCenters.length;
@@ -2139,7 +2187,7 @@ function routeOrthogonalAStar(startPort, startStub, endStub, endPort, fromSide, 
     endPort
   ]);
 }
-function placeEdgeLabel({ text, tone, pts }, placedLabels, obstacles, visibleZones, routes) {
+function placeEdgeLabel({ text, tone, pts, branch }, placedLabels, obstacles, visibleZones, routes) {
   const w = edgeLabelWidth(text);
   const h = 16;
   const segs = [];
@@ -2157,7 +2205,8 @@ function placeEdgeLabel({ text, tone, pts }, placedLabels, obstacles, visibleZon
       segs.push({ a, b: { x: b.x, y: a.y }, len: Math.abs(a.x - b.x) });
     }
   }
-  segs.sort((x, y) => y.len - x.len);
+  if (!branch)
+    segs.sort((x, y) => y.len - x.len);
   const overlaps = (cx, cy) => {
     const r = { x: cx - w / 2, y: cy - h / 2, w, h };
     for (const pl of placedLabels) {
@@ -2196,7 +2245,8 @@ function placeEdgeLabel({ text, tone, pts }, placedLabels, obstacles, visibleZon
   let fallback;
   for (const seg of segs) {
     const horizontal = seg.a.y === seg.b.y;
-    for (const f of [0.5, 0.35, 0.65, 0.25, 0.75, 1, 0]) {
+    const near = Math.min(0.5, ((horizontal ? w : h) / 2 + 10) / seg.len);
+    for (const f of [branch ? near : 0.5, 0.35, 0.65, 0.25, 0.75, 1, 0]) {
       const mx = seg.a.x + (seg.b.x - seg.a.x) * f;
       const my = seg.a.y + (seg.b.y - seg.a.y) * f;
       const offset = horizontal ? -13 : w / 2 + 5;
@@ -2249,6 +2299,8 @@ function routeSceneEdges(params) {
   for (const n of nodes) {
     endpoints.set(n.id, {
       id: n.id,
+      art: artworkSize(n.node),
+      incoming: n.node.presentation === "incoming",
       rect: n.rect,
       isZone: false,
       isDecision: n.node.kind === "decision",
@@ -2310,6 +2362,7 @@ function routeSceneEdges(params) {
       tone,
       label: e.label
     }, busOccupiedSides, pickCtx);
+    const shared = src.isDecision && (!e.port_hint || e.port_hint === "auto") && pending.some((w) => w.from === e.from && w.fromSide === fromSide);
     pending.push({
       id: e.id,
       from: e.from,
@@ -2319,7 +2372,7 @@ function routeSceneEdges(params) {
       style,
       label: e.label,
       bidirectional: e.bidirectional,
-      fromSide,
+      fromSide: shared ? dst.rect.x < src.rect.x ? "west" : "east" : fromSide,
       toSide,
       sourceEdge: e
     });
@@ -2478,17 +2531,34 @@ function routeSceneEdges(params) {
       bidirectional: w.bidirectional,
       points: pts,
       svgPath: pointsToRoundedSvgPath(pts, 10),
-      label: w.label ? { text: w.label, tone: w.tone, pts } : undefined,
+      label: w.label ? { text: w.label, tone: w.tone, pts, branch: src.isDecision || w.kind === "branch" } : undefined,
       sourceEdge: w.sourceEdge,
       intersectionId: w.intersectionId,
       crossesBoundary
     });
   }
   const placedLabels = [];
-  return routed.map(({ label, ...edge }) => ({
-    ...edge,
-    label: label && placeEdgeLabel(label, placedLabels, obstacles, visibleZones, routed)
-  }));
+  return routed.map(({ label, ...edge }) => {
+    const pts = edge.points.slice();
+    for (const [id, i] of [[edge.from, 0], [edge.to, pts.length - 1]]) {
+      const ep = endpoints.get(id);
+      if (!ep.art)
+        continue;
+      const { x, w, y } = ep.rect;
+      const p = pts[i];
+      const r = ep.art / 2;
+      const arc = (d) => Math.sqrt(Math.max(0, r * r - d * d));
+      if (p.y === y) {
+        pts[i] = { x: p.x, y: y + r - arc(p.x - x - w / 2) };
+      } else if (p.x === x || p.x === x + w) {
+        pts[i] = { x: x + w / 2 + (p.x === x ? -1 : 1) * arc(p.y - y - r), y: p.y };
+      }
+    }
+    if (pts[0] !== edge.points[0] || pts.at(-1) !== edge.points.at(-1)) {
+      edge.svgPath = pointsToRoundedSvgPath(pts, edge.busId ? 8 : 10);
+    }
+    return { ...edge, label: label && placeEdgeLabel(label, placedLabels, obstacles, visibleZones, routed) };
+  });
 }
 function routeBus(bus, endpoints, obstacles, visibleZones, baseXs, baseYs, trackIndex, busOccupiedSides, out, pickCtx) {
   const srcs = bus.sources.map((id) => endpoints.get(id)).filter((x) => !!x);
@@ -2566,16 +2636,16 @@ function routeBus(bus, endpoints, obstacles, visibleZones, baseXs, baseYs, track
       const gap = minTgtLeft - srcRight;
       const hasTrackLabels = bus.kind === "manifold" || tgts.some((t) => !!t.spec.label);
       const railX = hasTrackLabels ? srcRight + Math.min(28, Math.max(16, gap * 0.22)) : srcRight + gap / 2;
-      const srcMidY = src.rect.y + src.rect.h / 2;
+      const srcMidY = getPortPoint(src, "east", 0.5).y;
       const alignedTarget = tgts.find((t) => {
-        const ty = t.ep.rect.y + t.ep.rect.h / 2;
+        const ty = getPortPoint(t.ep, "west", 0.5).y;
         return Math.abs(ty - srcMidY) <= 8 && ty >= src.rect.y + 10 && ty <= src.rect.y + src.rect.h - 10;
       });
-      const startPt = { x: srcRight, y: alignedTarget ? alignedTarget.ep.rect.y + alignedTarget.ep.rect.h / 2 : srcMidY };
+      const startPt = { x: srcRight, y: alignedTarget ? getPortPoint(alignedTarget.ep, "west", 0.5).y : srcMidY };
       const dropPaths = [];
       let allClean = true;
       for (const t of tgts) {
-        const ty = t.ep.rect.y + t.ep.rect.h / 2;
+        const ty = getPortPoint(t.ep, "west", 0.5).y;
         const railPt = { x: railX, y: ty };
         const endPt = { x: t.ep.rect.x, y: ty };
         const pts = simplifyOrthogonal([startPt, { x: railX, y: startPt.y }, railPt, endPt]);
@@ -2618,11 +2688,11 @@ function routeBus(bus, endpoints, obstacles, visibleZones, baseXs, baseYs, track
     const maxSrcRight = Math.max(...srcs.map((s) => s.rect.x + s.rect.w));
     if (tgt.ep.rect.x > maxSrcRight + 20) {
       const railX = maxSrcRight + (tgt.ep.rect.x - maxSrcRight) * 0.52;
-      const endPt = { x: tgt.ep.rect.x, y: tgt.ep.rect.y + tgt.ep.rect.h / 2 };
+      const endPt = { x: tgt.ep.rect.x, y: getPortPoint(tgt.ep, "west", 0.5).y };
       const legs = [];
       let allClean = true;
       for (const s of srcs) {
-        const sy = s.rect.y + s.rect.h / 2;
+        const sy = getPortPoint(s, "east", 0.5).y;
         const startPt = { x: s.rect.x + s.rect.w, y: sy };
         const pts = simplifyOrthogonal([startPt, { x: railX, y: sy }, { x: railX, y: endPt.y }, endPt]);
         const ignore = new Set([s.id, tgt.ep.id]);
@@ -3027,351 +3097,57 @@ function computeTraceHighlight(view, targetNodeId, direction = "backward") {
   return { nodeIds, edgeIds };
 }
 
-// src/dom/dot-grid.ts
-function createDotGrid() {
-  const wrap = document.createElement("div");
-  wrap.className = "wv-dot-grid";
-  wrap.setAttribute("aria-hidden", "true");
-  const layer = (color) => {
-    const el = document.createElement("div");
-    el.className = "wv-dot-layer";
-    el.style.backgroundImage = `radial-gradient(circle, var(${color}) 0.85px, transparent 1.08px)`;
-    wrap.appendChild(el);
-    return el;
-  };
-  const minor = layer("--wv-dot-color");
-  const major = layer("--wv-dot-major");
-  const update = ({ scale, tx, ty }) => {
-    const step = 16 * Math.max(0.1, scale);
-    const paint = (el, pitch, alpha) => {
-      el.style.backgroundSize = `${pitch}px ${pitch}px`;
-      el.style.backgroundPosition = `${tx % pitch - pitch / 2}px ${ty % pitch - pitch / 2}px`;
-      el.style.opacity = alpha.toFixed(3);
-    };
-    const fade = Math.max(0, Math.min(1, (step - 6) / 7));
-    paint(minor, step, fade * Math.min(1, 28 / step));
-    paint(major, step * 4, 1 - fade);
-  };
-  return { el: wrap, update };
-}
-
-// src/dom/gestures.ts
-function attachGestures(opts) {
-  const { viewport, stage } = opts;
-  let guardedActive = opts.mode === "full";
-  let settleTimer = null;
-  const markGesturing = () => {
-    stage.setAttribute("data-gesturing", "true");
-    if (settleTimer !== null)
-      window.clearTimeout(settleTimer);
-    settleTimer = window.setTimeout(() => {
-      stage.removeAttribute("data-gesturing");
-      settleTimer = null;
-    }, 120);
-  };
-  const syncGuardedAttr = () => {
-    if (opts.mode === "guarded") {
-      viewport.setAttribute("data-guarded", "true");
-      viewport.setAttribute("data-active", guardedActive ? "true" : "false");
-    } else {
-      viewport.removeAttribute("data-guarded");
-      viewport.removeAttribute("data-active");
-    }
-  };
-  syncGuardedAttr();
-  const isInteractive = () => opts.mode === "full" || opts.mode === "guarded" && guardedActive;
-  const onWheel = (e) => {
-    if (opts.mode === "static")
-      return;
-    if (opts.mode === "guarded" && !guardedActive && !e.ctrlKey && !e.metaKey) {
-      return;
-    }
-    e.preventDefault();
-    const rect = viewport.getBoundingClientRect();
-    const pt = { x: e.clientX - rect.left, y: e.clientY - rect.top };
-    let dy = e.deltaY;
-    if (e.deltaMode === 1)
-      dy *= 16;
-    else if (e.deltaMode === 2)
-      dy *= 400;
-    const next = zoomAboutPoint(opts.getCamera(), pt, dy, opts.getBounds());
-    markGesturing();
-    opts.onCameraChange(next);
-  };
-  const activePointers = new Map;
-  let dragStart = null;
-  let pinchStart = null;
-  let longPressTimer = null;
-  let longPressNodeId = null;
-  const clearLongPress = () => {
-    if (longPressTimer !== null) {
-      window.clearTimeout(longPressTimer);
-      longPressTimer = null;
-    }
-    longPressNodeId = null;
-  };
-  const onPointerDown = (e) => {
-    if (opts.mode === "static")
-      return;
-    if (e.pointerType === "mouse" && e.button !== 0)
-      return;
-    const target = e.target;
-    if (target?.closest(".wv-inspector, .wv-example-bar, .wv-guard-badge"))
-      return;
-    const nodeEl = target?.closest("[data-wv-node]");
-    if (nodeEl && opts.onLongPress) {
-      const nId = nodeEl.getAttribute("data-wv-node");
-      if (nId) {
-        longPressNodeId = nId;
-        longPressTimer = window.setTimeout(() => {
-          if (longPressNodeId)
-            opts.onLongPress?.(longPressNodeId);
-          longPressTimer = null;
-        }, 520);
-      }
-    }
-    if (opts.mode === "guarded" && !guardedActive) {
-      if (e.pointerType === "mouse") {
-        guardedActive = true;
-        syncGuardedAttr();
-      } else if (activePointers.size === 0) {
-        activePointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
-        return;
-      }
-    }
-    activePointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
-    if (activePointers.size === 2) {
-      clearLongPress();
-      guardedActive = true;
-      syncGuardedAttr();
-      const [p1, p2] = Array.from(activePointers.values());
-      const rect = viewport.getBoundingClientRect();
-      pinchStart = {
-        dist: Math.max(10, Math.hypot(p2.x - p1.x, p2.y - p1.y)),
-        midX: (p1.x + p2.x) / 2 - rect.left,
-        midY: (p1.y + p2.y) / 2 - rect.top,
-        cam: { ...opts.getCamera() }
-      };
-      dragStart = null;
-      return;
-    }
-    if (activePointers.size === 1 && isInteractive()) {
-      const cam = opts.getCamera();
-      dragStart = { x: e.clientX, y: e.clientY, tx: cam.tx, ty: cam.ty, moved: false };
-    }
-  };
-  const onPointerMove = (e) => {
-    if (!activePointers.has(e.pointerId))
-      return;
-    activePointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
-    if (activePointers.size === 2 && pinchStart) {
-      e.preventDefault();
-      const [p1, p2] = Array.from(activePointers.values());
-      const rect = viewport.getBoundingClientRect();
-      const dist = Math.max(10, Math.hypot(p2.x - p1.x, p2.y - p1.y));
-      const midX = (p1.x + p2.x) / 2 - rect.left;
-      const midY = (p1.y + p2.y) / 2 - rect.top;
-      const scaleFactor = dist / pinchStart.dist;
-      const nextScale = clampScale(pinchStart.cam.scale * scaleFactor, opts.getBounds());
-      const ratio = nextScale / pinchStart.cam.scale;
-      const tx = midX - (pinchStart.midX - pinchStart.cam.tx) * ratio;
-      const ty = midY - (pinchStart.midY - pinchStart.cam.ty) * ratio;
-      markGesturing();
-      opts.onCameraChange({ tx, ty, scale: nextScale });
-      return;
-    }
-    if (dragStart && activePointers.size === 1 && isInteractive()) {
-      const dx = e.clientX - dragStart.x;
-      const dy = e.clientY - dragStart.y;
-      if (!dragStart.moved && Math.hypot(dx, dy) < 4)
-        return;
-      if (!dragStart.moved) {
-        dragStart.moved = true;
-        clearLongPress();
-        viewport.setAttribute("data-dragging", "true");
-        try {
-          viewport.setPointerCapture(e.pointerId);
-        } catch {}
-      }
-      e.preventDefault();
-      markGesturing();
-      opts.onCameraChange({
-        tx: dragStart.tx + dx,
-        ty: dragStart.ty + dy,
-        scale: opts.getCamera().scale
-      });
-    }
-  };
-  const onPointerUp = (e) => {
-    clearLongPress();
-    activePointers.delete(e.pointerId);
-    if (activePointers.size < 2)
-      pinchStart = null;
-    if (dragStart) {
-      const wasDrag = dragStart.moved;
-      dragStart = null;
-      viewport.removeAttribute("data-dragging");
-      if (wasDrag) {
-        const suppress = (ce) => {
-          ce.stopPropagation();
-          ce.preventDefault();
-        };
-        viewport.addEventListener("click", suppress, { capture: true, once: true });
-        window.setTimeout(() => viewport.removeEventListener("click", suppress, { capture: true }), 40);
-      }
-    }
-  };
-  const onDoubleClick = (e) => {
-    if (opts.mode === "static")
-      return;
-    const target = e.target;
-    if (target?.closest("[data-wv-node], .wv-inspector, .wv-example-bar, button"))
-      return;
-    opts.onFit();
-  };
-  const onGestureStart = (e) => {
-    if (opts.mode !== "static")
-      e.preventDefault();
-  };
-  const onDocPointerDown = (e) => {
-    if (opts.mode === "guarded" && guardedActive) {
-      if (!viewport.contains(e.target)) {
-        guardedActive = false;
-        syncGuardedAttr();
-      }
-    }
-  };
-  const onKeyDown = (e) => {
-    if (opts.mode === "static")
-      return;
-    const active = document.activeElement;
-    if (active && (active.tagName === "INPUT" || active.tagName === "TEXTAREA"))
-      return;
-    if (e.key === "Escape") {
-      if (opts.mode === "guarded" && guardedActive && !opts.getSelectedId()) {
-        guardedActive = false;
-        syncGuardedAttr();
-        return;
-      }
-      opts.onEscape();
-      return;
-    }
-    if (e.key === "+" || e.key === "=") {
-      e.preventDefault();
-      const rect = viewport.getBoundingClientRect();
-      const next = zoomAboutPoint(opts.getCamera(), { x: rect.width / 2, y: rect.height / 2 }, -120, opts.getBounds());
-      opts.onCameraChange(next);
-      return;
-    }
-    if (e.key === "-") {
-      e.preventDefault();
-      const rect = viewport.getBoundingClientRect();
-      const next = zoomAboutPoint(opts.getCamera(), { x: rect.width / 2, y: rect.height / 2 }, 120, opts.getBounds());
-      opts.onCameraChange(next);
-      return;
-    }
-    if (e.key === "0") {
-      e.preventDefault();
-      opts.onFit();
-      return;
-    }
-    if (e.key === "i" || e.key === "I") {
-      opts.onToggleIntersections();
-      return;
-    }
-    if (e.key === "t" || e.key === "T") {
-      opts.onToggleTrace();
-      return;
-    }
-    if (e.key === "Enter") {
-      const sel = opts.getSelectedId();
-      if (sel) {
-        e.preventDefault();
-        opts.onActivateNode(sel);
-      }
-      return;
-    }
-    if (["ArrowRight", "ArrowLeft", "ArrowDown", "ArrowUp"].includes(e.key)) {
-      const scene = opts.getScene();
-      if (!scene || scene.nodes.length === 0)
-        return;
-      e.preventDefault();
-      const curId = opts.getSelectedId();
-      if (!curId) {
-        opts.onSelect(scene.nodes[0].id);
-        return;
-      }
-      const cur = scene.nodes.find((n) => n.id === curId);
-      if (!cur)
-        return;
-      const dirX = e.key === "ArrowRight" ? 1 : e.key === "ArrowLeft" ? -1 : 0;
-      const dirY = e.key === "ArrowDown" ? 1 : e.key === "ArrowUp" ? -1 : 0;
-      const connectedIds = new Set;
-      for (const edge of scene.edges) {
-        if (edge.from === cur.id)
-          connectedIds.add(edge.to);
-        if (edge.to === cur.id)
-          connectedIds.add(edge.from);
-      }
-      const pickBest = (candidates) => {
-        let bestId = null;
-        let bestScore = Infinity;
-        for (const cand of candidates) {
-          if (cand.id === cur.id)
-            continue;
-          const dx = cand.cx - cur.cx;
-          const dy = cand.cy - cur.cy;
-          const dot = dx * dirX + dy * dirY;
-          if (dot <= 8)
-            continue;
-          const perp = Math.abs(dx * dirY - dy * dirX);
-          const score = dot + perp * 2.2;
-          if (score < bestScore) {
-            bestScore = score;
-            bestId = cand.id;
-          }
-        }
-        return bestId;
-      };
-      const connectedNodes = scene.nodes.filter((n) => connectedIds.has(n.id));
-      const nextId = pickBest(connectedNodes) ?? pickBest(scene.nodes);
-      if (nextId)
-        opts.onSelect(nextId);
-    }
-  };
-  viewport.addEventListener("wheel", onWheel, { passive: false });
-  viewport.addEventListener("pointerdown", onPointerDown);
-  window.addEventListener("pointermove", onPointerMove, { passive: false });
-  window.addEventListener("pointerup", onPointerUp);
-  window.addEventListener("pointercancel", onPointerUp);
-  viewport.addEventListener("dblclick", onDoubleClick);
-  viewport.addEventListener("gesturestart", onGestureStart);
-  viewport.addEventListener("keydown", onKeyDown);
-  document.addEventListener("pointerdown", onDocPointerDown);
-  return {
-    setGuardedActive(active) {
-      guardedActive = active;
-      syncGuardedAttr();
-    },
-    isGuardedActive() {
-      return guardedActive;
-    },
-    destroy() {
-      clearLongPress();
-      if (settleTimer !== null)
-        window.clearTimeout(settleTimer);
-      viewport.removeEventListener("wheel", onWheel);
-      viewport.removeEventListener("pointerdown", onPointerDown);
-      window.removeEventListener("pointermove", onPointerMove);
-      window.removeEventListener("pointerup", onPointerUp);
-      window.removeEventListener("pointercancel", onPointerUp);
-      viewport.removeEventListener("dblclick", onDoubleClick);
-      viewport.removeEventListener("gesturestart", onGestureStart);
-      viewport.removeEventListener("keydown", onKeyDown);
-      document.removeEventListener("pointerdown", onDocPointerDown);
-    }
-  };
-}
+// src/schema/validate.ts
+var ARTWORK_RE = /^data:image\/(png|svg\+xml);base64,[A-Za-z0-9+/]+={0,2}$/;
+var TONES = new Set([
+  "neutral",
+  "anchor",
+  "internal",
+  "external",
+  "decision",
+  "positive",
+  "fast",
+  "negative",
+  "judgment"
+]);
+var STATUS_STATES = new Set(["live", "pilot", "shadow", "paused", "draft", "closed", "readonly"]);
+var ACTOR_KINDS = new Set(["internal", "external", "human", "schedule"]);
+var LAYOUT_MODES = new Set(["hub", "flow", "tiers", "topology"]);
+var DIRECTIONS = new Set(["TB", "LR"]);
+var ZONE_KINDS = new Set(["stage", "boundary", "lane"]);
+var ZONE_BORDERS = new Set(["solid", "dashed", "none"]);
+var ZONE_ARRANGES = new Set(["flow", "row", "column", "tracks"]);
+var ZONE_PLACEMENTS = new Set(["stack", "beside"]);
+var ZONE_COLUMNS = new Set(["left", "center", "right"]);
+var ZONE_SURFACES = new Set(["default", "focal"]);
+var ZONE_HUES = new Set(["sapphire", "indigo", "emerald", "burgundy", "amber", "slate", "obsidian"]);
+var NODE_KINDS = new Set([
+  "hub",
+  "group",
+  "unit",
+  "trigger",
+  "step",
+  "decision",
+  "ensemble",
+  "outcome",
+  "terminal",
+  "portal",
+  "routine"
+]);
+var PRESENTATIONS = new Set(["illustration", "schedule", "link", "incoming", "description"]);
+var NODE_BORDERS = new Set(["plain", "strong", "dashed", "dotted"]);
+var QUORUMS = new Set(["all", "majority", "any"]);
+var NOTIFY_MODES = new Set(["silent", "brief", "alert", "summary"]);
+var EDGE_KINDS = new Set(["flow", "branch", "handoff", "return", "fallback", "loop", "relation"]);
+var EDGE_STYLES = new Set(["solid", "dashed", "dotted"]);
+var PORT_HINTS = new Set(["auto", "east", "south", "north", "west"]);
+var BUS_KINDS = new Set(["splitter", "collector", "outcome-bar", "manifold"]);
+var INTERSECTION_DIRS = new Set(["inbound", "outbound", "bidirectional"]);
+var STRIP_KINDS = new Set(["control", "safety", "notice"]);
+var KPI_UNITS = new Set(["count", "percent", "currency", "duration", "rate", "state"]);
+var KPI_GOOD = new Set(["up", "down", "band"]);
+var CONTROL_KINDS = new Set(["stop-resume", "mode-switch", "replay"]);
+var PARITY_NODE_KINDS = new Set(["outcome", "step", "decision", "unit"]);
 
 // src/dom/painter.ts
 var SVG_NS = "http://www.w3.org/2000/svg";
@@ -3382,6 +3158,12 @@ var WIRE_COLORS = {
   blocked: "var(--wv-tone-negative)",
   active: "var(--wv-wire-active)"
 };
+function element(className, text = "") {
+  const el = document.createElement("div");
+  el.className = className;
+  el.textContent = text;
+  return el;
+}
 function eyebrow(node) {
   if (node.standby)
     return "STANDBY";
@@ -3593,6 +3375,11 @@ function paintWorld(params) {
         palettes.set(node.id, palette);
     }
   }
+  for (const { node } of scene.nodes) {
+    const hue = node.hue ?? (node.presentation === "schedule" ? "amber" : undefined);
+    if (hue)
+      palettes.set(node.id, { "data-hue": hue });
+  }
   const exceptions = new Set(scene.nodes.filter(({ node }) => node.tone === "negative").map(({ id }) => id));
   const buses = new Map;
   for (const edge of scene.edges) {
@@ -3686,8 +3473,9 @@ function paintWorld(params) {
       balls.appendChild(ball);
     }
     if (edge.label) {
-      const pill = document.createElement("div");
-      pill.className = "wv-edge-pill";
+      const pill = element("wv-edge-pill");
+      if (edge.kind === "branch")
+        pill.dataset.branch = "";
       if (hue)
         pill.setAttribute("data-hue", hue);
       pill.setAttribute("data-tone", liveEdge?.blocked ? "negative" : exception ? "exception" : edge.label.tone);
@@ -3752,6 +3540,10 @@ function paintWorld(params) {
     btn.style.width = `${pn.rect.w}px`;
     btn.style.height = `${pn.rect.h}px`;
     const liveNode = live?.nodes?.[n.id];
+    const art = artworkSize(n);
+    const description = n.presentation === "description";
+    if (n.presentation)
+      btn.dataset.presentation = n.presentation;
     if (n.kind === "decision") {
       const diamond = svgEl("svg", {
         class: "wv-diamond",
@@ -3767,10 +3559,8 @@ function paintWorld(params) {
         "vector-effect": "non-scaling-stroke"
       }));
       btn.appendChild(diamond);
-    } else {
-      const cap = document.createElement("div");
-      cap.className = "wv-node-eyebrow";
-      cap.textContent = exception ? "EXCEPTION" : eyebrow(n);
+    } else if (!art && !description) {
+      const cap = element("wv-node-eyebrow", exception ? "EXCEPTION" : eyebrow(n));
       if (scene.view.layout === "hub" && n.drill_to && n.id !== scene.view.center_node_id) {
         cap.title = "Inspect details";
         cap.addEventListener("click", (e) => {
@@ -3780,40 +3570,49 @@ function paintWorld(params) {
       }
       btn.appendChild(cap);
     }
-    const head = document.createElement("div");
-    head.className = "wv-node-head";
-    if (n.visual_key && renderNodeVisual) {
-      const visEl = document.createElement("div");
-      visEl.className = "wv-node-visual";
-      const cleanup = renderNodeVisual(n, visEl);
-      if (typeof cleanup === "function")
-        visualCleanups.push(cleanup);
-      head.appendChild(visEl);
+    const head = element("wv-node-head");
+    if (art || n.visual_key && renderNodeVisual || n.artwork) {
+      const vis = element(art ? "wv-art" : "wv-node-visual");
+      vis.setAttribute("aria-hidden", "true");
+      if (art) {
+        btn.setAttribute("data-art", "");
+        vis.style.width = vis.style.height = `${art}px`;
+        btn.append(vis);
+      } else
+        head.append(vis);
+      if (n.presentation === "schedule") {
+        vis.append(icon("M8 1a7 7 0 1 0 0 14A7 7 0 1 0 8 1M8 4v4l3 2"));
+        btn.setAttribute("aria-pressed", "false");
+      } else if (typeof n.artwork === "string" && ARTWORK_RE.test(n.artwork)) {
+        const img = new Image;
+        img.alt = "";
+        img.src = n.artwork;
+        vis.append(img);
+      } else {
+        const cleanup = renderNodeVisual?.(n, vis);
+        if (typeof cleanup === "function")
+          visualCleanups.push(cleanup);
+        if (art && !vis.hasChildNodes())
+          vis.textContent = n.label[0];
+      }
     }
-    const labelEl = document.createElement("div");
-    labelEl.className = "wv-node-label";
-    labelEl.textContent = n.label;
-    head.appendChild(labelEl);
-    if (handoff) {
-      const arrow = document.createElement("span");
-      arrow.className = "wv-node-arrow";
+    head.append(element("wv-node-label", n.label));
+    if (art && n.presentation !== "schedule" && n.caption)
+      head.append(element("wv-caption", n.caption));
+    if (!art && !description && handoff) {
+      const arrow = element("wv-node-arrow", "↗");
       arrow.setAttribute("aria-hidden", "true");
-      arrow.textContent = "↗";
-      head.appendChild(arrow);
+      head.append(arrow);
     }
-    if (n.schedule) {
+    if (!art && !description && n.schedule) {
       head.classList.add("wv-node-title-row");
-      const schedEl = document.createElement("span");
-      schedEl.className = "wv-node-schedule";
-      schedEl.textContent = n.schedule;
-      head.appendChild(schedEl);
+      head.append(element("wv-node-schedule", n.schedule));
     }
-    btn.appendChild(head);
-    if (n.kind === "ensemble" && n.members?.length) {
-      const row = document.createElement("div");
-      row.className = "wv-ensemble-row";
-      row.textContent = n.members.join(" + ");
-      btn.appendChild(row);
+    btn.append(head);
+    if (description && n.summary)
+      btn.append(element("wv-caption", n.summary));
+    if (!art && !description && n.kind === "ensemble" && n.members?.length) {
+      btn.append(element("wv-ensemble-row", n.members.join(" + ")));
     }
     if (liveNode?.status) {
       const dot = document.createElement("span");
@@ -3829,17 +3628,14 @@ function paintWorld(params) {
     nodesLayer.appendChild(btn);
   }
   for (const g of scene.guards) {
-    const box = document.createElement("div");
-    box.className = "wv-guard-box";
+    const box = element("wv-guard-box");
     box.setAttribute("role", "button");
     box.setAttribute("tabindex", "0");
     box.style.left = `${g.rect.x}px`;
     box.style.top = `${g.rect.y}px`;
     box.style.width = `${g.rect.w}px`;
     box.style.minHeight = `${g.rect.h}px`;
-    const title = document.createElement("div");
-    title.className = "wv-guard-title";
-    title.textContent = `${g.label} (${g.items.length})`;
+    const title = element("wv-guard-title", `${g.label} (${g.items.length})`);
     box.appendChild(title);
     const ul = document.createElement("ul");
     ul.className = "wv-guard-list";
@@ -3859,8 +3655,7 @@ function paintWorld(params) {
     nodesLayer.appendChild(box);
   }
   for (const ps of scene.strips) {
-    const el = document.createElement("div");
-    el.className = "wv-world-strip";
+    const el = element("wv-world-strip");
     el.setAttribute("role", "button");
     el.setAttribute("tabindex", "0");
     el.setAttribute("data-kind", ps.strip.kind);
@@ -3870,14 +3665,10 @@ function paintWorld(params) {
     el.style.width = `${ps.rect.w}px`;
     el.style.minHeight = `${ps.rect.h}px`;
     const left = document.createElement("div");
-    const lbl = document.createElement("div");
-    lbl.className = "wv-world-strip-label";
-    lbl.textContent = ps.strip.label;
+    const lbl = element("wv-world-strip-label", ps.strip.label);
     left.appendChild(lbl);
     if (ps.strip.summary) {
-      const sub = document.createElement("div");
-      sub.className = "wv-world-strip-sub";
-      sub.textContent = ps.strip.summary;
+      const sub = element("wv-world-strip-sub", ps.strip.summary);
       left.appendChild(sub);
     }
     el.appendChild(left);
@@ -3897,8 +3688,7 @@ function paintWorld(params) {
 function renderToolbar(p) {
   const { toolbar, doc, scene, stack } = p;
   toolbar.textContent = "";
-  const left = document.createElement("div");
-  left.className = "wv-toolbar-left";
+  const left = element("wv-toolbar-left");
   if (p.showBreadcrumbs) {
     const nav = document.createElement("nav");
     nav.className = "wv-breadcrumbs";
@@ -3928,8 +3718,7 @@ function renderToolbar(p) {
     left.appendChild(nav);
   }
   if (doc.status || doc.cadence) {
-    const meta = document.createElement("div");
-    meta.className = "wv-doc-meta";
+    const meta = element("wv-doc-meta");
     if (doc.status) {
       const pill = document.createElement("span");
       pill.className = "wv-status-pill";
@@ -3949,8 +3738,7 @@ function renderToolbar(p) {
     left.appendChild(meta);
   }
   if (doc.tabs && doc.tabs.length > 1) {
-    const tabs = document.createElement("div");
-    tabs.className = "wv-tabs";
+    const tabs = element("wv-tabs");
     tabs.setAttribute("role", "tablist");
     for (const tab of doc.tabs) {
       const btn = document.createElement("button");
@@ -3964,98 +3752,47 @@ function renderToolbar(p) {
     }
     left.appendChild(tabs);
   }
-  const right = document.createElement("div");
-  right.className = "wv-toolbar-right";
-  const zoomGroup = document.createElement("div");
-  zoomGroup.className = "wv-btn-group";
-  const zOut = document.createElement("button");
-  zOut.type = "button";
-  zOut.className = "wv-btn";
-  zOut.setAttribute("aria-label", "Zoom out");
-  zOut.appendChild(icon("M2.5 8h11"));
-  zOut.addEventListener("click", p.onZoomOut);
-  const zRead = document.createElement("button");
-  zRead.type = "button";
-  zRead.className = "wv-btn wv-zoom-readout";
+  const right = element("wv-toolbar-right");
+  const tool = (label, action, path, alwaysIcon = false) => {
+    const btn = document.createElement("button");
+    btn.type = "button";
+    btn.className = "wv-btn";
+    btn.addEventListener("click", action);
+    if (path && (alwaysIcon || scene.sizeClass === "compact")) {
+      btn.setAttribute("aria-label", label);
+      btn.title = label;
+      btn.append(icon(path));
+    } else
+      btn.textContent = label;
+    return btn;
+  };
+  const zoomGroup = element("wv-btn-group");
+  const zRead = tool(`${Math.round(p.camera.scale * 100)}%`, p.onFit);
+  zRead.classList.add("wv-zoom-readout");
   zRead.setAttribute("data-wv-zoom-readout", "");
   zRead.setAttribute("aria-label", "Reset zoom to fit");
-  zRead.textContent = `${Math.round(p.camera.scale * 100)}%`;
-  zRead.addEventListener("click", p.onFit);
-  const zIn = document.createElement("button");
-  zIn.type = "button";
-  zIn.className = "wv-btn";
-  zIn.setAttribute("aria-label", "Zoom in");
-  zIn.appendChild(icon("M2.5 8h11M8 2.5v11"));
-  zIn.addEventListener("click", p.onZoomIn);
-  const fitBtn = document.createElement("button");
-  fitBtn.type = "button";
-  fitBtn.className = "wv-btn";
-  fitBtn.setAttribute("aria-label", "Fit");
-  fitBtn.title = "Fit to canvas";
-  fitBtn.appendChild(icon("M2.5 6V2.5H6m4 0h3.5V6m0 4v3.5H10m-4 0H2.5V10"));
-  fitBtn.addEventListener("click", p.onFit);
-  zoomGroup.appendChild(zOut);
-  zoomGroup.appendChild(zRead);
-  zoomGroup.appendChild(zIn);
-  right.append(zoomGroup, fitBtn);
-  const setToolLabel = (button, label, path) => {
-    if (scene.sizeClass === "compact") {
-      button.setAttribute("aria-label", label);
-      button.title = label;
-      button.appendChild(icon(path));
-    } else {
-      button.textContent = label;
-    }
+  zoomGroup.append(tool("Zoom out", p.onZoomOut, "M2.5 8h11", true), zRead, tool("Zoom in", p.onZoomIn, "M2.5 8h11M8 2.5v11", true));
+  const fit = tool("Fit", p.onFit, "M2.5 6V2.5H6m4 0h3.5V6m0 4v3.5H10m-4 0H2.5V10", true);
+  fit.title = "Fit to canvas";
+  right.append(zoomGroup, fit);
+  const toggle = (button, pressed) => {
+    button.setAttribute("aria-pressed", String(pressed));
+    right.append(button);
   };
-  if (scene.view.intersections && scene.view.intersections.length > 0) {
-    const ixBtn = document.createElement("button");
-    ixBtn.type = "button";
-    ixBtn.className = "wv-btn";
-    ixBtn.setAttribute("aria-pressed", p.showIntersections ? "true" : "false");
-    ixBtn.textContent = "Intersections";
-    ixBtn.addEventListener("click", p.onToggleIntersections);
-    right.appendChild(ixBtn);
-  }
-  if (scene.view.layout === "flow") {
-    const trBtn = document.createElement("button");
-    trBtn.type = "button";
-    trBtn.className = "wv-btn";
-    trBtn.setAttribute("aria-pressed", p.traceActive ? "true" : "false");
-    trBtn.textContent = "Trace";
-    trBtn.addEventListener("click", p.onToggleTrace);
-    right.appendChild(trBtn);
-  }
-  if (scene.view.examples && scene.view.examples.length > 0) {
-    const exBtn = document.createElement("button");
-    exBtn.type = "button";
-    exBtn.className = "wv-btn";
+  if (scene.view.intersections?.length)
+    toggle(tool("Intersections", p.onToggleIntersections), p.showIntersections);
+  if (scene.view.layout === "flow")
+    toggle(tool("Trace", p.onToggleTrace), p.traceActive);
+  if (scene.view.examples?.length) {
+    const exBtn = tool(p.activeExampleId ? "Stop example" : "Show example", () => p.onPlayExample(p.activeExampleId ? null : scene.view.examples[0].id), p.activeExampleId ? "M3 3h10v10H3Z" : "M4 2.5 13 8l-9 5.5Z");
     exBtn.setAttribute("data-wv-example-btn", "");
-    exBtn.setAttribute("aria-pressed", p.activeExampleId ? "true" : "false");
-    setToolLabel(exBtn, p.activeExampleId ? "Stop example" : "Show example", p.activeExampleId ? "M3 3h10v10H3Z" : "M4 2.5 13 8l-9 5.5Z");
-    exBtn.addEventListener("click", () => {
-      if (p.activeExampleId)
-        p.onPlayExample(null);
-      else
-        p.onPlayExample(scene.view.examples[0].id);
-    });
-    right.appendChild(exBtn);
+    toggle(exBtn, !!p.activeExampleId);
   }
   if (p.hasSplitPanel) {
-    const panBtn = document.createElement("button");
-    panBtn.type = "button";
-    panBtn.className = "wv-btn";
-    setToolLabel(panBtn, p.panelExpanded ? "Expand canvas" : "Show panel", p.panelExpanded ? "M2 7V2h5m2 12h5V9M2 2l4 4m8 8-4-4" : "M2 2h12v12H2ZM2 9h12");
-    panBtn.addEventListener("click", p.onTogglePanel);
-    right.appendChild(panBtn);
+    right.append(tool(p.panelExpanded ? "Expand canvas" : "Show panel", p.onTogglePanel, p.panelExpanded ? "M2 7V2h5m2 12h5V9M2 2l4 4m8 8-4-4" : "M2 2h12v12H2ZM2 9h12"));
   }
-  const printBtn = document.createElement("button");
-  printBtn.type = "button";
-  printBtn.className = "wv-btn";
-  setToolLabel(printBtn, "Print", "M4 5V2h8v3M4 11H1.5V5h13v6H12M4 9h8v5H4ZM12 7h.25");
-  printBtn.addEventListener("click", p.onPrint);
-  right.appendChild(printBtn);
-  toolbar.appendChild(left);
-  toolbar.appendChild(right);
+  right.append(tool("Print", p.onPrint, "M4 5V2h8v3M4 11H1.5V5h13v6H12M4 9h8v5H4ZM12 7h.25"));
+  toolbar.append(left, right);
 }
 function renderBottomRail(params) {
   const { container, scene, showLegend, activeSafetyItemId, onSafetyItemClick } = params;
@@ -4065,8 +3802,7 @@ function renderBottomRail(params) {
   const noticeStrips = scene.globalStrips.filter((s) => s.kind === "notice");
   const controlStrips = scene.globalStrips.filter((s) => s.kind === "control");
   for (const st of controlStrips) {
-    const bar = document.createElement("div");
-    bar.className = "wv-notice-footer";
+    const bar = element("wv-notice-footer");
     const lbl = document.createElement("strong");
     lbl.textContent = st.label;
     bar.appendChild(lbl);
@@ -4079,8 +3815,7 @@ function renderBottomRail(params) {
     container.appendChild(bar);
   }
   for (const st of safetyStrips) {
-    const rail = document.createElement("div");
-    rail.className = "wv-safety-rail";
+    const rail = element("wv-safety-rail");
     rail.setAttribute("data-wv-safety-rail", st.id);
     const title = document.createElement("span");
     title.className = "wv-safety-title";
@@ -4107,11 +3842,9 @@ function renderBottomRail(params) {
   const hasRoutine = scene.nodes.some((n) => n.node.kind === "routine" || !!n.node.schedule);
   const hasInternal = scene.nodes.some((n) => n.node.kind === "step");
   if (showLegend || noticeStrips.length > 0) {
-    const foot = document.createElement("div");
-    foot.className = "wv-notice-footer";
+    const foot = element("wv-notice-footer");
     if (showLegend) {
-      const leg = document.createElement("div");
-      leg.className = "wv-legend";
+      const leg = element("wv-legend");
       const addItem = (kind, label) => {
         const it = document.createElement("span");
         it.className = "wv-legend-item";
@@ -4155,15 +3888,11 @@ function renderInspector(params) {
     return;
   }
   container.style.display = "flex";
-  const head = document.createElement("div");
-  head.className = "wv-inspector-head";
+  const head = element("wv-inspector-head");
   const headLeft = document.createElement("div");
-  const title = document.createElement("div");
-  title.className = "wv-inspector-title";
-  title.textContent = payload.title;
+  const title = element("wv-inspector-title", payload.title);
   headLeft.appendChild(title);
-  const meta = document.createElement("div");
-  meta.className = "wv-inspector-meta";
+  const meta = element("wv-inspector-meta");
   const badges = [...payload.badges ?? []];
   const node = payload.node;
   if (node) {
@@ -4206,162 +3935,59 @@ function renderInspector(params) {
     p.textContent = summary;
     container.appendChild(p);
   }
+  const section = (heading) => {
+    const sec = element("wv-inspector-section");
+    if (heading)
+      sec.append(element("wv-inspector-heading", heading));
+    container.append(sec);
+    return sec;
+  };
+  const facts = (rows, heading) => {
+    const grid = element("wv-facts-grid");
+    for (const { label, value } of rows) {
+      if (value)
+        grid.append(element("wv-fact-label", label), element("wv-fact-value", value));
+    }
+    section(heading).append(grid);
+  };
   if (payload.safetyItem) {
-    const sec = document.createElement("div");
-    sec.className = "wv-inspector-section";
-    const grid = document.createElement("div");
-    grid.className = "wv-facts-grid";
-    if (payload.safetyItem.trigger) {
-      const l = document.createElement("span");
-      l.className = "wv-fact-label";
-      l.textContent = "Trigger";
-      const v = document.createElement("span");
-      v.className = "wv-fact-value";
-      v.textContent = payload.safetyItem.trigger;
-      grid.appendChild(l);
-      grid.appendChild(v);
-    }
-    if (payload.safetyItem.recovery) {
-      const l = document.createElement("span");
-      l.className = "wv-fact-label";
-      l.textContent = "Recovery";
-      const v = document.createElement("span");
-      v.className = "wv-fact-value";
-      v.textContent = payload.safetyItem.recovery;
-      grid.appendChild(l);
-      grid.appendChild(v);
-    }
-    sec.appendChild(grid);
-    container.appendChild(sec);
+    facts([
+      { label: "Trigger", value: payload.safetyItem.trigger },
+      { label: "Recovery", value: payload.safetyItem.recovery }
+    ]);
   }
-  if (payload.node?.change_mark) {
-    const sec = document.createElement("div");
-    sec.className = "wv-inspector-section";
-    const h = document.createElement("div");
-    h.className = "wv-inspector-heading";
-    h.textContent = `Plan Change (${payload.node.change_mark.kind})`;
-    const txt = document.createElement("div");
-    txt.textContent = payload.node.change_mark.explanation;
-    sec.appendChild(h);
-    sec.appendChild(txt);
-    container.appendChild(sec);
+  if (node?.change_mark) {
+    section(`Plan Change (${node.change_mark.kind})`).append(element("", node.change_mark.explanation));
   }
-  if (payload.node?.inline_fallback || detail?.fallback) {
-    const sec = document.createElement("div");
-    sec.className = "wv-inspector-section";
-    const h = document.createElement("div");
-    h.className = "wv-inspector-heading";
-    h.textContent = "Backup Plan";
-    sec.appendChild(h);
-    const inline = node?.inline_fallback;
+  const inline = node?.inline_fallback;
+  if (inline || detail?.fallback) {
+    const sec = section("Backup Plan");
     for (const fallback of new Set([inline && `${inline.label}: ${inline.summary}`, detail?.fallback])) {
-      if (!fallback)
-        continue;
-      const txt = document.createElement("div");
-      txt.textContent = fallback;
-      sec.appendChild(txt);
+      if (fallback)
+        sec.append(element("", fallback));
     }
-    container.appendChild(sec);
   }
-  if (detail?.bullets && detail.bullets.length > 0) {
-    const sec = document.createElement("div");
-    sec.className = "wv-inspector-section";
-    const h = document.createElement("div");
-    h.className = "wv-inspector-heading";
-    h.textContent = "How It Runs";
+  const list = (heading, items, mono = false) => {
+    if (!items?.length)
+      return;
     const ul = document.createElement("ul");
     ul.className = "wv-inspector-list";
-    for (const b of detail.bullets) {
+    for (const text of items) {
       const li = document.createElement("li");
-      li.textContent = b;
-      ul.appendChild(li);
+      if (mono)
+        li.style.font = "500 var(--wv-fs-body)/1.38 var(--wv-font-mono)";
+      li.textContent = text;
+      ul.append(li);
     }
-    sec.appendChild(h);
-    sec.appendChild(ul);
-    container.appendChild(sec);
-  }
-  if (detail?.rules && detail.rules.length > 0) {
-    const sec = document.createElement("div");
-    sec.className = "wv-inspector-section";
-    const h = document.createElement("div");
-    h.className = "wv-inspector-heading";
-    h.textContent = "Rules Evaluated";
-    const ul = document.createElement("ul");
-    ul.className = "wv-inspector-list";
-    for (const r of detail.rules) {
-      const li = document.createElement("li");
-      li.textContent = r.binds ? `${r.label} (${r.binds})` : r.label;
-      ul.appendChild(li);
-    }
-    sec.appendChild(h);
-    sec.appendChild(ul);
-    container.appendChild(sec);
-  }
-  if (detail?.effects && detail.effects.length > 0) {
-    const sec = document.createElement("div");
-    sec.className = "wv-inspector-section";
-    const h = document.createElement("div");
-    h.className = "wv-inspector-heading";
-    h.textContent = "Effects & Writes";
-    const ul = document.createElement("ul");
-    ul.className = "wv-inspector-list";
-    for (const ef of detail.effects) {
-      const li = document.createElement("li");
-      li.textContent = ef;
-      ul.appendChild(li);
-    }
-    sec.appendChild(h);
-    sec.appendChild(ul);
-    container.appendChild(sec);
-  }
-  if (detail?.facts && detail.facts.length > 0) {
-    const sec = document.createElement("div");
-    sec.className = "wv-inspector-section";
-    const h = document.createElement("div");
-    h.className = "wv-inspector-heading";
-    h.textContent = "Facts";
-    const grid = document.createElement("div");
-    grid.className = "wv-facts-grid";
-    for (const f of detail.facts) {
-      const fl = document.createElement("span");
-      fl.className = "wv-fact-label";
-      fl.textContent = f.label;
-      const fv = document.createElement("span");
-      fv.className = "wv-fact-value";
-      fv.textContent = f.value;
-      grid.appendChild(fl);
-      grid.appendChild(fv);
-    }
-    sec.appendChild(h);
-    sec.appendChild(grid);
-    container.appendChild(sec);
-  }
-  if (detail?.source && detail.source.length > 0) {
-    const sec = document.createElement("div");
-    sec.className = "wv-inspector-section";
-    const h = document.createElement("div");
-    h.className = "wv-inspector-heading";
-    h.textContent = "Code Anchors";
-    const ul = document.createElement("ul");
-    ul.className = "wv-inspector-list";
-    for (const s of detail.source) {
-      const li = document.createElement("li");
-      li.style.fontFamily = "var(--wv-font-mono)";
-      li.style.fontSize = "var(--wv-fs-body)";
-      li.style.fontWeight = "500";
-      li.textContent = s.symbol ? `${s.path} :: ${s.symbol}` : s.path;
-      ul.appendChild(li);
-    }
-    sec.appendChild(h);
-    sec.appendChild(ul);
-    container.appendChild(sec);
-  }
-  if (detail?.links && detail.links.length > 0) {
-    const sec = document.createElement("div");
-    sec.className = "wv-inspector-section";
-    const h = document.createElement("div");
-    h.className = "wv-inspector-heading";
-    h.textContent = "References";
+    section(heading).append(ul);
+  };
+  list("How It Runs", detail?.bullets);
+  list("Rules Evaluated", detail?.rules?.map((r) => r.binds ? `${r.label} (${r.binds})` : r.label));
+  list("Effects & Writes", detail?.effects);
+  if (detail?.facts?.length)
+    facts(detail.facts, "Facts");
+  list("Code Anchors", detail?.source?.map((s) => s.symbol ? `${s.path} :: ${s.symbol}` : s.path), true);
+  if (detail?.links?.length) {
     const row = document.createElement("div");
     row.style.display = "flex";
     row.style.flexWrap = "wrap";
@@ -4375,28 +4001,21 @@ function renderInspector(params) {
       btn.addEventListener("click", () => params.onOpenRef(lnk.ref, payload.node?.id));
       row.appendChild(btn);
     }
-    sec.appendChild(h);
-    sec.appendChild(row);
-    container.appendChild(sec);
+    section("References").append(row);
   }
   if (payload.node && params.renderDetailExtras) {
-    const extras = document.createElement("div");
-    extras.className = "wv-inspector-section";
+    const extras = element("wv-inspector-section");
     params.renderDetailExtras(payload.node, extras);
     if (extras.childNodes.length > 0)
       container.appendChild(extras);
   }
-  const actions = document.createElement("div");
-  actions.className = "wv-inspector-actions";
+  const actions = element("wv-inspector-actions");
   if (payload.node?.drill_to) {
     const drillBtn = document.createElement("button");
     drillBtn.type = "button";
     drillBtn.className = "wv-btn wv-btn-primary";
     drillBtn.textContent = "Open Workflow";
-    drillBtn.addEventListener("click", () => {
-      const d = payload.node.drill_to;
-      params.onDrill(d.target, d.view_id, d.focus_node_id);
-    });
+    drillBtn.addEventListener("click", () => params.onDrill(payload.node));
     actions.appendChild(drillBtn);
   }
   if (payload.node && !payload.placedNode?.isPortal) {
@@ -4429,6 +4048,485 @@ function renderInspector(params) {
   }
   container.style.left = `${Math.round(left)}px`;
   container.style.top = `${Math.round(top)}px`;
+}
+
+// src/dom/preview.ts
+function attachPreview(viewport, scene, navigate, id) {
+  const tip = element("wv-preview");
+  tip.id = id;
+  tip.hidden = true;
+  viewport.append(tip);
+  let anchor = null;
+  let pinned = false;
+  let timer = 0;
+  const cancel = () => clearTimeout(timer);
+  const close = () => {
+    cancel();
+    if (!anchor)
+      return;
+    if (pinned)
+      anchor.setAttribute("aria-pressed", "false");
+    anchor.removeAttribute("aria-describedby");
+    tip.hidden = true;
+    tip.replaceChildren();
+    viewport.classList.remove("wv-previewing");
+    viewport.querySelectorAll(".wv-neighbor").forEach((el) => el.classList.remove("wv-neighbor"));
+    anchor = null;
+    pinned = false;
+  };
+  function position() {
+    if (!anchor)
+      return;
+    const box = anchor.getBoundingClientRect();
+    const v = viewport.getBoundingClientRect();
+    const left = box.left - v.left + (box.width - tip.offsetWidth) / 2;
+    const above = box.top - v.top - tip.offsetHeight;
+    const y = above >= 8 ? above : box.bottom - v.top;
+    tip.style.left = Math.max(8, Math.min(left, v.width - tip.offsetWidth - 8)) + "px";
+    tip.style.top = Math.max(0, Math.min(y, v.height - tip.offsetHeight)) + "px";
+  }
+  function show(el, pin = false) {
+    close();
+    const graph = scene();
+    const n = graph.nodes.find((p) => p.id === el.dataset.wvNode).node;
+    const body = n.detail?.summary || n.summary;
+    if (!body && !n.drill_to && !pin && n.presentation !== "schedule")
+      return;
+    anchor = el;
+    pinned = pin;
+    if (pin)
+      el.setAttribute("aria-pressed", "true");
+    el.setAttribute("aria-describedby", id);
+    const content = element("wv-preview-content");
+    const schedule = n.presentation === "schedule";
+    if (n.presentation !== "incoming" || !body) {
+      if (schedule)
+        content.append(element("wv-preview-time", "◷  " + n.label));
+      else
+        content.append(element("wv-node-eyebrow", n.kind + " · " + graph.view.title));
+      const title = schedule ? n.caption || n.schedule : n.label;
+      if (title)
+        content.append(element("wv-preview-title", title));
+    }
+    if (body)
+      content.append(element("wv-preview-body", body));
+    if (n.drill_to && n.presentation !== "incoming") {
+      const action = document.createElement("button");
+      action.type = "button";
+      action.className = "wv-preview-link";
+      const destination = element("wv-preview-destination", "Open " + n.label);
+      if (n.caption && n.presentation === "link")
+        destination.append(element("wv-caption", n.caption));
+      action.append(element("wv-preview-icon", "↗"), destination);
+      action.onclick = () => {
+        close();
+        navigate(n);
+      };
+      content.append(action);
+    }
+    tip.setAttribute("role", content.querySelector("button") ? "group" : "tooltip");
+    tip.replaceChildren(content);
+    tip.hidden = false;
+    position();
+    const near = new Set([n.id]);
+    for (const edge of graph.edges) {
+      if (edge.from === n.id || edge.to === n.id) {
+        near.add(edge.from).add(edge.to).add(edge.id);
+      }
+    }
+    viewport.classList.add("wv-previewing");
+    for (const item of viewport.querySelectorAll("[data-wv-node],[data-wv-edge],[data-wv-ball]")) {
+      if (near.has(item.dataset.wvNode || item.dataset.wvEdge || item.dataset.wvBall))
+        item.classList.add("wv-neighbor");
+    }
+  }
+  const leave = () => {
+    cancel();
+    if (!pinned)
+      timer = window.setTimeout(() => {
+        if (!tip.contains(getSelection()?.anchorNode ?? null) || getSelection()?.isCollapsed)
+          close();
+      }, 180);
+  };
+  const node = (e) => e.target.closest("[data-wv-node]");
+  viewport.onpointerover = (e) => {
+    if (pinned || e.pointerType === "touch" || e.buttons)
+      return;
+    const el = node(e);
+    if (!el)
+      return;
+    cancel();
+    if (el !== anchor)
+      timer = window.setTimeout(() => show(el), 140);
+  };
+  viewport.onpointerout = (e) => {
+    if (node(e))
+      leave();
+  };
+  tip.onpointerenter = cancel;
+  tip.onpointerleave = leave;
+  tip.onwheel = (e) => e.stopPropagation();
+  tip.onclick = (e) => e.stopPropagation();
+  viewport.addEventListener("focusin", (e) => {
+    const el = node(e);
+    if (el && el !== anchor && el.matches(":focus-visible"))
+      show(el);
+    if (tip.contains(e.target))
+      cancel();
+  });
+  viewport.addEventListener("focusout", leave);
+  const onKey = (e) => {
+    if (!anchor)
+      return;
+    if (e.key === "Escape") {
+      if (tip.contains(e.target))
+        anchor.focus();
+      close();
+      e.stopPropagation();
+    } else if (e.key === "Tab" && !e.shiftKey && e.target === anchor && tip.querySelector("button")) {
+      e.preventDefault();
+      tip.querySelector("button").focus();
+    }
+  };
+  document.addEventListener("keydown", onKey, true);
+  const outside = (e) => {
+    if (tip.contains(e.target))
+      cancel();
+    else if (!anchor?.contains(e.target))
+      close();
+  };
+  document.addEventListener("pointerdown", outside);
+  return {
+    close,
+    position,
+    pinnedId: () => pinned && anchor?.dataset.wvNode,
+    pin: (el) => pinned && el === anchor ? close() : show(el, true),
+    destroy() {
+      close();
+      document.removeEventListener("keydown", onKey, true);
+      document.removeEventListener("pointerdown", outside);
+    }
+  };
+}
+
+// src/dom/gestures.ts
+function attachGestures(opts) {
+  const { viewport, stage } = opts;
+  let guardedActive = opts.mode === "full";
+  let settleTimer = null;
+  const markGesturing = () => {
+    stage.setAttribute("data-gesturing", "true");
+    if (settleTimer !== null)
+      window.clearTimeout(settleTimer);
+    settleTimer = window.setTimeout(() => {
+      stage.removeAttribute("data-gesturing");
+      settleTimer = null;
+    }, 120);
+  };
+  const syncGuardedAttr = () => {
+    if (opts.mode === "guarded") {
+      viewport.setAttribute("data-guarded", "true");
+      viewport.setAttribute("data-active", guardedActive ? "true" : "false");
+    } else {
+      viewport.removeAttribute("data-guarded");
+      viewport.removeAttribute("data-active");
+    }
+  };
+  syncGuardedAttr();
+  const isInteractive = () => opts.mode === "full" || opts.mode === "guarded" && guardedActive;
+  const onWheel = (e) => {
+    if (opts.mode === "static")
+      return;
+    if (opts.mode === "guarded" && !guardedActive && !e.ctrlKey && !e.metaKey) {
+      return;
+    }
+    e.preventDefault();
+    const rect = viewport.getBoundingClientRect();
+    const pt = { x: e.clientX - rect.left, y: e.clientY - rect.top };
+    let dy = e.deltaY;
+    if (e.deltaMode === 1)
+      dy *= 16;
+    else if (e.deltaMode === 2)
+      dy *= 400;
+    const next = zoomAboutPoint(opts.getCamera(), pt, dy, opts.getBounds());
+    markGesturing();
+    opts.onCameraChange(next);
+  };
+  const activePointers = new Map;
+  let dragStart = null;
+  let pinchStart = null;
+  let longPressTimer = null;
+  let longPressNodeId = null;
+  const clearLongPress = () => {
+    if (longPressTimer !== null) {
+      window.clearTimeout(longPressTimer);
+      longPressTimer = null;
+    }
+    longPressNodeId = null;
+  };
+  const onPointerDown = (e) => {
+    if (opts.mode === "static")
+      return;
+    if (e.pointerType === "mouse" && e.button !== 0)
+      return;
+    const target = e.target;
+    if (target?.closest(".wv-preview, .wv-inspector, .wv-example-bar, .wv-guard-badge"))
+      return;
+    const nodeEl = target?.closest("[data-wv-node]");
+    if (nodeEl && opts.onLongPress) {
+      const nId = nodeEl.getAttribute("data-wv-node");
+      if (nId) {
+        longPressNodeId = nId;
+        longPressTimer = window.setTimeout(() => {
+          if (longPressNodeId)
+            opts.onLongPress?.(longPressNodeId);
+          longPressTimer = null;
+        }, 520);
+      }
+    }
+    if (opts.mode === "guarded" && !guardedActive) {
+      if (e.pointerType === "mouse") {
+        guardedActive = true;
+        syncGuardedAttr();
+      } else if (activePointers.size === 0) {
+        activePointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+        return;
+      }
+    }
+    activePointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+    if (activePointers.size === 2) {
+      clearLongPress();
+      guardedActive = true;
+      syncGuardedAttr();
+      const [p1, p2] = Array.from(activePointers.values());
+      const rect = viewport.getBoundingClientRect();
+      pinchStart = {
+        dist: Math.max(10, Math.hypot(p2.x - p1.x, p2.y - p1.y)),
+        midX: (p1.x + p2.x) / 2 - rect.left,
+        midY: (p1.y + p2.y) / 2 - rect.top,
+        cam: { ...opts.getCamera() }
+      };
+      dragStart = null;
+      return;
+    }
+    if (activePointers.size === 1 && isInteractive()) {
+      const cam = opts.getCamera();
+      dragStart = { x: e.clientX, y: e.clientY, tx: cam.tx, ty: cam.ty, moved: false };
+    }
+  };
+  const onPointerMove = (e) => {
+    if (!activePointers.has(e.pointerId))
+      return;
+    activePointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+    if (activePointers.size === 2 && pinchStart) {
+      e.preventDefault();
+      const [p1, p2] = Array.from(activePointers.values());
+      const rect = viewport.getBoundingClientRect();
+      const dist = Math.max(10, Math.hypot(p2.x - p1.x, p2.y - p1.y));
+      const midX = (p1.x + p2.x) / 2 - rect.left;
+      const midY = (p1.y + p2.y) / 2 - rect.top;
+      const scaleFactor = dist / pinchStart.dist;
+      const nextScale = clampScale(pinchStart.cam.scale * scaleFactor, opts.getBounds());
+      const ratio = nextScale / pinchStart.cam.scale;
+      const tx = midX - (pinchStart.midX - pinchStart.cam.tx) * ratio;
+      const ty = midY - (pinchStart.midY - pinchStart.cam.ty) * ratio;
+      markGesturing();
+      opts.onCameraChange({ tx, ty, scale: nextScale });
+      return;
+    }
+    if (dragStart && activePointers.size === 1 && isInteractive()) {
+      const dx = e.clientX - dragStart.x;
+      const dy = e.clientY - dragStart.y;
+      if (!dragStart.moved && Math.hypot(dx, dy) < 4)
+        return;
+      if (!dragStart.moved) {
+        dragStart.moved = true;
+        clearLongPress();
+        viewport.setAttribute("data-dragging", "true");
+        try {
+          viewport.setPointerCapture(e.pointerId);
+        } catch {}
+      }
+      e.preventDefault();
+      markGesturing();
+      opts.onCameraChange({
+        tx: dragStart.tx + dx,
+        ty: dragStart.ty + dy,
+        scale: opts.getCamera().scale
+      });
+    }
+  };
+  const onPointerUp = (e) => {
+    clearLongPress();
+    activePointers.delete(e.pointerId);
+    if (activePointers.size < 2)
+      pinchStart = null;
+    if (dragStart) {
+      const wasDrag = dragStart.moved;
+      dragStart = null;
+      viewport.removeAttribute("data-dragging");
+      if (wasDrag) {
+        const suppress = (ce) => {
+          ce.stopPropagation();
+          ce.preventDefault();
+        };
+        viewport.addEventListener("click", suppress, { capture: true, once: true });
+        window.setTimeout(() => viewport.removeEventListener("click", suppress, { capture: true }), 40);
+      }
+    }
+  };
+  const onDoubleClick = (e) => {
+    if (opts.mode === "static")
+      return;
+    const target = e.target;
+    if (target?.closest("[data-wv-node], .wv-preview, .wv-inspector, .wv-example-bar, button"))
+      return;
+    opts.onFit();
+  };
+  const onGestureStart = (e) => {
+    if (opts.mode !== "static")
+      e.preventDefault();
+  };
+  const onDocPointerDown = (e) => {
+    if (opts.mode === "guarded" && guardedActive) {
+      if (!viewport.contains(e.target)) {
+        guardedActive = false;
+        syncGuardedAttr();
+      }
+    }
+  };
+  const onKeyDown = (e) => {
+    if (opts.mode === "static")
+      return;
+    const active = document.activeElement;
+    if (active?.closest(".wv-preview"))
+      return;
+    if (active && (active.tagName === "INPUT" || active.tagName === "TEXTAREA"))
+      return;
+    if (e.key === "Escape") {
+      if (opts.mode === "guarded" && guardedActive && !opts.getSelectedId()) {
+        guardedActive = false;
+        syncGuardedAttr();
+        return;
+      }
+      opts.onEscape();
+      return;
+    }
+    if (e.key === "+" || e.key === "=") {
+      e.preventDefault();
+      const rect = viewport.getBoundingClientRect();
+      const next = zoomAboutPoint(opts.getCamera(), { x: rect.width / 2, y: rect.height / 2 }, -120, opts.getBounds());
+      opts.onCameraChange(next);
+      return;
+    }
+    if (e.key === "-") {
+      e.preventDefault();
+      const rect = viewport.getBoundingClientRect();
+      const next = zoomAboutPoint(opts.getCamera(), { x: rect.width / 2, y: rect.height / 2 }, 120, opts.getBounds());
+      opts.onCameraChange(next);
+      return;
+    }
+    if (e.key === "0") {
+      e.preventDefault();
+      opts.onFit();
+      return;
+    }
+    if (e.key === "i" || e.key === "I") {
+      opts.onToggleIntersections();
+      return;
+    }
+    if (e.key === "t" || e.key === "T") {
+      opts.onToggleTrace();
+      return;
+    }
+    if (e.key === "Enter") {
+      const sel = opts.getSelectedId();
+      if (sel) {
+        e.preventDefault();
+        opts.onActivateNode(sel);
+      }
+      return;
+    }
+    if (["ArrowRight", "ArrowLeft", "ArrowDown", "ArrowUp"].includes(e.key)) {
+      const scene = opts.getScene();
+      if (!scene || scene.nodes.length === 0)
+        return;
+      e.preventDefault();
+      const curId = opts.getSelectedId();
+      if (!curId) {
+        opts.onSelect(scene.nodes[0].id);
+        return;
+      }
+      const cur = scene.nodes.find((n) => n.id === curId);
+      if (!cur)
+        return;
+      const dirX = e.key === "ArrowRight" ? 1 : e.key === "ArrowLeft" ? -1 : 0;
+      const dirY = e.key === "ArrowDown" ? 1 : e.key === "ArrowUp" ? -1 : 0;
+      const connectedIds = new Set;
+      for (const edge of scene.edges) {
+        if (edge.from === cur.id)
+          connectedIds.add(edge.to);
+        if (edge.to === cur.id)
+          connectedIds.add(edge.from);
+      }
+      const pickBest = (candidates) => {
+        let bestId = null;
+        let bestScore = Infinity;
+        for (const cand of candidates) {
+          if (cand.id === cur.id)
+            continue;
+          const dx = cand.cx - cur.cx;
+          const dy = cand.cy - cur.cy;
+          const dot = dx * dirX + dy * dirY;
+          if (dot <= 8)
+            continue;
+          const perp = Math.abs(dx * dirY - dy * dirX);
+          const score = dot + perp * 2.2;
+          if (score < bestScore) {
+            bestScore = score;
+            bestId = cand.id;
+          }
+        }
+        return bestId;
+      };
+      const connectedNodes = scene.nodes.filter((n) => connectedIds.has(n.id));
+      const nextId = pickBest(connectedNodes) ?? pickBest(scene.nodes);
+      if (nextId)
+        opts.onSelect(nextId);
+    }
+  };
+  viewport.addEventListener("wheel", onWheel, { passive: false });
+  viewport.addEventListener("pointerdown", onPointerDown);
+  window.addEventListener("pointermove", onPointerMove, { passive: false });
+  window.addEventListener("pointerup", onPointerUp);
+  window.addEventListener("pointercancel", onPointerUp);
+  viewport.addEventListener("dblclick", onDoubleClick);
+  viewport.addEventListener("gesturestart", onGestureStart);
+  viewport.addEventListener("keydown", onKeyDown);
+  document.addEventListener("pointerdown", onDocPointerDown);
+  return {
+    setGuardedActive(active) {
+      guardedActive = active;
+      syncGuardedAttr();
+    },
+    isGuardedActive() {
+      return guardedActive;
+    },
+    destroy() {
+      clearLongPress();
+      if (settleTimer !== null)
+        window.clearTimeout(settleTimer);
+      viewport.removeEventListener("wheel", onWheel);
+      viewport.removeEventListener("pointerdown", onPointerDown);
+      window.removeEventListener("pointermove", onPointerMove);
+      window.removeEventListener("pointerup", onPointerUp);
+      window.removeEventListener("pointercancel", onPointerUp);
+      viewport.removeEventListener("dblclick", onDoubleClick);
+      viewport.removeEventListener("gesturestart", onGestureStart);
+      viewport.removeEventListener("keydown", onKeyDown);
+      document.removeEventListener("pointerdown", onDocPointerDown);
+    }
+  };
 }
 
 // src/dom/split-view.ts
@@ -4762,7 +4860,6 @@ function mountWorkflowViewer(container, options) {
   const wheelMode = options.wheelMode ?? "zoom";
   const showToolbar = options.showToolbar !== false;
   const showBreadcrumbs = options.showBreadcrumbs !== false;
-  const showLegend = options.showLegend !== false;
   const allowSplit = options.splitView !== false;
   let catalog = composeCatalog(options.catalog ?? (options.document ? [options.document] : []));
   let activeDocId = options.initialDocId ?? catalog.order[0] ?? "";
@@ -4818,8 +4915,6 @@ function mountWorkflowViewer(container, options) {
   viewportEl.className = "wv-viewport";
   viewportEl.setAttribute("tabindex", "0");
   viewportEl.setAttribute("role", "region");
-  const dotGrid = createDotGrid();
-  viewportEl.appendChild(dotGrid.el);
   const stageEl = document.createElement("div");
   stageEl.className = "wv-stage";
   const svgLayer = document.createElementNS("http://www.w3.org/2000/svg", "svg");
@@ -4887,7 +4982,7 @@ function mountWorkflowViewer(container, options) {
   const applyCameraTransform = () => {
     stageEl.style.transform = `translate3d(${camera.tx.toFixed(2)}px, ${camera.ty.toFixed(2)}px, 0) scale(${camera.scale.toFixed(4)})`;
     svgLayer.style.setProperty("--wv-ball-radius", `${3 / camera.scale}px`);
-    dotGrid.update(camera);
+    preview.position();
     const readout = root.querySelector("[data-wv-zoom-readout]");
     if (readout)
       readout.textContent = `${Math.round(camera.scale * 100)}%`;
@@ -5014,15 +5109,18 @@ function mountWorkflowViewer(container, options) {
       });
     }
   };
-  const handleDrill = (target, viewId, focusNodeId) => {
-    const resolved = catalog.resolveTarget(target, activeDocId);
-    if (!resolved)
-      return;
-    const nextDocId = resolved.docId;
-    const nextViewId = viewId ?? resolved.viewId;
-    const nextFocus = focusNodeId ?? resolved.focusNodeId;
-    controller.setView(nextDocId, nextViewId, { focusNodeId: nextFocus, pushHistory: true });
+  const navigate = (node) => {
+    const { target, view_id, focus_node_id } = node.drill_to;
+    const dest = catalog.resolveTarget(target, activeDocId);
+    if (dest) {
+      controller.setView(dest.docId, view_id ?? dest.viewId, {
+        focusNodeId: focus_node_id ?? dest.focusNodeId,
+        pushHistory: true
+      });
+    } else
+      options.onOpenRef?.({ ref: target, nodeId: node.id });
   };
+  const preview = attachPreview(viewportEl, () => scene, navigate, markerPrefix + "-preview");
   const inspectNode = (pn, el) => {
     const { node } = pn;
     selectedNodeId = node.id;
@@ -5041,12 +5139,11 @@ function mountWorkflowViewer(container, options) {
   };
   const handleNodeClick = (pn, el, inspectOnly = false) => {
     const node = pn.node;
-    if (!inspectOnly && scene?.view.layout === "hub" && node.drill_to && pn.id !== scene.view.center_node_id) {
-      const resolved = catalog.resolveTarget(node.drill_to.target, activeDocId);
-      if (resolved) {
-        handleDrill(node.drill_to.target, node.drill_to.view_id, node.drill_to.focus_node_id);
-        return;
-      }
+    if (node.presentation === "schedule")
+      return preview.pin(el);
+    preview.close();
+    if (!inspectOnly && node.drill_to && (node.presentation === "link" || scene?.view.layout === "hub" && pn.id !== scene.view.center_node_id) && (options.onOpenRef || catalog.resolveTarget(node.drill_to.target, activeDocId))) {
+      return navigate(node);
     }
     if (traceMode && !pn.isPortal) {
       tracedNodeId = tracedNodeId === node.id ? null : node.id;
@@ -5092,6 +5189,7 @@ function mountWorkflowViewer(container, options) {
   const repaintOverlays = () => {
     if (!scene || !activeDoc)
       return;
+    preview.close();
     const eff = getEffectiveHighlight();
     paintWorld({
       tracing: !!(activeExampleId || tracedNodeId),
@@ -5162,7 +5260,7 @@ function mountWorkflowViewer(container, options) {
     renderBottomRail({
       container: bottomRailEl,
       scene,
-      showLegend,
+      showLegend: options.showLegend ?? !scene.nodes.some(({ node }) => node.presentation),
       activeSafetyItemId,
       onSafetyItemClick: handleSafetyItemClick
     });
@@ -5183,7 +5281,7 @@ function mountWorkflowViewer(container, options) {
         repaintOverlays();
         syncPanelSlot();
       },
-      onDrill: handleDrill,
+      onDrill: navigate,
       onTrace: (nId) => {
         controller.traceOutcome(tracedNodeId === nId ? null : nId);
       },
@@ -5270,7 +5368,7 @@ function mountWorkflowViewer(container, options) {
       if (!pn)
         return;
       if (pn.node.drill_to) {
-        handleDrill(pn.node.drill_to.target, pn.node.drill_to.view_id, pn.node.drill_to.focus_node_id);
+        navigate(pn.node);
       } else {
         const el = nodesLayer.querySelector(`[data-wv-node="${CSS.escape(nodeId)}"]`);
         if (el)
@@ -5427,7 +5525,10 @@ function mountWorkflowViewer(container, options) {
     },
     setLive(nextLive) {
       liveState = nextLive;
+      const id = preview.pinnedId();
       repaintOverlays();
+      if (id)
+        preview.pin(nodesLayer.querySelector(`[data-wv-node="${CSS.escape(id)}"]`));
       syncPanelSlot();
     },
     setTheme(nextTheme) {
@@ -5501,6 +5602,7 @@ function mountWorkflowViewer(container, options) {
         window.clearTimeout(resizeTimer);
       resizeObserver?.disconnect();
       gestures.destroy();
+      preview.destroy();
       splitDivider?.destroy();
       panelHandle?.destroy();
       for (const fn of visualCleanups) {

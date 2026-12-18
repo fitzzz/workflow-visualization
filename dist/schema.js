@@ -1,4 +1,5 @@
 // src/schema/validate.ts
+var ARTWORK_RE = /^data:image\/(png|svg\+xml);base64,[A-Za-z0-9+/]+={0,2}$/;
 var ID_RE = /^[a-z0-9][a-z0-9._-]{0,79}$/;
 var TARGET_REF_RE = /^[a-z0-9][a-z0-9._/-]{0,120}(#[a-z0-9][a-z0-9._-]{0,79})?$/;
 var SIGNAL_RE = /^[a-z0-9][a-z0-9._-]*\.v[1-9][0-9]*$/;
@@ -38,6 +39,7 @@ var NODE_KINDS = new Set([
   "portal",
   "routine"
 ]);
+var PRESENTATIONS = new Set(["illustration", "schedule", "link", "incoming", "description"]);
 var NODE_BORDERS = new Set(["plain", "strong", "dashed", "dotted"]);
 var QUORUMS = new Set(["all", "majority", "any"]);
 var NOTIFY_MODES = new Set(["silent", "brief", "alert", "summary"]);
@@ -64,6 +66,11 @@ function validateDocument(input, opts) {
   };
   const warn = (code, path, message) => {
     warnings.push({ code, path, message, severity: "warning" });
+  };
+  const checkEnum = (value, path, allowed, required = false) => {
+    if ((required || value !== undefined) && (typeof value !== "string" || !allowed.has(value))) {
+      err("enum", path, "Expected one of " + [...allowed].join(", ") + ".");
+    }
   };
   const checkAllowedKeys = (obj, allowed, path) => {
     for (const key of Object.keys(obj)) {
@@ -156,9 +163,7 @@ function validateDocument(input, opts) {
     } else {
       checkAllowedKeys(input.status, new Set(["label", "state"]), "$.status");
       checkString(input.status.label, "$.status.label", { required: true, min: 1, max: 28 });
-      if (typeof input.status.state !== "string" || !STATUS_STATES.has(input.status.state)) {
-        err("enum", "$.status.state", "Invalid status.state.");
-      }
+      checkEnum(input.status.state, "$.status.state", STATUS_STATES, true);
     }
   }
   const actorIds = new Set;
@@ -177,12 +182,8 @@ function validateDocument(input, opts) {
         }
         checkAllowedKeys(actor, new Set(["label", "kind", "tone"]), aPath);
         checkString(actor.label, `${aPath}.label`, { required: true, min: 1, max: 36 });
-        if (typeof actor.kind !== "string" || !ACTOR_KINDS.has(actor.kind)) {
-          err("enum", `${aPath}.kind`, "Invalid actor.kind.");
-        }
-        if (actor.tone !== undefined && (typeof actor.tone !== "string" || !TONES.has(actor.tone))) {
-          err("enum", `${aPath}.tone`, "Invalid actor.tone.");
-        }
+        checkEnum(actor.kind, `${aPath}.kind`, ACTOR_KINDS, true);
+        checkEnum(actor.tone, `${aPath}.tone`, TONES);
       }
     }
   }
@@ -210,9 +211,7 @@ function validateDocument(input, opts) {
             checkAllowedKeys(p, new Set(["file", "symbol", "node_kind"]), pPath);
             checkString(p.file, `${pPath}.file`, { required: true, min: 1, max: 160 });
             checkString(p.symbol, `${pPath}.symbol`, { required: true, min: 1, max: 96 });
-            if (typeof p.node_kind !== "string" || !PARITY_NODE_KINDS.has(p.node_kind)) {
-              err("enum", `${pPath}.node_kind`, "Invalid parity node_kind.");
-            }
+            checkEnum(p.node_kind, `${pPath}.node_kind`, PARITY_NODE_KINDS, true);
           });
         }
       }
@@ -228,100 +227,47 @@ function validateDocument(input, opts) {
     checkAllowedKeys(detail, new Set(["summary", "bullets", "rules", "fallback", "effects", "facts", "links", "source"]), path);
     checkString(detail.summary, `${path}.summary`, { max: 220, relaxMax: true });
     checkString(detail.fallback, `${path}.fallback`, { max: 220, relaxMax: true });
-    if (detail.bullets !== undefined) {
-      if (!Array.isArray(detail.bullets))
-        err("type", `${path}.bullets`, "bullets must be an array.");
-      else {
-        if (strict && detail.bullets.length > 6)
-          err("max-items", `${path}.bullets`, "Max 6 bullets.");
-        detail.bullets.forEach((b, i) => checkString(b, `${path}.bullets[${i}]`, { min: 1, max: 130, relaxMax: true }));
+    const limits = { bullets: 6, effects: 5, rules: 8, facts: 6, links: 6, source: 6 };
+    for (const [key, limit] of Object.entries(limits)) {
+      const rows = detail[key];
+      if (rows === undefined)
+        continue;
+      const field = `${path}.${key}`;
+      if (!Array.isArray(rows)) {
+        err("type", field, "Expected an array.");
+        continue;
       }
-    }
-    if (detail.effects !== undefined) {
-      if (!Array.isArray(detail.effects))
-        err("type", `${path}.effects`, "effects must be an array.");
-      else {
-        if (strict && detail.effects.length > 5)
-          err("max-items", `${path}.effects`, "Max 5 effects.");
-        detail.effects.forEach((ef, i) => checkString(ef, `${path}.effects[${i}]`, { min: 1, max: 110, relaxMax: true }));
-      }
-    }
-    if (detail.rules !== undefined) {
-      if (!Array.isArray(detail.rules))
-        err("type", `${path}.rules`, "rules must be an array.");
-      else {
-        if (strict && detail.rules.length > 8)
-          err("max-items", `${path}.rules`, "Max 8 rules.");
-        detail.rules.forEach((r, i) => {
-          const rp = `${path}.rules[${i}]`;
-          if (!isPlainObject(r)) {
-            err("type", rp, "Rule must be an object.");
-            return;
+      if (strict && rows.length > limit)
+        err("max-items", field, `Max ${limit} ${key}.`);
+      rows.forEach((row, i) => {
+        const p = `${field}[${i}]`;
+        if (key === "bullets" || key === "effects") {
+          checkString(row, p, { min: 1, max: key === "bullets" ? 130 : 110, relaxMax: true });
+        } else if (!isPlainObject(row)) {
+          err("type", p, "Expected an object.");
+        } else if (key === "source") {
+          checkAllowedKeys(row, new Set(["path", "symbol", "constant", "equals"]), p);
+          checkString(row.path, `${p}.path`, { required: true, min: 1, max: 200 });
+          checkString(row.symbol, `${p}.symbol`, { min: 1, max: 96 });
+          checkString(row.constant, `${p}.constant`, { min: 1, max: 96 });
+          if (row.equals !== undefined && !["string", "number", "boolean"].includes(typeof row.equals)) {
+            err("type", `${p}.equals`, "equals must be string, number, or boolean.");
           }
-          checkAllowedKeys(r, new Set(["label", "ref", "binds"]), rp);
-          checkString(r.label, `${rp}.label`, { required: true, min: 1, max: 36, relaxMax: true });
-          checkString(r.ref, `${rp}.ref`, { max: 120 });
-          checkString(r.binds, `${rp}.binds`, { max: 64 });
-        });
-      }
-    }
-    if (detail.facts !== undefined) {
-      if (!Array.isArray(detail.facts))
-        err("type", `${path}.facts`, "facts must be an array.");
-      else {
-        if (strict && detail.facts.length > 6)
-          err("max-items", `${path}.facts`, "Max 6 facts.");
-        detail.facts.forEach((f, i) => {
-          const fp = `${path}.facts[${i}]`;
-          if (!isPlainObject(f)) {
-            err("type", fp, "Fact must be an object.");
-            return;
-          }
-          checkAllowedKeys(f, new Set(["label", "value"]), fp);
-          checkString(f.label, `${fp}.label`, { required: true, min: 1, max: 32, relaxMax: true });
-          checkString(f.value, `${fp}.value`, { required: true, min: 1, max: 64, relaxMax: true });
-        });
-      }
-    }
-    if (detail.links !== undefined) {
-      if (!Array.isArray(detail.links))
-        err("type", `${path}.links`, "links must be an array.");
-      else {
-        if (strict && detail.links.length > 6)
-          err("max-items", `${path}.links`, "Max 6 links.");
-        detail.links.forEach((l, i) => {
-          const lp = `${path}.links[${i}]`;
-          if (!isPlainObject(l)) {
-            err("type", lp, "Link must be an object.");
-            return;
-          }
-          checkAllowedKeys(l, new Set(["label", "ref"]), lp);
-          checkString(l.label, `${lp}.label`, { required: true, min: 1, max: 40 });
-          checkString(l.ref, `${lp}.ref`, { required: true, min: 1, max: 160 });
-        });
-      }
-    }
-    if (detail.source !== undefined) {
-      if (!Array.isArray(detail.source))
-        err("type", `${path}.source`, "source must be an array.");
-      else {
-        if (strict && detail.source.length > 6)
-          err("max-items", `${path}.source`, "Max 6 source bindings.");
-        detail.source.forEach((s, i) => {
-          const sp = `${path}.source[${i}]`;
-          if (!isPlainObject(s)) {
-            err("type", sp, "Source binding must be an object.");
-            return;
-          }
-          checkAllowedKeys(s, new Set(["path", "symbol", "constant", "equals"]), sp);
-          checkString(s.path, `${sp}.path`, { required: true, min: 1, max: 200 });
-          checkString(s.symbol, `${sp}.symbol`, { min: 1, max: 96 });
-          checkString(s.constant, `${sp}.constant`, { min: 1, max: 96 });
-          if (s.equals !== undefined && typeof s.equals !== "string" && typeof s.equals !== "number" && typeof s.equals !== "boolean") {
-            err("type", `${sp}.equals`, "equals must be string, number, or boolean.");
-          }
-        });
-      }
+        } else if (key === "rules") {
+          checkAllowedKeys(row, new Set(["label", "ref", "binds"]), p);
+          checkString(row.label, `${p}.label`, { required: true, min: 1, max: 36, relaxMax: true });
+          checkString(row.ref, `${p}.ref`, { max: 120 });
+          checkString(row.binds, `${p}.binds`, { max: 64 });
+        } else if (key === "facts") {
+          checkAllowedKeys(row, new Set(["label", "value"]), p);
+          checkString(row.label, `${p}.label`, { required: true, min: 1, max: 32, relaxMax: true });
+          checkString(row.value, `${p}.value`, { required: true, min: 1, max: 64, relaxMax: true });
+        } else {
+          checkAllowedKeys(row, new Set(["label", "ref"]), p);
+          checkString(row.label, `${p}.label`, { required: true, min: 1, max: 40 });
+          checkString(row.ref, `${p}.ref`, { required: true, min: 1, max: 160 });
+        }
+      });
     }
   };
   if (!isPlainObject(input.views) || Object.keys(input.views).length < 1) {
@@ -379,9 +325,7 @@ function validateDocument(input, opts) {
     }
     checkString(rawView.title, `${vp}.title`, { required: true, min: 1, max: 64, relaxMax: true });
     checkString(rawView.summary, `${vp}.summary`, { max: 160, relaxMax: true });
-    if (typeof rawView.layout !== "string" || !LAYOUT_MODES.has(rawView.layout)) {
-      err("enum", `${vp}.layout`, "Invalid view.layout.");
-    }
+    checkEnum(rawView.layout, `${vp}.layout`, LAYOUT_MODES, true);
     if (rawView.direction !== undefined && (typeof rawView.direction !== "string" || !DIRECTIONS.has(rawView.direction))) {
       err("enum", `${vp}.direction`, "Invalid view.direction.");
     }
@@ -435,34 +379,19 @@ function validateDocument(input, opts) {
       ]), zp);
       checkString(z.id, `${zp}.id`, { required: true, pattern: ID_RE });
       registerId(z.id, `${zp}.id`, "zone");
-      if (typeof z.kind !== "string" || !ZONE_KINDS.has(z.kind))
-        err("enum", `${zp}.kind`, "Invalid zone.kind.");
+      checkEnum(z.kind, `${zp}.kind`, ZONE_KINDS, true);
       checkString(z.label, `${zp}.label`, { required: true, min: 1, max: 48, relaxMax: true });
       checkString(z.note, `${zp}.note`, { max: 48, relaxMax: true });
       if (z.actor !== undefined && (typeof z.actor !== "string" || !actorIds.has(z.actor))) {
         err("unknown-actor", `${zp}.actor`, `Actor "${String(z.actor)}" is not declared in doc.actors.`);
       }
-      if (z.tone !== undefined && (typeof z.tone !== "string" || !TONES.has(z.tone))) {
-        err("enum", `${zp}.tone`, "Invalid zone.tone.");
-      }
-      if (z.border !== undefined && (typeof z.border !== "string" || !ZONE_BORDERS.has(z.border))) {
-        err("enum", `${zp}.border`, "Invalid zone.border.");
-      }
-      if (z.arrange !== undefined && (typeof z.arrange !== "string" || !ZONE_ARRANGES.has(z.arrange))) {
-        err("enum", `${zp}.arrange`, "Invalid zone.arrange.");
-      }
-      if (z.placement !== undefined && (typeof z.placement !== "string" || !ZONE_PLACEMENTS.has(z.placement))) {
-        err("enum", `${zp}.placement`, "Invalid zone.placement.");
-      }
-      if (z.column !== undefined && (typeof z.column !== "string" || !ZONE_COLUMNS.has(z.column))) {
-        err("enum", `${zp}.column`, "Invalid zone.column.");
-      }
-      if (z.surface !== undefined && (typeof z.surface !== "string" || !ZONE_SURFACES.has(z.surface))) {
-        err("enum", `${zp}.surface`, "Invalid zone.surface.");
-      }
-      if (z.hue !== undefined && (typeof z.hue !== "string" || !ZONE_HUES.has(z.hue))) {
-        err("enum", `${zp}.hue`, "Invalid zone.hue.");
-      }
+      checkEnum(z.tone, `${zp}.tone`, TONES);
+      checkEnum(z.border, `${zp}.border`, ZONE_BORDERS);
+      checkEnum(z.arrange, `${zp}.arrange`, ZONE_ARRANGES);
+      checkEnum(z.placement, `${zp}.placement`, ZONE_PLACEMENTS);
+      checkEnum(z.column, `${zp}.column`, ZONE_COLUMNS);
+      checkEnum(z.surface, `${zp}.surface`, ZONE_SURFACES);
+      checkEnum(z.hue, `${zp}.hue`, ZONE_HUES);
       if (z.order !== undefined && (!Number.isInteger(z.order) || z.order < 0)) {
         err("type", `${zp}.order`, "zone.order must be a non-negative integer.");
       }
@@ -505,6 +434,10 @@ function validateDocument(input, opts) {
         "schedule",
         "badges",
         "visual_key",
+        "presentation",
+        "caption",
+        "artwork",
+        "hue",
         "members",
         "quorum",
         "inline_fallback",
@@ -518,13 +451,15 @@ function validateDocument(input, opts) {
       ]), np);
       checkString(n.id, `${np}.id`, { required: true, pattern: ID_RE });
       registerId(n.id, `${np}.id`, "node");
-      if (typeof n.kind !== "string" || !NODE_KINDS.has(n.kind)) {
-        err("enum", `${np}.kind`, "Invalid node.kind.");
-      }
+      checkEnum(n.kind, `${np}.kind`, NODE_KINDS, true);
       checkString(n.label, `${np}.label`, { required: true, min: 1, max: 40, relaxMax: true });
       checkString(n.summary, `${np}.summary`, { max: 64, relaxMax: true });
       checkString(n.schedule, `${np}.schedule`, { min: 1, max: 32 });
       checkString(n.entity_id, `${np}.entity_id`, { min: 1, max: 96 });
+      checkString(n.artwork, `${np}.artwork`, { pattern: ARTWORK_RE });
+      checkString(n.caption, `${np}.caption`, { min: 1, max: 48 });
+      checkEnum(n.presentation, `${np}.presentation`, PRESENTATIONS);
+      checkEnum(n.hue, `${np}.hue`, ZONE_HUES);
       checkString(n.visual_key, `${np}.visual_key`, { min: 1, max: 48 });
       checkString(n.metric_id, `${np}.metric_id`, { pattern: ID_RE });
       checkString(n.binds, `${np}.binds`, { min: 1, max: 64 });
@@ -546,12 +481,8 @@ function validateDocument(input, opts) {
       if (n.actor !== undefined && (typeof n.actor !== "string" || !actorIds.has(n.actor))) {
         err("unknown-actor", `${np}.actor`, `Actor "${String(n.actor)}" not found in doc.actors.`);
       }
-      if (n.tone !== undefined && (typeof n.tone !== "string" || !TONES.has(n.tone))) {
-        err("enum", `${np}.tone`, "Invalid node.tone.");
-      }
-      if (n.border !== undefined && (typeof n.border !== "string" || !NODE_BORDERS.has(n.border))) {
-        err("enum", `${np}.border`, "Invalid node.border.");
-      }
+      checkEnum(n.tone, `${np}.tone`, TONES);
+      checkEnum(n.border, `${np}.border`, NODE_BORDERS);
       if (n.standby !== undefined && typeof n.standby !== "boolean") {
         err("type", `${np}.standby`, "standby must be boolean.");
       }
@@ -573,12 +504,8 @@ function validateDocument(input, opts) {
           n.members.forEach((m, i) => checkString(m, `${np}.members[${i}]`, { min: 1, max: 24 }));
         }
       }
-      if (n.quorum !== undefined && (typeof n.quorum !== "string" || !QUORUMS.has(n.quorum))) {
-        err("enum", `${np}.quorum`, "Invalid quorum.");
-      }
-      if (n.notify !== undefined && (typeof n.notify !== "string" || !NOTIFY_MODES.has(n.notify))) {
-        err("enum", `${np}.notify`, "Invalid notify.");
-      }
+      checkEnum(n.quorum, `${np}.quorum`, QUORUMS);
+      checkEnum(n.notify, `${np}.notify`, NOTIFY_MODES);
       if (n.inline_fallback !== undefined) {
         if (!isPlainObject(n.inline_fallback)) {
           err("type", `${np}.inline_fallback`, "inline_fallback must be an object.");
@@ -681,19 +608,11 @@ function validateDocument(input, opts) {
       if (typeof e.to === "string" && !endpointIds.has(e.to)) {
         err("missing-ref", `${ep}.to`, `Edge to "${e.to}" does not exist in view.`);
       }
-      if (e.kind !== undefined && (typeof e.kind !== "string" || !EDGE_KINDS.has(e.kind))) {
-        err("enum", `${ep}.kind`, "Invalid edge.kind.");
-      }
+      checkEnum(e.kind, `${ep}.kind`, EDGE_KINDS);
       checkString(e.label, `${ep}.label`, { max: 32, relaxMax: true });
-      if (e.tone !== undefined && (typeof e.tone !== "string" || !TONES.has(e.tone))) {
-        err("enum", `${ep}.tone`, "Invalid edge.tone.");
-      }
-      if (e.style !== undefined && (typeof e.style !== "string" || !EDGE_STYLES.has(e.style))) {
-        err("enum", `${ep}.style`, "Invalid edge.style.");
-      }
-      if (e.port_hint !== undefined && (typeof e.port_hint !== "string" || !PORT_HINTS.has(e.port_hint))) {
-        err("enum", `${ep}.port_hint`, "Invalid edge.port_hint.");
-      }
+      checkEnum(e.tone, `${ep}.tone`, TONES);
+      checkEnum(e.style, `${ep}.style`, EDGE_STYLES);
+      checkEnum(e.port_hint, `${ep}.port_hint`, PORT_HINTS);
       if (e.bidirectional !== undefined && typeof e.bidirectional !== "boolean") {
         err("type", `${ep}.bidirectional`, "bidirectional must be boolean.");
       }
@@ -728,13 +647,9 @@ function validateDocument(input, opts) {
       checkAllowedKeys(b, new Set(["id", "kind", "sources", "targets", "trunk_label", "tone"]), bp);
       checkString(b.id, `${bp}.id`, { required: true, pattern: ID_RE });
       registerId(b.id, `${bp}.id`, "other");
-      if (typeof b.kind !== "string" || !BUS_KINDS.has(b.kind)) {
-        err("enum", `${bp}.kind`, "Invalid bus.kind.");
-      }
+      checkEnum(b.kind, `${bp}.kind`, BUS_KINDS, true);
       checkString(b.trunk_label, `${bp}.trunk_label`, { max: 40 });
-      if (b.tone !== undefined && (typeof b.tone !== "string" || !TONES.has(b.tone))) {
-        err("enum", `${bp}.tone`, "Invalid bus.tone.");
-      }
+      checkEnum(b.tone, `${bp}.tone`, TONES);
       const srcs = Array.isArray(b.sources) ? b.sources : [];
       if (!Array.isArray(b.sources) || srcs.length < 1) {
         err("required", `${bp}.sources`, "bus.sources must be non-empty.");
@@ -760,9 +675,7 @@ function validateDocument(input, opts) {
             err("missing-ref", `${tp}.id`, `Bus target "${String(t.id)}" not found.`);
           }
           checkString(t.label, `${tp}.label`, { max: 32 });
-          if (t.tone !== undefined && (typeof t.tone !== "string" || !TONES.has(t.tone))) {
-            err("enum", `${tp}.tone`, "Invalid bus target tone.");
-          }
+          checkEnum(t.tone, `${tp}.tone`, TONES);
           for (const s of srcs) {
             if (typeof s === "string" && endpointIds.has(s) && typeof t.id === "string" && endpointIds.has(t.id)) {
               addAdj(s, t.id);
@@ -806,9 +719,7 @@ function validateDocument(input, opts) {
       ]), ip);
       checkString(ix.id, `${ip}.id`, { required: true, pattern: ID_RE });
       registerId(ix.id, `${ip}.id`, "other");
-      if (typeof ix.direction !== "string" || !INTERSECTION_DIRS.has(ix.direction)) {
-        err("enum", `${ip}.direction`, "Invalid intersection direction.");
-      }
+      checkEnum(ix.direction, `${ip}.direction`, INTERSECTION_DIRS, true);
       if (typeof ix.local_node_id !== "string" || !nodeIds.has(ix.local_node_id)) {
         err("missing-ref", `${ip}.local_node_id`, `local_node_id "${String(ix.local_node_id)}" not found.`);
       }
@@ -817,9 +728,7 @@ function validateDocument(input, opts) {
       checkString(ix.remote_group_label, `${ip}.remote_group_label`, { required: true, min: 1, max: 28 });
       checkString(ix.remote_unit_label, `${ip}.remote_unit_label`, { required: true, min: 1, max: 36 });
       checkString(ix.label, `${ip}.label`, { required: true, min: 1, max: 48 });
-      if (ix.tone !== undefined && (typeof ix.tone !== "string" || !TONES.has(ix.tone))) {
-        err("enum", `${ip}.tone`, "Invalid intersection tone.");
-      }
+      checkEnum(ix.tone, `${ip}.tone`, TONES);
       validateDetail(ix.detail, `${ip}.detail`);
     });
     const rawStrips = Array.isArray(rawView.strips) ? rawView.strips : [];
@@ -835,18 +744,14 @@ function validateDocument(input, opts) {
       checkAllowedKeys(st, new Set(["id", "kind", "label", "summary", "cadence", "zone_id", "tone", "items", "detail"]), sp);
       checkString(st.id, `${sp}.id`, { required: true, pattern: ID_RE });
       registerId(st.id, `${sp}.id`, "other");
-      if (typeof st.kind !== "string" || !STRIP_KINDS.has(st.kind)) {
-        err("enum", `${sp}.kind`, "Invalid strip.kind.");
-      }
+      checkEnum(st.kind, `${sp}.kind`, STRIP_KINDS, true);
       checkString(st.label, `${sp}.label`, { required: true, min: 1, max: 64 });
       checkString(st.summary, `${sp}.summary`, { max: 140 });
       checkString(st.cadence, `${sp}.cadence`, { max: 32 });
       if (st.zone_id !== undefined && (typeof st.zone_id !== "string" || !zoneIds.has(st.zone_id))) {
         err("missing-ref", `${sp}.zone_id`, `strip.zone_id "${String(st.zone_id)}" not found.`);
       }
-      if (st.tone !== undefined && (typeof st.tone !== "string" || !TONES.has(st.tone))) {
-        err("enum", `${sp}.tone`, "Invalid strip.tone.");
-      }
+      checkEnum(st.tone, `${sp}.tone`, TONES);
       if (st.items !== undefined) {
         if (!Array.isArray(st.items))
           err("type", `${sp}.items`, "strip.items must be an array.");
@@ -896,111 +801,62 @@ function validateDocument(input, opts) {
           err("range", `${pp}.default_canvas_ratio`, "default_canvas_ratio must be between 0.35 and 0.75.");
         }
         checkString(panel.rule_scope, `${pp}.rule_scope`, { max: 64 });
-        if (panel.tabs !== undefined) {
-          if (!Array.isArray(panel.tabs))
-            err("type", `${pp}.tabs`, "panel.tabs must be an array.");
-          else {
-            panel.tabs.forEach((t, ti) => {
-              const tp = `${pp}.tabs[${ti}]`;
-              if (!isPlainObject(t))
-                err("type", tp, "Panel tab must be an object.");
-              else {
-                checkAllowedKeys(t, new Set(["id", "label"]), tp);
-                checkString(t.id, `${tp}.id`, { required: true, pattern: ID_RE });
-                checkString(t.label, `${tp}.label`, { required: true, min: 1, max: 24 });
-              }
-            });
+        const limits = { tabs: Infinity, kpis: 8, controls: 4, limits: 6 };
+        for (const [key, limit] of Object.entries(limits)) {
+          const entries = panel[key];
+          const path = `${pp}.${key}`;
+          if (key === "kpis" && (!Array.isArray(entries) || !entries.length)) {
+            err("required", path, "panel.kpis must have at least 1 entry.");
+            continue;
           }
-        }
-        if (!Array.isArray(panel.kpis) || panel.kpis.length < 1) {
-          err("required", `${pp}.kpis`, "panel.kpis must have at least 1 entry.");
-        } else {
-          if (strict && panel.kpis.length > 8)
-            err("max-items", `${pp}.kpis`, "Max 8 KPIs.");
-          panel.kpis.forEach((k, ki) => {
-            const kp = `${pp}.kpis[${ki}]`;
-            if (!isPlainObject(k)) {
-              err("type", kp, "KPI must be an object.");
+          if (entries === undefined)
+            continue;
+          if (!Array.isArray(entries)) {
+            err("type", path, "Expected an array.");
+            continue;
+          }
+          if (strict && entries.length > limit)
+            err("max-items", path, `Max ${limit} ${key}.`);
+          entries.forEach((entry, idx) => {
+            const path = `${pp}.${key}[${idx}]`;
+            if (!isPlainObject(entry)) {
+              err("type", path, "Expected an object.");
               return;
             }
-            checkAllowedKeys(k, new Set(["id", "label", "unit", "window", "good", "floor", "ceiling", "targets", "default_display"]), kp);
-            checkString(k.id, `${kp}.id`, { required: true, pattern: ID_RE });
-            checkString(k.label, `${kp}.label`, { required: true, min: 1, max: 32 });
-            if (typeof k.unit !== "string" || !KPI_UNITS.has(k.unit))
-              err("enum", `${kp}.unit`, "Invalid KPI unit.");
-            checkString(k.window, `${kp}.window`, { max: 24 });
-            if (k.good !== undefined && (typeof k.good !== "string" || !KPI_GOOD.has(k.good))) {
-              err("enum", `${kp}.good`, "Invalid KPI good direction.");
+            checkString(entry.id, `${path}.id`, { required: true, pattern: ID_RE });
+            const max = key === "tabs" ? 24 : key === "kpis" ? 32 : 36;
+            checkString(entry.label, `${path}.label`, { required: true, min: 1, max });
+            if (key === "tabs") {
+              checkAllowedKeys(entry, new Set(["id", "label"]), path);
+              return;
             }
-            checkString(k.default_display, `${kp}.default_display`, { max: 24 });
-            if (k.targets !== undefined) {
-              if (!Array.isArray(k.targets))
-                err("type", `${kp}.targets`, "targets must be an array.");
-              else {
-                k.targets.forEach((tId, ti) => {
-                  if (typeof tId !== "string" || !endpointIds.has(tId)) {
-                    err("missing-ref", `${kp}.targets[${ti}]`, `KPI target "${String(tId)}" not found.`);
-                  }
-                });
+            if (key === "kpis") {
+              checkAllowedKeys(entry, new Set(["id", "label", "unit", "window", "good", "floor", "ceiling", "targets", "default_display"]), path);
+              checkEnum(entry.unit, `${path}.unit`, KPI_UNITS, true);
+              checkString(entry.window, `${path}.window`, { max: 24 });
+              checkEnum(entry.good, `${path}.good`, KPI_GOOD);
+              checkString(entry.default_display, `${path}.default_display`, { max: 24 });
+            } else if (key === "controls") {
+              checkAllowedKeys(entry, new Set(["id", "kind", "label", "confirm_prompt", "targets"]), path);
+              checkEnum(entry.kind, `${path}.kind`, CONTROL_KINDS, true);
+              checkString(entry.confirm_prompt, `${path}.confirm_prompt`, { required: true, min: 1, max: 180 });
+            } else {
+              checkAllowedKeys(entry, new Set(["id", "label", "unit", "default_value", "targets"]), path);
+              checkString(entry.unit, `${path}.unit`, { required: true, min: 1, max: 24 });
+              checkString(entry.default_value, `${path}.default_value`, { max: 32 });
+            }
+            if (entry.targets === undefined)
+              return;
+            if (!Array.isArray(entry.targets)) {
+              err("type", `${path}.targets`, "targets must be an array.");
+              return;
+            }
+            entry.targets.forEach((id, i) => {
+              if (typeof id !== "string" || !endpointIds.has(id)) {
+                err("missing-ref", `${path}.targets[${i}]`, `Target "${String(id)}" not found.`);
               }
-            }
+            });
           });
-        }
-        if (panel.controls !== undefined) {
-          if (!Array.isArray(panel.controls))
-            err("type", `${pp}.controls`, "controls must be an array.");
-          else {
-            if (strict && panel.controls.length > 4)
-              err("max-items", `${pp}.controls`, "Max 4 controls.");
-            panel.controls.forEach((c, ci) => {
-              const cp = `${pp}.controls[${ci}]`;
-              if (!isPlainObject(c)) {
-                err("type", cp, "Control must be an object.");
-                return;
-              }
-              checkAllowedKeys(c, new Set(["id", "kind", "label", "confirm_prompt", "targets"]), cp);
-              checkString(c.id, `${cp}.id`, { required: true, pattern: ID_RE });
-              if (typeof c.kind !== "string" || !CONTROL_KINDS.has(c.kind)) {
-                err("enum", `${cp}.kind`, "Invalid control.kind.");
-              }
-              checkString(c.label, `${cp}.label`, { required: true, min: 1, max: 36 });
-              checkString(c.confirm_prompt, `${cp}.confirm_prompt`, { required: true, min: 1, max: 180 });
-              if (c.targets !== undefined && Array.isArray(c.targets)) {
-                c.targets.forEach((tId, ti) => {
-                  if (typeof tId !== "string" || !endpointIds.has(tId)) {
-                    err("missing-ref", `${cp}.targets[${ti}]`, `Control target "${String(tId)}" not found.`);
-                  }
-                });
-              }
-            });
-          }
-        }
-        if (panel.limits !== undefined) {
-          if (!Array.isArray(panel.limits))
-            err("type", `${pp}.limits`, "limits must be an array.");
-          else {
-            if (strict && panel.limits.length > 6)
-              err("max-items", `${pp}.limits`, "Max 6 limits.");
-            panel.limits.forEach((l, li) => {
-              const lp = `${pp}.limits[${li}]`;
-              if (!isPlainObject(l)) {
-                err("type", lp, "Limit must be an object.");
-                return;
-              }
-              checkAllowedKeys(l, new Set(["id", "label", "unit", "default_value", "targets"]), lp);
-              checkString(l.id, `${lp}.id`, { required: true, pattern: ID_RE });
-              checkString(l.label, `${lp}.label`, { required: true, min: 1, max: 36 });
-              checkString(l.unit, `${lp}.unit`, { required: true, min: 1, max: 24 });
-              checkString(l.default_value, `${lp}.default_value`, { max: 32 });
-              if (l.targets !== undefined && Array.isArray(l.targets)) {
-                l.targets.forEach((tId, ti) => {
-                  if (typeof tId !== "string" || !endpointIds.has(tId)) {
-                    err("missing-ref", `${lp}.targets[${ti}]`, `Limit target "${String(tId)}" not found.`);
-                  }
-                });
-              }
-            });
-          }
         }
       }
     }
@@ -1120,6 +976,13 @@ function assertValidDocument(input, opts) {
 function stableNodeSignature(node) {
   return JSON.stringify({
     kind: node.kind,
+    presentation: node.presentation,
+    artwork: node.artwork,
+    caption: node.caption,
+    hue: node.hue,
+    schedule: node.schedule,
+    visual_key: node.visual_key,
+    target: node.drill_to?.target,
     zone_id: node.zone_id ?? null,
     actor: node.actor ?? null,
     tone: node.tone ?? null,
@@ -1293,6 +1156,7 @@ function diffDocuments(before, after) {
   return changes;
 }
 export {
+  ARTWORK_RE,
   assertValidDocument,
   diffDocuments,
   validateDocument

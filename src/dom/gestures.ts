@@ -92,7 +92,7 @@ export function attachGestures(opts: GestureOptions): GestureController {
 
     const target = e.target as HTMLElement | null;
     // Ignore clicks on Inspector or toolbar controls inside viewport
-    if (target?.closest('.wv-inspector, .wv-example-bar, .wv-guard-badge')) return;
+    if (target?.closest('.wv-preview, .wv-inspector, .wv-example-bar, .wv-guard-badge')) return;
 
     const nodeEl = target?.closest<HTMLElement>('[data-wv-node]');
     if (nodeEl && opts.onLongPress) {
@@ -210,7 +210,7 @@ export function attachGestures(opts: GestureOptions): GestureController {
   const onDoubleClick = (e: MouseEvent) => {
     if (opts.mode === 'static') return;
     const target = e.target as HTMLElement | null;
-    if (target?.closest('[data-wv-node], .wv-inspector, .wv-example-bar, button')) return;
+    if (target?.closest('[data-wv-node], .wv-preview, .wv-inspector, .wv-example-bar, button')) return;
     opts.onFit();
   };
 
@@ -233,6 +233,7 @@ export function attachGestures(opts: GestureOptions): GestureController {
   const onKeyDown = (e: KeyboardEvent) => {
     if (opts.mode === 'static') return;
     const active = document.activeElement as HTMLElement | null;
+    if (active?.closest('.wv-preview')) return;
     if (active && (active.tagName === 'INPUT' || active.tagName === 'TEXTAREA')) return;
 
     if (e.key === 'Escape') {

@@ -39,6 +39,14 @@ export function wrapTextLines(
   return lines;
 }
 
+// The router and painter use the same dimensions even before an image decodes.
+export function artworkSize(node: WorkflowNodeV1): number {
+  if (node.kind === 'decision') return 0;
+  if (node.presentation === 'schedule') return 28;
+  if (node.presentation === 'link') return 56;
+  return node.presentation === 'illustration' ? (node.kind === 'hub' ? 120 : 72) : 0;
+}
+
 export function estimateNodeSize(
   node: WorkflowNodeV1,
   opts?: { compact?: boolean; isHubCenter?: boolean; fixedWidth?: number }
@@ -50,8 +58,22 @@ export function estimateNodeSize(
   const tracking = node.kind === 'hub' ? -0.015 : -0.01;
   const labelLineHeight = labelSize * (node.kind === 'hub' ? 1.25 : decision ? 1.32 : 1.28);
   const labelW = measureTextWidth(node.label, labelSize, false, tracking);
+  const art = artworkSize(node);
+  if (art) {
+    const plate = node.presentation === 'illustration';
+    const caption = node.presentation === 'schedule' ? 0 : measureTextWidth(node.caption ?? '', BODY_SIZE);
+    const text = plate ? labelW + (caption ? caption + 22 : 0) + 24 : Math.max(labelW, caption);
+    const w = Math.max(art + 32, snap8(text + (compact ? 8 : 16)), opts?.fixedWidth ?? 0);
+    return { w, h: art + (plate ? 36 : caption ? 44 : 28) };
+  }
+  if (!decision && node.presentation === 'description') {
+    const w = opts?.fixedWidth ?? 256;
+    const title = wrapTextLines(node.label, w - 32, labelSize).length;
+    const body = wrapTextLines(node.summary ?? '', w - 32, BODY_SIZE).length;
+    return { w, h: Math.ceil((20 + title * 20 + body * 17) / 8) * 8 };
+  }
   // Each optional inline visual includes its flex gap.
-  const visualW = (node.visual_key ? 26 : 0) + (isHandoff(node) ? 20 : 0);
+  const visualW = (node.visual_key || node.artwork ? 26 : 0) + (isHandoff(node) ? 20 : 0);
   const scheduleW = node.schedule ? measureTextWidth(node.schedule, BODY_SIZE, true) : 0;
   let w: number;
   if (decision) {
@@ -77,7 +99,7 @@ export function estimateNodeSize(
   const titleW = headW - (schedule ? schedule + 6 : 0);
   const labelLines = wrapTextLines(node.label, titleW, labelSize, false, tracking);
   const scheduleLines = node.schedule ? wrapTextLines(node.schedule, schedule, BODY_SIZE, true).length : 0;
-  let contentH = Math.max(labelLines.length * labelLineHeight, scheduleLines * BODY_LINE_HEIGHT, node.visual_key ? 20 : 0);
+  let contentH = Math.max(labelLines.length * labelLineHeight, scheduleLines * BODY_LINE_HEIGHT, node.visual_key || node.artwork ? 20 : 0);
   const gap = compact ? 2 : 4;
   if (node.kind === 'ensemble' && node.members?.length) {
     contentH += gap + wrapTextLines(node.members.join(' + '), innerW, BODY_SIZE).length * BODY_LINE_HEIGHT;

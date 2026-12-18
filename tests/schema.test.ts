@@ -125,3 +125,42 @@ test('validator enforces decision gate, ensemble, hub center, cycle, topology, m
   assert.equal(hueRes.valid, false);
   assert.ok(hueRes.errors.some((e) => e.path.endsWith('.hue')));
 });
+
+test('optional presentations accept only local artwork and supported node palettes', () => {
+  const doc = loadExampleCatalog().find(d => d.id === 'observation-window')!;
+  const node = doc.views.window.nodes[0];
+  const schema = JSON.parse(readFileSync(join(pkgRoot, 'schemas/workflow-graph.v1.schema.json'), 'utf8'));
+  const properties = schema.$defs.node.properties;
+  for (const presentation of ['illustration', 'schedule', 'incoming', 'link', 'description']) {
+    assert.ok(properties.presentation.enum.includes(presentation));
+    assert.ok(validateDocument({ ...doc, views: { window: { ...doc.views.window,
+      nodes: [{ ...node, presentation }, ...doc.views.window.nodes.slice(1)] } } }).valid);
+  }
+  for (const artwork of ['remote.png', 'data:text/html;base64,AAAA', 'data:image/svg+xml,<svg/>', 'data:image/png;base64,']) {
+    assert.equal(new RegExp(properties.artwork.pattern).test(artwork), false);
+    const result = validateDocument({ ...doc, views: { window: { ...doc.views.window,
+      nodes: [{ ...node, artwork }, ...doc.views.window.nodes.slice(1)] } } });
+    assert.ok(result.errors.some(e => e.path.endsWith('.artwork') && e.code === 'pattern'));
+  }
+  for (const [key, bad] of Object.entries({ presentation: 'raw', hue: 'pink', caption: 'x'.repeat(49) })) {
+    const copy = structuredClone(doc);
+    Object.assign(copy.views.window.nodes[0], { [key]: bad });
+    assert.ok(validateDocument(copy).errors.some(e => e.path.endsWith('.' + key)));
+  }
+  node.artwork = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=';
+  assert.ok(validateDocument(doc).valid);
+});
+
+test('nested detail and panel limits keep strict caps, item paths and target checks', () => {
+  const doc = loadExampleCatalog().find(d => d.id === 'cicd-release-pipeline')!;
+  const view = doc.views[doc.root_view];
+  view.nodes[0].detail = { facts: [{ label: 'Count', value: 'x'.repeat(65) }], effects: Array(6).fill('Write') };
+  view.panel!.controls![0].targets = ['missing-reference'];
+  const strict = validateDocument(doc);
+  for (const suffix of ['.facts[0].value', '.effects', '.controls[0].targets[0]']) {
+    assert.ok(strict.errors.some(e => e.path.endsWith(suffix)), suffix);
+  }
+  const legacy = validateDocument(doc, { profile: 'legacy-plan-v1' });
+  assert.ok(legacy.warnings.some(e => e.path.endsWith('.facts[0].value')));
+  assert.ok(legacy.errors.some(e => e.code === 'missing-ref'));
+});

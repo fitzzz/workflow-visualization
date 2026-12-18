@@ -2,7 +2,7 @@
 
 # workflow-visualization
 
-`workflow-visualization` is an MIT-licensed, application-agnostic, offline-safe, zoomable workflow and hierarchy viewer package (`~44 KB` gzipped IIFE bundle, zero runtime dependencies).
+`workflow-visualization` is an MIT-licensed, application-agnostic, offline-safe, zoomable workflow and hierarchy viewer package (`<45 KB` gzipped IIFE bundle, zero runtime dependencies).
 
 ## Non-Negotiables
 

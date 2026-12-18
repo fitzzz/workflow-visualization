@@ -3,6 +3,13 @@ import type { SemanticChange, WorkflowDocumentV1, WorkflowNodeV1, WorkflowViewV1
 function stableNodeSignature(node: WorkflowNodeV1): string {
   return JSON.stringify({
     kind: node.kind,
+    presentation: node.presentation,
+    artwork: node.artwork,
+    caption: node.caption,
+    hue: node.hue,
+    schedule: node.schedule,
+    visual_key: node.visual_key,
+    target: node.drill_to?.target,
     zone_id: node.zone_id ?? null,
     actor: node.actor ?? null,
     tone: node.tone ?? null,

@@ -1,3 +1,5 @@
+import { artworkSize } from '../core/metrics.ts';
+import { ARTWORK_RE } from '../schema/validate.ts';
 import { isHandoff, zoneHeaderWidth } from '../core/text.ts';
 import type {
   CameraState,
@@ -21,6 +23,13 @@ const WIRE_COLORS = {
   blocked: 'var(--wv-tone-negative)',
   active: 'var(--wv-wire-active)',
 };
+
+export function element(className: string, text = '') {
+  const el = document.createElement('div');
+  el.className = className;
+  el.textContent = text;
+  return el;
+}
 
 function eyebrow(node: WorkflowNodeV1): string {
   if (node.standby) return 'STANDBY';
@@ -243,6 +252,11 @@ export function paintWorld(params: PaintWorldParams): void {
     }
   }
 
+  for (const { node } of scene.nodes) {
+    const hue = node.hue ?? (node.presentation === 'schedule' ? 'amber' : undefined);
+    if (hue) palettes.set(node.id, { 'data-hue': hue });
+  }
+
   // A fallback can be marked on the branch or its destination, including bus legs.
   const exceptions = new Set(scene.nodes.filter(({ node }) => node.tone === 'negative').map(({ id }) => id));
   const buses = new Map<string, { count: number; next: number; halos: SVGGElement }>();
@@ -337,8 +351,8 @@ export function paintWorld(params: PaintWorldParams): void {
 
     // Overlay edge pill
     if (edge.label) {
-      const pill = document.createElement('div');
-      pill.className = 'wv-edge-pill';
+      const pill = element('wv-edge-pill');
+      if (edge.kind === 'branch') pill.dataset.branch = '';
       if (hue) pill.setAttribute('data-hue', hue);
       pill.setAttribute('data-tone', liveEdge?.blocked ? 'negative' : exception ? 'exception' : edge.label.tone);
       if (isDimmed) pill.setAttribute('data-dimmed', 'true');
@@ -397,6 +411,9 @@ export function paintWorld(params: PaintWorldParams): void {
     btn.style.height = `${pn.rect.h}px`;
 
     const liveNode = live?.nodes?.[n.id];
+    const art = artworkSize(n);
+    const description = n.presentation === 'description';
+    if (n.presentation) btn.dataset.presentation = n.presentation;
     if (n.kind === 'decision') {
       const diamond = svgEl('svg', {
         class: 'wv-diamond', viewBox: '0 0 180 114', preserveAspectRatio: 'none', 'aria-hidden': 'true',
@@ -407,10 +424,8 @@ export function paintWorld(params: PaintWorldParams): void {
         'stroke-width': 1.35, 'vector-effect': 'non-scaling-stroke',
       }));
       btn.appendChild(diamond);
-    } else {
-      const cap = document.createElement('div');
-      cap.className = 'wv-node-eyebrow';
-      cap.textContent = exception ? 'EXCEPTION' : eyebrow(n);
+    } else if (!art && !description) {
+      const cap = element('wv-node-eyebrow', exception ? 'EXCEPTION' : eyebrow(n));
       // Keep one-click navigation on hubs while making the original details reachable.
       if (scene.view.layout === 'hub' && n.drill_to && n.id !== scene.view.center_node_id) {
         cap.title = 'Inspect details';
@@ -422,42 +437,45 @@ export function paintWorld(params: PaintWorldParams): void {
       btn.appendChild(cap);
     }
 
-    const head = document.createElement('div');
-    head.className = 'wv-node-head';
-
-    if (n.visual_key && renderNodeVisual) {
-      const visEl = document.createElement('div');
-      visEl.className = 'wv-node-visual';
-      const cleanup = renderNodeVisual(n, visEl);
-      if (typeof cleanup === 'function') visualCleanups.push(cleanup);
-      head.appendChild(visEl);
+    const head = element('wv-node-head');
+    if (art || (n.visual_key && renderNodeVisual) || n.artwork) {
+      const vis = element(art ? 'wv-art' : 'wv-node-visual');
+      vis.setAttribute('aria-hidden', 'true');
+      if (art) {
+        btn.setAttribute('data-art', '');
+        vis.style.width = vis.style.height = `${art}px`;
+        btn.append(vis);
+      } else head.append(vis);
+      if (n.presentation === 'schedule') {
+        vis.append(icon('M8 1a7 7 0 1 0 0 14A7 7 0 1 0 8 1M8 4v4l3 2'));
+        btn.setAttribute('aria-pressed', 'false');
+      } else if (typeof n.artwork === 'string' && ARTWORK_RE.test(n.artwork)) {
+        const img = new Image();
+        img.alt = '';
+        img.src = n.artwork;
+        vis.append(img);
+      } else {
+        const cleanup = renderNodeVisual?.(n, vis);
+        if (typeof cleanup === 'function') visualCleanups.push(cleanup);
+        if (art && !vis.hasChildNodes()) vis.textContent = n.label[0];
+      }
     }
 
-    const labelEl = document.createElement('div');
-    labelEl.className = 'wv-node-label';
-    labelEl.textContent = n.label;
-    head.appendChild(labelEl);
-    if (handoff) {
-      const arrow = document.createElement('span');
-      arrow.className = 'wv-node-arrow';
+    head.append(element('wv-node-label', n.label));
+    if (art && n.presentation !== 'schedule' && n.caption) head.append(element('wv-caption', n.caption));
+    if (!art && !description && handoff) {
+      const arrow = element('wv-node-arrow', '↗');
       arrow.setAttribute('aria-hidden', 'true');
-      arrow.textContent = '↗';
-      head.appendChild(arrow);
+      head.append(arrow);
     }
-    if (n.schedule) {
+    if (!art && !description && n.schedule) {
       head.classList.add('wv-node-title-row');
-      const schedEl = document.createElement('span');
-      schedEl.className = 'wv-node-schedule';
-      schedEl.textContent = n.schedule;
-      head.appendChild(schedEl);
+      head.append(element('wv-node-schedule', n.schedule));
     }
-    btn.appendChild(head);
-
-    if (n.kind === 'ensemble' && n.members?.length) {
-      const row = document.createElement('div');
-      row.className = 'wv-ensemble-row';
-      row.textContent = n.members.join(' + ');
-      btn.appendChild(row);
+    btn.append(head);
+    if (description && n.summary) btn.append(element('wv-caption', n.summary));
+    if (!art && !description && n.kind === 'ensemble' && n.members?.length) {
+      btn.append(element('wv-ensemble-row', n.members.join(' + ')));
     }
 
     // Live status dot
@@ -479,8 +497,7 @@ export function paintWorld(params: PaintWorldParams): void {
 
   // 5. Docked guards boxes under triggers
   for (const g of scene.guards) {
-    const box = document.createElement('div');
-    box.className = 'wv-guard-box';
+    const box = element('wv-guard-box');
     box.setAttribute('role', 'button');
     box.setAttribute('tabindex', '0');
     box.style.left = `${g.rect.x}px`;
@@ -488,9 +505,7 @@ export function paintWorld(params: PaintWorldParams): void {
     box.style.width = `${g.rect.w}px`;
     box.style.minHeight = `${g.rect.h}px`;
 
-    const title = document.createElement('div');
-    title.className = 'wv-guard-title';
-    title.textContent = `${g.label} (${g.items.length})`;
+    const title = element('wv-guard-title', `${g.label} (${g.items.length})`);
     box.appendChild(title);
 
     const ul = document.createElement('ul');
@@ -514,8 +529,7 @@ export function paintWorld(params: PaintWorldParams): void {
 
   // 6. Zone-scoped strips (e.g., continuous human control strip)
   for (const ps of scene.strips) {
-    const el = document.createElement('div');
-    el.className = 'wv-world-strip';
+    const el = element('wv-world-strip');
     el.setAttribute('role', 'button');
     el.setAttribute('tabindex', '0');
     el.setAttribute('data-kind', ps.strip.kind);
@@ -526,14 +540,10 @@ export function paintWorld(params: PaintWorldParams): void {
     el.style.minHeight = `${ps.rect.h}px`;
 
     const left = document.createElement('div');
-    const lbl = document.createElement('div');
-    lbl.className = 'wv-world-strip-label';
-    lbl.textContent = ps.strip.label;
+    const lbl = element('wv-world-strip-label', ps.strip.label);
     left.appendChild(lbl);
     if (ps.strip.summary) {
-      const sub = document.createElement('div');
-      sub.className = 'wv-world-strip-sub';
-      sub.textContent = ps.strip.summary;
+      const sub = element('wv-world-strip-sub', ps.strip.summary);
       left.appendChild(sub);
     }
     el.appendChild(left);
@@ -581,8 +591,7 @@ export function renderToolbar(p: ToolbarRenderParams): void {
   const { toolbar, doc, scene, stack } = p;
   toolbar.textContent = '';
 
-  const left = document.createElement('div');
-  left.className = 'wv-toolbar-left';
+  const left = element('wv-toolbar-left');
 
   if (p.showBreadcrumbs) {
     const nav = document.createElement('nav');
@@ -615,8 +624,7 @@ export function renderToolbar(p: ToolbarRenderParams): void {
   }
 
   if (doc.status || doc.cadence) {
-    const meta = document.createElement('div');
-    meta.className = 'wv-doc-meta';
+    const meta = element('wv-doc-meta');
     if (doc.status) {
       const pill = document.createElement('span');
       pill.className = 'wv-status-pill';
@@ -637,8 +645,7 @@ export function renderToolbar(p: ToolbarRenderParams): void {
   }
 
   if (doc.tabs && doc.tabs.length > 1) {
-    const tabs = document.createElement('div');
-    tabs.className = 'wv-tabs';
+    const tabs = element('wv-tabs');
     tabs.setAttribute('role', 'tablist');
     for (const tab of doc.tabs) {
       const btn = document.createElement('button');
@@ -653,113 +660,56 @@ export function renderToolbar(p: ToolbarRenderParams): void {
     left.appendChild(tabs);
   }
 
-  const right = document.createElement('div');
-  right.className = 'wv-toolbar-right';
+  const right = element('wv-toolbar-right');
 
-  // Zoom controls
-  const zoomGroup = document.createElement('div');
-  zoomGroup.className = 'wv-btn-group';
-
-  const zOut = document.createElement('button');
-  zOut.type = 'button';
-  zOut.className = 'wv-btn';
-  zOut.setAttribute('aria-label', 'Zoom out');
-  zOut.appendChild(icon('M2.5 8h11'));
-  zOut.addEventListener('click', p.onZoomOut);
-
-  const zRead = document.createElement('button');
-  zRead.type = 'button';
-  zRead.className = 'wv-btn wv-zoom-readout';
-  zRead.setAttribute('data-wv-zoom-readout', '');
-  zRead.setAttribute('aria-label', 'Reset zoom to fit');
-  zRead.textContent = `${Math.round(p.camera.scale * 100)}%`;
-  zRead.addEventListener('click', p.onFit);
-
-  const zIn = document.createElement('button');
-  zIn.type = 'button';
-  zIn.className = 'wv-btn';
-  zIn.setAttribute('aria-label', 'Zoom in');
-  zIn.appendChild(icon('M2.5 8h11M8 2.5v11'));
-  zIn.addEventListener('click', p.onZoomIn);
-
-  const fitBtn = document.createElement('button');
-  fitBtn.type = 'button';
-  fitBtn.className = 'wv-btn';
-  fitBtn.setAttribute('aria-label', 'Fit');
-  fitBtn.title = 'Fit to canvas';
-  fitBtn.appendChild(icon('M2.5 6V2.5H6m4 0h3.5V6m0 4v3.5H10m-4 0H2.5V10'));
-  fitBtn.addEventListener('click', p.onFit);
-
-  zoomGroup.appendChild(zOut);
-  zoomGroup.appendChild(zRead);
-  zoomGroup.appendChild(zIn);
-  right.append(zoomGroup, fitBtn);
-
-  // Compact tools use line icons to keep the entire zoom group visible.
-  const setToolLabel = (button: HTMLButtonElement, label: string, path: string) => {
-    if (scene.sizeClass === 'compact') {
-      button.setAttribute('aria-label', label);
-      button.title = label;
-      button.appendChild(icon(path));
-    } else {
-      button.textContent = label;
-    }
+  const tool = (label: string, action: () => void, path?: string, alwaysIcon = false) => {
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className = 'wv-btn';
+    btn.addEventListener('click', action);
+    if (path && (alwaysIcon || scene.sizeClass === 'compact')) {
+      btn.setAttribute('aria-label', label);
+      btn.title = label;
+      btn.append(icon(path));
+    } else btn.textContent = label;
+    return btn;
   };
 
-  if (scene.view.intersections && scene.view.intersections.length > 0) {
-    const ixBtn = document.createElement('button');
-    ixBtn.type = 'button';
-    ixBtn.className = 'wv-btn';
-    ixBtn.setAttribute('aria-pressed', p.showIntersections ? 'true' : 'false');
-    ixBtn.textContent = 'Intersections';
-    ixBtn.addEventListener('click', p.onToggleIntersections);
-    right.appendChild(ixBtn);
-  }
+  const zoomGroup = element('wv-btn-group');
+  const zRead = tool(`${Math.round(p.camera.scale * 100)}%`, p.onFit);
+  zRead.classList.add('wv-zoom-readout');
+  zRead.setAttribute('data-wv-zoom-readout', '');
+  zRead.setAttribute('aria-label', 'Reset zoom to fit');
+  zoomGroup.append(
+    tool('Zoom out', p.onZoomOut, 'M2.5 8h11', true),
+    zRead,
+    tool('Zoom in', p.onZoomIn, 'M2.5 8h11M8 2.5v11', true)
+  );
+  const fit = tool('Fit', p.onFit, 'M2.5 6V2.5H6m4 0h3.5V6m0 4v3.5H10m-4 0H2.5V10', true);
+  fit.title = 'Fit to canvas';
+  right.append(zoomGroup, fit);
 
-  if (scene.view.layout === 'flow') {
-    const trBtn = document.createElement('button');
-    trBtn.type = 'button';
-    trBtn.className = 'wv-btn';
-    trBtn.setAttribute('aria-pressed', p.traceActive ? 'true' : 'false');
-    trBtn.textContent = 'Trace';
-    trBtn.addEventListener('click', p.onToggleTrace);
-    right.appendChild(trBtn);
-  }
-
-  if (scene.view.examples && scene.view.examples.length > 0) {
-    const exBtn = document.createElement('button');
-    exBtn.type = 'button';
-    exBtn.className = 'wv-btn';
+  const toggle = (button: HTMLButtonElement, pressed: boolean) => {
+    button.setAttribute('aria-pressed', String(pressed));
+    right.append(button);
+  };
+  if (scene.view.intersections?.length) toggle(tool('Intersections', p.onToggleIntersections), p.showIntersections);
+  if (scene.view.layout === 'flow') toggle(tool('Trace', p.onToggleTrace), p.traceActive);
+  if (scene.view.examples?.length) {
+    const exBtn = tool(
+      p.activeExampleId ? 'Stop example' : 'Show example',
+      () => p.onPlayExample(p.activeExampleId ? null : scene.view.examples![0].id),
+      p.activeExampleId ? 'M3 3h10v10H3Z' : 'M4 2.5 13 8l-9 5.5Z'
+    );
     exBtn.setAttribute('data-wv-example-btn', '');
-    exBtn.setAttribute('aria-pressed', p.activeExampleId ? 'true' : 'false');
-    setToolLabel(exBtn, p.activeExampleId ? 'Stop example' : 'Show example',
-      p.activeExampleId ? 'M3 3h10v10H3Z' : 'M4 2.5 13 8l-9 5.5Z');
-    exBtn.addEventListener('click', () => {
-      if (p.activeExampleId) p.onPlayExample(null);
-      else p.onPlayExample(scene.view.examples![0].id);
-    });
-    right.appendChild(exBtn);
+    toggle(exBtn, !!p.activeExampleId);
   }
-
   if (p.hasSplitPanel) {
-    const panBtn = document.createElement('button');
-    panBtn.type = 'button';
-    panBtn.className = 'wv-btn';
-    setToolLabel(panBtn, p.panelExpanded ? 'Expand canvas' : 'Show panel',
-      p.panelExpanded ? 'M2 7V2h5m2 12h5V9M2 2l4 4m8 8-4-4' : 'M2 2h12v12H2ZM2 9h12');
-    panBtn.addEventListener('click', p.onTogglePanel);
-    right.appendChild(panBtn);
+    right.append(tool(p.panelExpanded ? 'Expand canvas' : 'Show panel', p.onTogglePanel,
+      p.panelExpanded ? 'M2 7V2h5m2 12h5V9M2 2l4 4m8 8-4-4' : 'M2 2h12v12H2ZM2 9h12'));
   }
-
-  const printBtn = document.createElement('button');
-  printBtn.type = 'button';
-  printBtn.className = 'wv-btn';
-  setToolLabel(printBtn, 'Print', 'M4 5V2h8v3M4 11H1.5V5h13v6H12M4 9h8v5H4ZM12 7h.25');
-  printBtn.addEventListener('click', p.onPrint);
-  right.appendChild(printBtn);
-
-  toolbar.appendChild(left);
-  toolbar.appendChild(right);
+  right.append(tool('Print', p.onPrint, 'M4 5V2h8v3M4 11H1.5V5h13v6H12M4 9h8v5H4ZM12 7h.25'));
+  toolbar.append(left, right);
 }
 
 export function renderBottomRail(params: {
@@ -779,8 +729,7 @@ export function renderBottomRail(params: {
   const controlStrips = scene.globalStrips.filter((s) => s.kind === 'control');
 
   for (const st of controlStrips) {
-    const bar = document.createElement('div');
-    bar.className = 'wv-notice-footer';
+    const bar = element('wv-notice-footer');
     const lbl = document.createElement('strong');
     lbl.textContent = st.label;
     bar.appendChild(lbl);
@@ -794,8 +743,7 @@ export function renderBottomRail(params: {
   }
 
   for (const st of safetyStrips) {
-    const rail = document.createElement('div');
-    rail.className = 'wv-safety-rail';
+    const rail = element('wv-safety-rail');
     rail.setAttribute('data-wv-safety-rail', st.id);
 
     const title = document.createElement('span');
@@ -826,12 +774,10 @@ export function renderBottomRail(params: {
   const hasInternal = scene.nodes.some((n) => n.node.kind === 'step');
 
   if (showLegend || noticeStrips.length > 0) {
-    const foot = document.createElement('div');
-    foot.className = 'wv-notice-footer';
+    const foot = element('wv-notice-footer');
 
     if (showLegend) {
-      const leg = document.createElement('div');
-      leg.className = 'wv-legend';
+      const leg = element('wv-legend');
       const addItem = (kind: string, label: string) => {
         const it = document.createElement('span');
         it.className = 'wv-legend-item';
@@ -883,7 +829,7 @@ export function renderInspector(params: {
   resolveRef?: MountOptions['resolveRef'];
   renderDetailExtras?: NonNullable<MountOptions['slots']>['renderDetailExtras'];
   onClose: () => void;
-  onDrill: (target: string, viewId?: string, focusNodeId?: string) => void;
+  onDrill: (node: WorkflowNodeV1) => void;
   onTrace: (nodeId: string) => void;
   onOpenRef: (ref: string, nodeId?: string) => void;
 }): void {
@@ -895,17 +841,13 @@ export function renderInspector(params: {
   }
 
   container.style.display = 'flex';
-  const head = document.createElement('div');
-  head.className = 'wv-inspector-head';
+  const head = element('wv-inspector-head');
 
   const headLeft = document.createElement('div');
-  const title = document.createElement('div');
-  title.className = 'wv-inspector-title';
-  title.textContent = payload.title;
+  const title = element('wv-inspector-title', payload.title);
   headLeft.appendChild(title);
 
-  const meta = document.createElement('div');
-  meta.className = 'wv-inspector-meta';
+  const meta = element('wv-inspector-meta');
   const badges = [...(payload.badges ?? [])];
   const node = payload.node;
   if (node) {
@@ -946,169 +888,56 @@ export function renderInspector(params: {
     container.appendChild(p);
   }
 
+  const section = (heading?: string) => {
+    const sec = element('wv-inspector-section');
+    if (heading) sec.append(element('wv-inspector-heading', heading));
+    container.append(sec);
+    return sec;
+  };
+
+  const facts = (rows: { label: string; value?: string }[], heading?: string) => {
+    const grid = element('wv-facts-grid');
+    for (const { label, value } of rows) {
+      if (value) grid.append(element('wv-fact-label', label), element('wv-fact-value', value));
+    }
+    section(heading).append(grid);
+  };
   if (payload.safetyItem) {
-    const sec = document.createElement('div');
-    sec.className = 'wv-inspector-section';
-    const grid = document.createElement('div');
-    grid.className = 'wv-facts-grid';
-    if (payload.safetyItem.trigger) {
-      const l = document.createElement('span');
-      l.className = 'wv-fact-label';
-      l.textContent = 'Trigger';
-      const v = document.createElement('span');
-      v.className = 'wv-fact-value';
-      v.textContent = payload.safetyItem.trigger;
-      grid.appendChild(l);
-      grid.appendChild(v);
-    }
-    if (payload.safetyItem.recovery) {
-      const l = document.createElement('span');
-      l.className = 'wv-fact-label';
-      l.textContent = 'Recovery';
-      const v = document.createElement('span');
-      v.className = 'wv-fact-value';
-      v.textContent = payload.safetyItem.recovery;
-      grid.appendChild(l);
-      grid.appendChild(v);
-    }
-    sec.appendChild(grid);
-    container.appendChild(sec);
+    facts([
+      { label: 'Trigger', value: payload.safetyItem.trigger },
+      { label: 'Recovery', value: payload.safetyItem.recovery },
+    ]);
   }
-
-  if (payload.node?.change_mark) {
-    const sec = document.createElement('div');
-    sec.className = 'wv-inspector-section';
-    const h = document.createElement('div');
-    h.className = 'wv-inspector-heading';
-    h.textContent = `Plan Change (${payload.node.change_mark.kind})`;
-    const txt = document.createElement('div');
-    txt.textContent = payload.node.change_mark.explanation;
-    sec.appendChild(h);
-    sec.appendChild(txt);
-    container.appendChild(sec);
+  if (node?.change_mark) {
+    section(`Plan Change (${node.change_mark.kind})`).append(element('', node.change_mark.explanation));
   }
-
-  if (payload.node?.inline_fallback || detail?.fallback) {
-    const sec = document.createElement('div');
-    sec.className = 'wv-inspector-section';
-    const h = document.createElement('div');
-    h.className = 'wv-inspector-heading';
-    h.textContent = 'Backup Plan';
-    sec.appendChild(h);
-    const inline = node?.inline_fallback;
+  const inline = node?.inline_fallback;
+  if (inline || detail?.fallback) {
+    const sec = section('Backup Plan');
     for (const fallback of new Set([inline && `${inline.label}: ${inline.summary}`, detail?.fallback])) {
-      if (!fallback) continue;
-      const txt = document.createElement('div');
-      txt.textContent = fallback;
-      sec.appendChild(txt);
+      if (fallback) sec.append(element('', fallback));
     }
-    container.appendChild(sec);
   }
 
-  if (detail?.bullets && detail.bullets.length > 0) {
-    const sec = document.createElement('div');
-    sec.className = 'wv-inspector-section';
-    const h = document.createElement('div');
-    h.className = 'wv-inspector-heading';
-    h.textContent = 'How It Runs';
+  const list = (heading: string, items?: string[], mono = false) => {
+    if (!items?.length) return;
     const ul = document.createElement('ul');
     ul.className = 'wv-inspector-list';
-    for (const b of detail.bullets) {
+    for (const text of items) {
       const li = document.createElement('li');
-      li.textContent = b;
-      ul.appendChild(li);
+      if (mono) li.style.font = '500 var(--wv-fs-body)/1.38 var(--wv-font-mono)';
+      li.textContent = text;
+      ul.append(li);
     }
-    sec.appendChild(h);
-    sec.appendChild(ul);
-    container.appendChild(sec);
-  }
+    section(heading).append(ul);
+  };
+  list('How It Runs', detail?.bullets);
+  list('Rules Evaluated', detail?.rules?.map(r => r.binds ? `${r.label} (${r.binds})` : r.label));
+  list('Effects & Writes', detail?.effects);
+  if (detail?.facts?.length) facts(detail.facts, 'Facts');
+  list('Code Anchors', detail?.source?.map(s => s.symbol ? `${s.path} :: ${s.symbol}` : s.path), true);
 
-  if (detail?.rules && detail.rules.length > 0) {
-    const sec = document.createElement('div');
-    sec.className = 'wv-inspector-section';
-    const h = document.createElement('div');
-    h.className = 'wv-inspector-heading';
-    h.textContent = 'Rules Evaluated';
-    const ul = document.createElement('ul');
-    ul.className = 'wv-inspector-list';
-    for (const r of detail.rules) {
-      const li = document.createElement('li');
-      li.textContent = r.binds ? `${r.label} (${r.binds})` : r.label;
-      ul.appendChild(li);
-    }
-    sec.appendChild(h);
-    sec.appendChild(ul);
-    container.appendChild(sec);
-  }
-
-  if (detail?.effects && detail.effects.length > 0) {
-    const sec = document.createElement('div');
-    sec.className = 'wv-inspector-section';
-    const h = document.createElement('div');
-    h.className = 'wv-inspector-heading';
-    h.textContent = 'Effects & Writes';
-    const ul = document.createElement('ul');
-    ul.className = 'wv-inspector-list';
-    for (const ef of detail.effects) {
-      const li = document.createElement('li');
-      li.textContent = ef;
-      ul.appendChild(li);
-    }
-    sec.appendChild(h);
-    sec.appendChild(ul);
-    container.appendChild(sec);
-  }
-
-  if (detail?.facts && detail.facts.length > 0) {
-    const sec = document.createElement('div');
-    sec.className = 'wv-inspector-section';
-    const h = document.createElement('div');
-    h.className = 'wv-inspector-heading';
-    h.textContent = 'Facts';
-    const grid = document.createElement('div');
-    grid.className = 'wv-facts-grid';
-    for (const f of detail.facts) {
-      const fl = document.createElement('span');
-      fl.className = 'wv-fact-label';
-      fl.textContent = f.label;
-      const fv = document.createElement('span');
-      fv.className = 'wv-fact-value';
-      fv.textContent = f.value;
-      grid.appendChild(fl);
-      grid.appendChild(fv);
-    }
-    sec.appendChild(h);
-    sec.appendChild(grid);
-    container.appendChild(sec);
-  }
-
-  if (detail?.source && detail.source.length > 0) {
-    const sec = document.createElement('div');
-    sec.className = 'wv-inspector-section';
-    const h = document.createElement('div');
-    h.className = 'wv-inspector-heading';
-    h.textContent = 'Code Anchors';
-    const ul = document.createElement('ul');
-    ul.className = 'wv-inspector-list';
-    for (const s of detail.source) {
-      const li = document.createElement('li');
-      li.style.fontFamily = 'var(--wv-font-mono)';
-      li.style.fontSize = 'var(--wv-fs-body)';
-      li.style.fontWeight = '500';
-      li.textContent = s.symbol ? `${s.path} :: ${s.symbol}` : s.path;
-      ul.appendChild(li);
-    }
-    sec.appendChild(h);
-    sec.appendChild(ul);
-    container.appendChild(sec);
-  }
-
-  if (detail?.links && detail.links.length > 0) {
-    const sec = document.createElement('div');
-    sec.className = 'wv-inspector-section';
-    const h = document.createElement('div');
-    h.className = 'wv-inspector-heading';
-    h.textContent = 'References';
+  if (detail?.links?.length) {
     const row = document.createElement('div');
     row.style.display = 'flex';
     row.style.flexWrap = 'wrap';
@@ -1122,31 +951,24 @@ export function renderInspector(params: {
       btn.addEventListener('click', () => params.onOpenRef(lnk.ref, payload.node?.id));
       row.appendChild(btn);
     }
-    sec.appendChild(h);
-    sec.appendChild(row);
-    container.appendChild(sec);
+    section('References').append(row);
   }
 
   if (payload.node && params.renderDetailExtras) {
-    const extras = document.createElement('div');
-    extras.className = 'wv-inspector-section';
+    const extras = element('wv-inspector-section');
     params.renderDetailExtras(payload.node, extras);
     if (extras.childNodes.length > 0) container.appendChild(extras);
   }
 
   // Action buttons
-  const actions = document.createElement('div');
-  actions.className = 'wv-inspector-actions';
+  const actions = element('wv-inspector-actions');
 
   if (payload.node?.drill_to) {
     const drillBtn = document.createElement('button');
     drillBtn.type = 'button';
     drillBtn.className = 'wv-btn wv-btn-primary';
     drillBtn.textContent = 'Open Workflow';
-    drillBtn.addEventListener('click', () => {
-      const d = payload.node!.drill_to!;
-      params.onDrill(d.target, d.view_id, d.focus_node_id);
-    });
+    drillBtn.addEventListener('click', () => params.onDrill(payload.node!));
     actions.appendChild(drillBtn);
   }
 

@@ -1,6 +1,6 @@
 # workflow-visualization
 
-Application-agnostic, offline-safe, zoomable workflow and hierarchy viewer package (`~44 KB` gzipped IIFE bundle, zero runtime dependencies, React + custom element + WKWebView bridge).
+Application-agnostic, offline-safe, zoomable workflow and hierarchy viewer package (`<45 KB` gzipped IIFE bundle, zero runtime dependencies, React + custom element + WKWebView bridge).
 
 Authors and agents write **coordinate-free semantic JSON** (`workflow.v1`). The deterministic layout kernel and orthogonal router compute zero-overlap geometry (`wiresThroughNodes === 0`) across desktop (`1440px`+) and mobile (`390px`) automatically.
 
@@ -52,6 +52,24 @@ Four-tier horizontal architecture (`layout: "tiers"`, `direction: "LR"`) combini
 
 ![Real-Time Payments Layered Architecture](examples/screenshots/06-payments-architecture-tiers.png)
 
+### 8. Illustrated Observatory Map
+
+[Observatory Network JSON](examples/08-observatory-map.json) connects eleven groups to a central hub. Open Dispatch to see the observation workflow or Archive to see the system architecture.
+
+![Illustrated Observatory Network](examples/screenshots/08-observatory-map.png)
+
+### 9. Schedules and Linked Workflows
+
+[Observation Window JSON](examples/09-observation-window.json) combines two timers and a linked caller. Hover over an item to read its explanation, click a clock to pin it, or follow Field Stations to its destination.
+
+![Observation Window with Two Schedules and a Linked Caller](examples/screenshots/09-observation-window.png)
+
+### 10. Four-Layer Architecture
+
+[Observatory Architecture JSON](examples/10-observatory-architecture.json) uses centered columns, short descriptions and strong borders for the two control points. Dotted routes carry results to read-only reviewers.
+
+![Observatory Architecture with Four Layers](examples/screenshots/10-observatory-architecture.png)
+
 ---
 
 ## Highlights
@@ -64,6 +82,34 @@ Four-tier horizontal architecture (`layout: "tiers"`, `direction: "LR"`) combini
 - **Focal zones** default to sapphire with `surface: "focal"`. Set `hue` to `sapphire`, `indigo`, `emerald`, `burgundy`, `amber`, `slate` or `obsidian`. The first six adapt to light and dark themes. Obsidian stays dark.
 - **Workflow layouts** include swimlanes, labeled manifolds, collectors, routine schedules, ensembles and external boundaries. Safety strips, trace playback and KPI panels keep operational details within reach.
 - **Legacy diagram adapter:** Lossless `fromPlanDiagramV1` / `toPlanDiagramV1` conversion with `data-note-anchor` parity.
+
+## Optional Node Presentations
+
+Omit `presentation` for the standard centered card. Combine presentation with a semantic `kind` so the graph keeps its routing, reachability and navigation behavior. Use Title Case for display names and branch labels. The viewer preserves acronyms, times and authored case.
+
+| Node `presentation` | Suggested `kind` | What appears on the canvas |
+| --- | --- | --- |
+| `illustration` | `hub`, `group`, `unit` | Artwork above a nameplate. An optional `caption` appears after a divider. |
+| `schedule` | `trigger` | Clock and one-line time or cadence in `label`. Use `caption` for the source name in the pinned preview. |
+| `link` | `trigger` for a caller, `portal` for a handoff | Artwork, the caller or destination name in `label`, and its workflow name in `caption`. |
+| `incoming` | `trigger` | White entry card with an explanation-only preview. Connect each external source to it with an ordinary edge. |
+| `description` | `step` | Left-aligned title and short `summary`. A `tiers` view with descriptive nodes centers its columns vertically. |
+
+```json
+{
+  "id": "morning",
+  "kind": "trigger",
+  "presentation": "schedule",
+  "label": "5:30 AM ET",
+  "caption": "Morning Forecast",
+  "detail": { "summary": "Check conditions at the start of the morning shift." }
+}
+```
+
+- **Images and icons** can travel inside the JSON as `artwork`, a base64 PNG or SVG image data URI. The renderer uses an image element. For local host assets, supply `visual_key` and fill the element passed to `slots.renderNodeVisual(node, el)`. Return a cleanup function for animated artwork. An initial fills an empty illustration slot. Set `hue` to a zone palette name to tint the node and its connections.
+- **Previews** use `detail.summary` or `summary`. Hover or focus a node and move into the preview to select text. Press Tab to enter a destination action. Click or tap a clock to pin it. Click outside or press Escape to dismiss. Standard cards still open the full Inspector.
+- **Destinations** use `drill_to.target`, such as `observatory-map#field-stations`. A catalog match navigates and calls `onNavigate`. An unresolved reference calls `onOpenRef({ ref, nodeId })` when supplied. The custom element emits `wv-open-ref` and the native bridge emits `openRef`. Standalone HTML can navigate within its embedded document.
+- **Canvas layout** keeps the 16px grid fixed and fits content at up to 100%. Linked multi-source flows switch from columns to rows on compact screens. Views with explicit presentations omit the automatic legend by default. Set `showLegend: true` to restore it. Safety strips appear only when authored.
 
 ## Quick Start
 
@@ -100,7 +146,7 @@ Serve the repository over any local static HTTP server (for example `python3 -m 
 - `npm test`: Runs Node unit tests across schema validation, deterministic layout/routing, legacy plan adapter, and trace/diff logic.
 - `npm run examples:screenshots` renders every workflow in `examples/*.json` at a 1720px viewport width and 100% canvas zoom. Each PNG is 1720px wide and uses the same [six type tokens](.ai/rules/ui-design-language.md#locked-even-integer-type-scale).
 - `npm run verify:agnosticism`: Enforces core domain agnosticism, zero network calls in `src/`/`styles/`, zero U+2014 em dashes, and `<= 45 KB` gzipped IIFE bundle size.
-- `npm run verify:chromium` checks standalone HTML export, typography, frame and card bounds, semantic colors, wire geometry, animated marker positions, motion preferences and interactions in `examples/index.html` at `1440x900` and `390x844`.
+- `npm run verify:chromium` checks standalone HTML export, typography, frame and card bounds, semantic colors, wire geometry, animated marker positions, motion preferences, illustrated ports across resize, selectable previews, pinned schedules and navigation in `examples/index.html` at `1440x900` and `390x844`.
 - `npm run docs:build`: Regenerates [AGENTS.md](AGENTS.md) and [.ai/rules/index.md](.ai/rules/index.md).
 - `npm run docs:check`: Validates autonomous repository marker, front matter, symlinks, link integrity, and README freshness.
 - `npm run verify`: Runs every verification gate in sequence.

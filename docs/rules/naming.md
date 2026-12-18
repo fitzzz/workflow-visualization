@@ -34,6 +34,7 @@ Keep domain language consistent across JSON Schema (`schemas/workflow-graph.v1.s
 | `WorkflowEdgeV1` | Value Object | Directed semantic connection (`flow`, `branch`, `handoff`, `fallback`, `return`, `loop`, `relation`) | Link, Wire, Connector |
 | `WorkflowBusV1` | Value Object | Shared multi-target trunk (`splitter`, `collector`, `outcome-bar`, `manifold`) | Fanout, JoinBar |
 | `WorkflowIntersectionV1` | Value Object | Cross-team or cross-document portal link (`inbound`, `outbound`, `bidirectional`) | Bridge, PortalEdge |
+| `NodePresentation` | Value Object | Optional node `presentation` selects `illustration`, `schedule`, `link`, `incoming` or `description`. Use `artwork` for embedded image data, `visual_key` for a local slot and `caption` for supporting text. | NodeStyle, Template |
 | `WorkflowPanelV1` | Value Object | Declarative bottom split-view KPI, control, and limit dashboard slot | Footer, Drawer, MetricsBar |
 | `Scene` | Value Object | Deterministic placed geometry (`nodes`, `zones`, `edges`, `buses`, `portals`, `bounds`) produced by `layoutView` | LayoutResult, Frame |
 | `mountWorkflowViewer` | Command | Mounts an interactive viewer controller onto a host DOM element | initViewer, createCanvas |

@@ -154,6 +154,8 @@ export interface WorkflowZoneV1 {
   order?: number;
 }
 
+export type NodePresentation = 'illustration' | 'schedule' | 'link' | 'incoming' | 'description';
+
 export interface WorkflowNodeV1 {
   id: string;
   was?: string[];
@@ -169,6 +171,12 @@ export interface WorkflowNodeV1 {
   schedule?: string;
   badges?: string[];
   visual_key?: string;
+  presentation?: NodePresentation;
+  /** Local image data, rendered only in an inert image element. */
+  artwork?: string;
+  /** Nameplate suffix or the linked workflow title. */
+  caption?: string;
+  hue?: ZoneHue;
   members?: string[];
   quorum?: QuorumMode;
   inline_fallback?: NodeInlineFallbackV1;

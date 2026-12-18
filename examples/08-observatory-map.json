@@ -1,0 +1,206 @@
+{
+  "schema_version": "workflow.v1",
+  "id": "observatory-map",
+  "title": "Observatory Network",
+  "root_view": "network",
+  "views": {
+    "network": {
+      "id": "network",
+      "title": "Observatory Network",
+      "layout": "hub",
+      "center_node_id": "meridian",
+      "nodes": [
+        {
+          "id": "meridian",
+          "kind": "hub",
+          "label": "Meridian",
+          "summary": "Coordinates every observation from first light to publication.",
+          "presentation": "illustration",
+          "artwork": "data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAxMDAgMTAwIj48ZGVmcz48cmFkaWFsR3JhZGllbnQgaWQ9ImEiIGN4PSIuMzIiIGN5PSIuMTkiIHI9Ii43NiI+PHN0b3Agc3RvcC1jb2xvcj0iIzg0ZjVmZiIvPjxzdG9wIG9mZnNldD0iLjQ0IiBzdG9wLWNvbG9yPSIjMTI4YWRlIi8+PHN0b3Agb2Zmc2V0PSIxIiBzdG9wLWNvbG9yPSIjMTIzNDY5Ii8+PC9yYWRpYWxHcmFkaWVudD48bGluZWFyR3JhZGllbnQgaWQ9ImIiIHgyPSIxIiB5Mj0iMSI+PHN0b3Agc3RvcC1jb2xvcj0iIzg0ZjVmZiIvPjxzdG9wIG9mZnNldD0iLjM4IiBzdG9wLWNvbG9yPSIjMTI4YWRlIi8+PHN0b3Agb2Zmc2V0PSIuNTYiIHN0b3AtY29sb3I9IndoaXRlIi8+PHN0b3Agb2Zmc2V0PSIxIiBzdG9wLWNvbG9yPSIjMTIzNDY5Ii8+PC9saW5lYXJHcmFkaWVudD48L2RlZnM+PGNpcmNsZSBjeD0iNTAiIGN5PSI1MCIgcj0iNDgiIGZpbGw9InVybCgjYSkiIHN0cm9rZT0iIzEyMzQ2OSIvPjxjaXJjbGUgY3g9IjUwIiBjeT0iNTAiIHI9IjQ0IiBmaWxsPSJub25lIiBzdHJva2U9InVybCgjYikiIHN0cm9rZS13aWR0aD0iNCIvPjxwYXRoIHRyYW5zZm9ybT0icm90YXRlKDAgNTAgNTApIiBkPSJNNTAgNXY1IiBzdHJva2U9IiM4NGY1ZmYiIHN0cm9rZS13aWR0aD0iMS41Ii8+PHBhdGggdHJhbnNmb3JtPSJyb3RhdGUoMTAgNTAgNTApIiBkPSJNNTAgNXYyIiBzdHJva2U9IiM4NGY1ZmYiIHN0cm9rZS13aWR0aD0iMS41Ii8+PHBhdGggdHJhbnNmb3JtPSJyb3RhdGUoMjAgNTAgNTApIiBkPSJNNTAgNXYyIiBzdHJva2U9IiM4NGY1ZmYiIHN0cm9rZS13aWR0aD0iMS41Ii8+PHBhdGggdHJhbnNmb3JtPSJyb3RhdGUoMzAgNTAgNTApIiBkPSJNNTAgNXY1IiBzdHJva2U9IiM4NGY1ZmYiIHN0cm9rZS13aWR0aD0iMS41Ii8+PHBhdGggdHJhbnNmb3JtPSJyb3RhdGUoNDAgNTAgNTApIiBkPSJNNTAgNXYyIiBzdHJva2U9IiM4NGY1ZmYiIHN0cm9rZS13aWR0aD0iMS41Ii8+PHBhdGggdHJhbnNmb3JtPSJyb3RhdGUoNTAgNTAgNTApIiBkPSJNNTAgNXYyIiBzdHJva2U9IiM4NGY1ZmYiIHN0cm9rZS13aWR0aD0iMS41Ii8+PHBhdGggdHJhbnNmb3JtPSJyb3RhdGUoNjAgNTAgNTApIiBkPSJNNTAgNXY1IiBzdHJva2U9IiM4NGY1ZmYiIHN0cm9rZS13aWR0aD0iMS41Ii8+PHBhdGggdHJhbnNmb3JtPSJyb3RhdGUoNzAgNTAgNTApIiBkPSJNNTAgNXYyIiBzdHJva2U9IiM4NGY1ZmYiIHN0cm9rZS13aWR0aD0iMS41Ii8+PHBhdGggdHJhbnNmb3JtPSJyb3RhdGUoODAgNTAgNTApIiBkPSJNNTAgNXYyIiBzdHJva2U9IiM4NGY1ZmYiIHN0cm9rZS13aWR0aD0iMS41Ii8+PHBhdGggdHJhbnNmb3JtPSJyb3RhdGUoOTAgNTAgNTApIiBkPSJNNTAgNXY1IiBzdHJva2U9IiM4NGY1ZmYiIHN0cm9rZS13aWR0aD0iMS41Ii8+PHBhdGggdHJhbnNmb3JtPSJyb3RhdGUoMTAwIDUwIDUwKSIgZD0iTTUwIDV2MiIgc3Ryb2tlPSIjODRmNWZmIiBzdHJva2Utd2lkdGg9IjEuNSIvPjxwYXRoIHRyYW5zZm9ybT0icm90YXRlKDExMCA1MCA1MCkiIGQ9Ik01MCA1djIiIHN0cm9rZT0iIzg0ZjVmZiIgc3Ryb2tlLXdpZHRoPSIxLjUiLz48cGF0aCB0cmFuc2Zvcm09InJvdGF0ZSgxMjAgNTAgNTApIiBkPSJNNTAgNXY1IiBzdHJva2U9IiM4NGY1ZmYiIHN0cm9rZS13aWR0aD0iMS41Ii8+PHBhdGggdHJhbnNmb3JtPSJyb3RhdGUoMTMwIDUwIDUwKSIgZD0iTTUwIDV2MiIgc3Ryb2tlPSIjODRmNWZmIiBzdHJva2Utd2lkdGg9IjEuNSIvPjxwYXRoIHRyYW5zZm9ybT0icm90YXRlKDE0MCA1MCA1MCkiIGQ9Ik01MCA1djIiIHN0cm9rZT0iIzg0ZjVmZiIgc3Ryb2tlLXdpZHRoPSIxLjUiLz48cGF0aCB0cmFuc2Zvcm09InJvdGF0ZSgxNTAgNTAgNTApIiBkPSJNNTAgNXY1IiBzdHJva2U9IiM4NGY1ZmYiIHN0cm9rZS13aWR0aD0iMS41Ii8+PHBhdGggdHJhbnNmb3JtPSJyb3RhdGUoMTYwIDUwIDUwKSIgZD0iTTUwIDV2MiIgc3Ryb2tlPSIjODRmNWZmIiBzdHJva2Utd2lkdGg9IjEuNSIvPjxwYXRoIHRyYW5zZm9ybT0icm90YXRlKDE3MCA1MCA1MCkiIGQ9Ik01MCA1djIiIHN0cm9rZT0iIzg0ZjVmZiIgc3Ryb2tlLXdpZHRoPSIxLjUiLz48cGF0aCB0cmFuc2Zvcm09InJvdGF0ZSgxODAgNTAgNTApIiBkPSJNNTAgNXY1IiBzdHJva2U9IiM4NGY1ZmYiIHN0cm9rZS13aWR0aD0iMS41Ii8+PHBhdGggdHJhbnNmb3JtPSJyb3RhdGUoMTkwIDUwIDUwKSIgZD0iTTUwIDV2MiIgc3Ryb2tlPSIjODRmNWZmIiBzdHJva2Utd2lkdGg9IjEuNSIvPjxwYXRoIHRyYW5zZm9ybT0icm90YXRlKDIwMCA1MCA1MCkiIGQ9Ik01MCA1djIiIHN0cm9rZT0iIzg0ZjVmZiIgc3Ryb2tlLXdpZHRoPSIxLjUiLz48cGF0aCB0cmFuc2Zvcm09InJvdGF0ZSgyMTAgNTAgNTApIiBkPSJNNTAgNXY1IiBzdHJva2U9IiM4NGY1ZmYiIHN0cm9rZS13aWR0aD0iMS41Ii8+PHBhdGggdHJhbnNmb3JtPSJyb3RhdGUoMjIwIDUwIDUwKSIgZD0iTTUwIDV2MiIgc3Ryb2tlPSIjODRmNWZmIiBzdHJva2Utd2lkdGg9IjEuNSIvPjxwYXRoIHRyYW5zZm9ybT0icm90YXRlKDIzMCA1MCA1MCkiIGQ9Ik01MCA1djIiIHN0cm9rZT0iIzg0ZjVmZiIgc3Ryb2tlLXdpZHRoPSIxLjUiLz48cGF0aCB0cmFuc2Zvcm09InJvdGF0ZSgyNDAgNTAgNTApIiBkPSJNNTAgNXY1IiBzdHJva2U9IiM4NGY1ZmYiIHN0cm9rZS13aWR0aD0iMS41Ii8+PHBhdGggdHJhbnNmb3JtPSJyb3RhdGUoMjUwIDUwIDUwKSIgZD0iTTUwIDV2MiIgc3Ryb2tlPSIjODRmNWZmIiBzdHJva2Utd2lkdGg9IjEuNSIvPjxwYXRoIHRyYW5zZm9ybT0icm90YXRlKDI2MCA1MCA1MCkiIGQ9Ik01MCA1djIiIHN0cm9rZT0iIzg0ZjVmZiIgc3Ryb2tlLXdpZHRoPSIxLjUiLz48cGF0aCB0cmFuc2Zvcm09InJvdGF0ZSgyNzAgNTAgNTApIiBkPSJNNTAgNXY1IiBzdHJva2U9IiM4NGY1ZmYiIHN0cm9rZS13aWR0aD0iMS41Ii8+PHBhdGggdHJhbnNmb3JtPSJyb3RhdGUoMjgwIDUwIDUwKSIgZD0iTTUwIDV2MiIgc3Ryb2tlPSIjODRmNWZmIiBzdHJva2Utd2lkdGg9IjEuNSIvPjxwYXRoIHRyYW5zZm9ybT0icm90YXRlKDI5MCA1MCA1MCkiIGQ9Ik01MCA1djIiIHN0cm9rZT0iIzg0ZjVmZiIgc3Ryb2tlLXdpZHRoPSIxLjUiLz48cGF0aCB0cmFuc2Zvcm09InJvdGF0ZSgzMDAgNTAgNTApIiBkPSJNNTAgNXY1IiBzdHJva2U9IiM4NGY1ZmYiIHN0cm9rZS13aWR0aD0iMS41Ii8+PHBhdGggdHJhbnNmb3JtPSJyb3RhdGUoMzEwIDUwIDUwKSIgZD0iTTUwIDV2MiIgc3Ryb2tlPSIjODRmNWZmIiBzdHJva2Utd2lkdGg9IjEuNSIvPjxwYXRoIHRyYW5zZm9ybT0icm90YXRlKDMyMCA1MCA1MCkiIGQ9Ik01MCA1djIiIHN0cm9rZT0iIzg0ZjVmZiIgc3Ryb2tlLXdpZHRoPSIxLjUiLz48cGF0aCB0cmFuc2Zvcm09InJvdGF0ZSgzMzAgNTAgNTApIiBkPSJNNTAgNXY1IiBzdHJva2U9IiM4NGY1ZmYiIHN0cm9rZS13aWR0aD0iMS41Ii8+PHBhdGggdHJhbnNmb3JtPSJyb3RhdGUoMzQwIDUwIDUwKSIgZD0iTTUwIDV2MiIgc3Ryb2tlPSIjODRmNWZmIiBzdHJva2Utd2lkdGg9IjEuNSIvPjxwYXRoIHRyYW5zZm9ybT0icm90YXRlKDM1MCA1MCA1MCkiIGQ9Ik01MCA1djIiIHN0cm9rZT0iIzg0ZjVmZiIgc3Ryb2tlLXdpZHRoPSIxLjUiLz48Y2lyY2xlIGN4PSI1MCIgY3k9IjUwIiByPSIzOCIgZmlsbD0ibm9uZSIgc3Ryb2tlPSIjODRmNWZmIiBvcGFjaXR5PSIuNjUiLz48cGF0aCBkPSJNNTAgMTUgNjAgNDAgODUgNTAgNjAgNjAgNTAgODUgNDAgNjAgMTUgNTAgNDAgNDBaIE00MiA1MEE4IDggMCAxIDAgNTggNTAgOCA4IDAgMSAwIDQyIDUwIiBzdHJva2U9IndoaXRlIiBzdHJva2Utd2lkdGg9IjQiIHN0cm9rZS1saW5lam9pbj0icm91bmQiIHN0cm9rZS1saW5lY2FwPSJyb3VuZCIgZmlsbD0ibm9uZSIvPjxwYXRoIGQ9Ik0yMSAzMFE0MiA0IDcxIDIxUTQxIDE2IDIxIDMwIiBmaWxsPSJ3aGl0ZSIgb3BhY2l0eT0iLjciLz48L3N2Zz4="
+        },
+        {
+          "id": "atmosphere",
+          "kind": "group",
+          "label": "Atmosphere",
+          "summary": "Calculates seeing conditions at each station.",
+          "presentation": "illustration",
+          "artwork": "data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAxMDAgMTAwIj48ZGVmcz48cmFkaWFsR3JhZGllbnQgaWQ9ImEiIGN4PSIuMzIiIGN5PSIuMTkiIHI9Ii43NiI+PHN0b3Agc3RvcC1jb2xvcj0iI2QwZmZlMSIvPjxzdG9wIG9mZnNldD0iLjQ0IiBzdG9wLWNvbG9yPSIjMTZiYjkyIi8+PHN0b3Agb2Zmc2V0PSIxIiBzdG9wLWNvbG9yPSIjMDY1MDY3Ii8+PC9yYWRpYWxHcmFkaWVudD48bGluZWFyR3JhZGllbnQgaWQ9ImIiIHgyPSIxIiB5Mj0iMSI+PHN0b3Agc3RvcC1jb2xvcj0iI2QwZmZlMSIvPjxzdG9wIG9mZnNldD0iLjM4IiBzdG9wLWNvbG9yPSIjMTZiYjkyIi8+PHN0b3Agb2Zmc2V0PSIuNTYiIHN0b3AtY29sb3I9IndoaXRlIi8+PHN0b3Agb2Zmc2V0PSIxIiBzdG9wLWNvbG9yPSIjMDY1MDY3Ii8+PC9saW5lYXJHcmFkaWVudD48L2RlZnM+PGNpcmNsZSBjeD0iNTAiIGN5PSI1MCIgcj0iNDgiIGZpbGw9InVybCgjYSkiIHN0cm9rZT0iIzA2NTA2NyIvPjxjaXJjbGUgY3g9IjUwIiBjeT0iNTAiIHI9IjQ0IiBmaWxsPSJub25lIiBzdHJva2U9InVybCgjYikiIHN0cm9rZS13aWR0aD0iNCIvPjxjaXJjbGUgY3g9IjUwIiBjeT0iNTAiIHI9IjM4IiBmaWxsPSJub25lIiBzdHJva2U9IiNkMGZmZTEiIG9wYWNpdHk9Ii42NSIvPjxwYXRoIGQ9Ik0yNCA1NFEzNSAyNyA1MCA1NFQ3NiA1NCBNMjYgNDBRMzYgMTkgNTAgNDBUNzQgNDAgTTI4IDY4UTM5IDQ1IDUwIDY4VDcyIDY4IiBzdHJva2U9IndoaXRlIiBzdHJva2Utd2lkdGg9IjQiIHN0cm9rZS1saW5lam9pbj0icm91bmQiIHN0cm9rZS1saW5lY2FwPSJyb3VuZCIgZmlsbD0ibm9uZSIvPjxwYXRoIGQ9Ik0yMSAzMFE0MiA0IDcxIDIxUTQxIDE2IDIxIDMwIiBmaWxsPSJ3aGl0ZSIgb3BhY2l0eT0iLjciLz48L3N2Zz4=",
+          "hue": "emerald",
+          "caption": "3"
+        },
+        {
+          "id": "radio-array",
+          "kind": "group",
+          "label": "Radio Array",
+          "summary": "Combines signals from distant receivers.",
+          "presentation": "illustration",
+          "artwork": "data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAxMDAgMTAwIj48ZGVmcz48cmFkaWFsR3JhZGllbnQgaWQ9ImEiIGN4PSIuMzIiIGN5PSIuMTkiIHI9Ii43NiI+PHN0b3Agc3RvcC1jb2xvcj0iI2Q3Y2VmZiIvPjxzdG9wIG9mZnNldD0iLjQ0IiBzdG9wLWNvbG9yPSIjODE2Y2VhIi8+PHN0b3Agb2Zmc2V0PSIxIiBzdG9wLWNvbG9yPSIjMjcxYjc0Ii8+PC9yYWRpYWxHcmFkaWVudD48bGluZWFyR3JhZGllbnQgaWQ9ImIiIHgyPSIxIiB5Mj0iMSI+PHN0b3Agc3RvcC1jb2xvcj0iI2Q3Y2VmZiIvPjxzdG9wIG9mZnNldD0iLjM4IiBzdG9wLWNvbG9yPSIjODE2Y2VhIi8+PHN0b3Agb2Zmc2V0PSIuNTYiIHN0b3AtY29sb3I9IndoaXRlIi8+PHN0b3Agb2Zmc2V0PSIxIiBzdG9wLWNvbG9yPSIjMjcxYjc0Ii8+PC9saW5lYXJHcmFkaWVudD48L2RlZnM+PGNpcmNsZSBjeD0iNTAiIGN5PSI1MCIgcj0iNDgiIGZpbGw9InVybCgjYSkiIHN0cm9rZT0iIzI3MWI3NCIvPjxjaXJjbGUgY3g9IjUwIiBjeT0iNTAiIHI9IjQ0IiBmaWxsPSJub25lIiBzdHJva2U9InVybCgjYikiIHN0cm9rZS13aWR0aD0iNCIvPjxjaXJjbGUgY3g9IjUwIiBjeT0iNTAiIHI9IjM4IiBmaWxsPSJub25lIiBzdHJva2U9IiNkN2NlZmYiIG9wYWNpdHk9Ii42NSIvPjxwYXRoIGQ9Ik0yNyA1N0EyNCAyNCAwIDAgMCA2OCA2N0wzMyAzMkEyNCAyNCAwIDAgMCAyNyA1N000NyA0NSA2NyAyNU02NCAyNUE0IDQgMCAxIDAgNzIgMjUgNCA0IDAgMSAwIDY0IDI1TTQ5IDY4Vjc3TTM3IDc3SDYxIiBzdHJva2U9IndoaXRlIiBzdHJva2Utd2lkdGg9IjQiIHN0cm9rZS1saW5lam9pbj0icm91bmQiIHN0cm9rZS1saW5lY2FwPSJyb3VuZCIgZmlsbD0ibm9uZSIvPjxwYXRoIGQ9Ik0yMSAzMFE0MiA0IDcxIDIxUTQxIDE2IDIxIDMwIiBmaWxsPSJ3aGl0ZSIgb3BhY2l0eT0iLjciLz48L3N2Zz4=",
+          "hue": "indigo",
+          "caption": "5"
+        },
+        {
+          "id": "star-catalog",
+          "kind": "group",
+          "label": "Star Catalog",
+          "summary": "Matches light sources against known stars.",
+          "presentation": "illustration",
+          "artwork": "data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAxMDAgMTAwIj48ZGVmcz48cmFkaWFsR3JhZGllbnQgaWQ9ImEiIGN4PSIuMzIiIGN5PSIuMTkiIHI9Ii43NiI+PHN0b3Agc3RvcC1jb2xvcj0iI2ZmZmFiZSIvPjxzdG9wIG9mZnNldD0iLjQ0IiBzdG9wLWNvbG9yPSIjZjc5NjIzIi8+PHN0b3Agb2Zmc2V0PSIxIiBzdG9wLWNvbG9yPSIjOTMzNzA3Ii8+PC9yYWRpYWxHcmFkaWVudD48bGluZWFyR3JhZGllbnQgaWQ9ImIiIHgyPSIxIiB5Mj0iMSI+PHN0b3Agc3RvcC1jb2xvcj0iI2ZmZmFiZSIvPjxzdG9wIG9mZnNldD0iLjM4IiBzdG9wLWNvbG9yPSIjZjc5NjIzIi8+PHN0b3Agb2Zmc2V0PSIuNTYiIHN0b3AtY29sb3I9IndoaXRlIi8+PHN0b3Agb2Zmc2V0PSIxIiBzdG9wLWNvbG9yPSIjOTMzNzA3Ii8+PC9saW5lYXJHcmFkaWVudD48L2RlZnM+PGNpcmNsZSBjeD0iNTAiIGN5PSI1MCIgcj0iNDgiIGZpbGw9InVybCgjYSkiIHN0cm9rZT0iIzkzMzcwNyIvPjxjaXJjbGUgY3g9IjUwIiBjeT0iNTAiIHI9IjQ0IiBmaWxsPSJub25lIiBzdHJva2U9InVybCgjYikiIHN0cm9rZS13aWR0aD0iNCIvPjxjaXJjbGUgY3g9IjUwIiBjeT0iNTAiIHI9IjM4IiBmaWxsPSJub25lIiBzdHJva2U9IiNmZmZhYmUiIG9wYWNpdHk9Ii42NSIvPjxwYXRoIGQ9Ik0yNiA1MyAzNyAzNiA1NyA2MiA3MCA0ME0zNCAzNkEzIDMgMCAxIDAgNDAgMzYgMyAzIDAgMSAwIDM0IDM2TTU0IDYyQTMgMyAwIDEgMCA2MCA2MiAzIDMgMCAxIDAgNTQgNjJNNjggNDBBMyAzIDAgMSAwIDc0IDQwIDMgMyAwIDEgMCA2OCA0MCIgc3Ryb2tlPSJ3aGl0ZSIgc3Ryb2tlLXdpZHRoPSI0IiBzdHJva2UtbGluZWpvaW49InJvdW5kIiBzdHJva2UtbGluZWNhcD0icm91bmQiIGZpbGw9Im5vbmUiLz48cGF0aCBkPSJNMjEgMzBRNDIgNCA3MSAyMVE0MSAxNiAyMSAzMCIgZmlsbD0id2hpdGUiIG9wYWNpdHk9Ii43Ii8+PC9zdmc+",
+          "hue": "amber",
+          "caption": "8"
+        },
+        {
+          "id": "optics",
+          "kind": "group",
+          "label": "Optics",
+          "summary": "Tunes the mirrors for the selected observation.",
+          "presentation": "illustration",
+          "artwork": "data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAxMDAgMTAwIj48ZGVmcz48cmFkaWFsR3JhZGllbnQgaWQ9ImEiIGN4PSIuMzIiIGN5PSIuMTkiIHI9Ii43NiI+PHN0b3Agc3RvcC1jb2xvcj0iIzg0ZjVmZiIvPjxzdG9wIG9mZnNldD0iLjQ0IiBzdG9wLWNvbG9yPSIjMTI4YWRlIi8+PHN0b3Agb2Zmc2V0PSIxIiBzdG9wLWNvbG9yPSIjMTIzNDY5Ii8+PC9yYWRpYWxHcmFkaWVudD48bGluZWFyR3JhZGllbnQgaWQ9ImIiIHgyPSIxIiB5Mj0iMSI+PHN0b3Agc3RvcC1jb2xvcj0iIzg0ZjVmZiIvPjxzdG9wIG9mZnNldD0iLjM4IiBzdG9wLWNvbG9yPSIjMTI4YWRlIi8+PHN0b3Agb2Zmc2V0PSIuNTYiIHN0b3AtY29sb3I9IndoaXRlIi8+PHN0b3Agb2Zmc2V0PSIxIiBzdG9wLWNvbG9yPSIjMTIzNDY5Ii8+PC9saW5lYXJHcmFkaWVudD48L2RlZnM+PGNpcmNsZSBjeD0iNTAiIGN5PSI1MCIgcj0iNDgiIGZpbGw9InVybCgjYSkiIHN0cm9rZT0iIzEyMzQ2OSIvPjxjaXJjbGUgY3g9IjUwIiBjeT0iNTAiIHI9IjQ0IiBmaWxsPSJub25lIiBzdHJva2U9InVybCgjYikiIHN0cm9rZS13aWR0aD0iNCIvPjxjaXJjbGUgY3g9IjUwIiBjeT0iNTAiIHI9IjM4IiBmaWxsPSJub25lIiBzdHJva2U9IiM4NGY1ZmYiIG9wYWNpdHk9Ii42NSIvPjxwYXRoIGQ9Ik0yNiAzNSA0MyA0NiA2OSAyOCA3NSAzNyA0OSA1NSAzNCA0OFpNNDYgNTQgMzIgNzRNNDYgNTQgNjAgNzRNNDYgNTRWNzAiIHN0cm9rZT0id2hpdGUiIHN0cm9rZS13aWR0aD0iNCIgc3Ryb2tlLWxpbmVqb2luPSJyb3VuZCIgc3Ryb2tlLWxpbmVjYXA9InJvdW5kIiBmaWxsPSJub25lIi8+PHBhdGggZD0iTTIxIDMwUTQyIDQgNzEgMjFRNDEgMTYgMjEgMzAiIGZpbGw9IndoaXRlIiBvcGFjaXR5PSIuNyIvPjwvc3ZnPg==",
+          "hue": "sapphire",
+          "caption": "4"
+        },
+        {
+          "id": "spectra",
+          "kind": "group",
+          "label": "Spectra",
+          "summary": "Examines wavelengths for distinct signatures.",
+          "presentation": "illustration",
+          "artwork": "data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAxMDAgMTAwIj48ZGVmcz48cmFkaWFsR3JhZGllbnQgaWQ9ImEiIGN4PSIuMzIiIGN5PSIuMTkiIHI9Ii43NiI+PHN0b3Agc3RvcC1jb2xvcj0iI2ZmYzlkNyIvPjxzdG9wIG9mZnNldD0iLjQ0IiBzdG9wLWNvbG9yPSIjZTQ0ODc4Ii8+PHN0b3Agb2Zmc2V0PSIxIiBzdG9wLWNvbG9yPSIjNjYxNTQ2Ii8+PC9yYWRpYWxHcmFkaWVudD48bGluZWFyR3JhZGllbnQgaWQ9ImIiIHgyPSIxIiB5Mj0iMSI+PHN0b3Agc3RvcC1jb2xvcj0iI2ZmYzlkNyIvPjxzdG9wIG9mZnNldD0iLjM4IiBzdG9wLWNvbG9yPSIjZTQ0ODc4Ii8+PHN0b3Agb2Zmc2V0PSIuNTYiIHN0b3AtY29sb3I9IndoaXRlIi8+PHN0b3Agb2Zmc2V0PSIxIiBzdG9wLWNvbG9yPSIjNjYxNTQ2Ii8+PC9saW5lYXJHcmFkaWVudD48L2RlZnM+PGNpcmNsZSBjeD0iNTAiIGN5PSI1MCIgcj0iNDgiIGZpbGw9InVybCgjYSkiIHN0cm9rZT0iIzY2MTU0NiIvPjxjaXJjbGUgY3g9IjUwIiBjeT0iNTAiIHI9IjQ0IiBmaWxsPSJub25lIiBzdHJva2U9InVybCgjYikiIHN0cm9rZS13aWR0aD0iNCIvPjxjaXJjbGUgY3g9IjUwIiBjeT0iNTAiIHI9IjM4IiBmaWxsPSJub25lIiBzdHJva2U9IiNmZmM5ZDciIG9wYWNpdHk9Ii42NSIvPjxwYXRoIGQ9Ik0yNCA1MEgzNkw0MyAyOCA1NCA3MiA2MiA1MEg3NiIgc3Ryb2tlPSJ3aGl0ZSIgc3Ryb2tlLXdpZHRoPSI0IiBzdHJva2UtbGluZWpvaW49InJvdW5kIiBzdHJva2UtbGluZWNhcD0icm91bmQiIGZpbGw9Im5vbmUiLz48cGF0aCBkPSJNMjEgMzBRNDIgNCA3MSAyMVE0MSAxNiAyMSAzMCIgZmlsbD0id2hpdGUiIG9wYWNpdHk9Ii43Ii8+PC9zdmc+",
+          "hue": "burgundy",
+          "caption": "2"
+        },
+        {
+          "id": "lunar-survey",
+          "kind": "group",
+          "label": "Lunar Survey",
+          "summary": "Tracks the movement of shadows across the surface.",
+          "presentation": "illustration",
+          "artwork": "data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAxMDAgMTAwIj48ZGVmcz48cmFkaWFsR3JhZGllbnQgaWQ9ImEiIGN4PSIuMzIiIGN5PSIuMTkiIHI9Ii43NiI+PHN0b3Agc3RvcC1jb2xvcj0iI2QyZjRmZiIvPjxzdG9wIG9mZnNldD0iLjQ0IiBzdG9wLWNvbG9yPSIjNjk4YWIyIi8+PHN0b3Agb2Zmc2V0PSIxIiBzdG9wLWNvbG9yPSIjMTcyYjQ2Ii8+PC9yYWRpYWxHcmFkaWVudD48bGluZWFyR3JhZGllbnQgaWQ9ImIiIHgyPSIxIiB5Mj0iMSI+PHN0b3Agc3RvcC1jb2xvcj0iI2QyZjRmZiIvPjxzdG9wIG9mZnNldD0iLjM4IiBzdG9wLWNvbG9yPSIjNjk4YWIyIi8+PHN0b3Agb2Zmc2V0PSIuNTYiIHN0b3AtY29sb3I9IndoaXRlIi8+PHN0b3Agb2Zmc2V0PSIxIiBzdG9wLWNvbG9yPSIjMTcyYjQ2Ii8+PC9saW5lYXJHcmFkaWVudD48L2RlZnM+PGNpcmNsZSBjeD0iNTAiIGN5PSI1MCIgcj0iNDgiIGZpbGw9InVybCgjYSkiIHN0cm9rZT0iIzE3MmI0NiIvPjxjaXJjbGUgY3g9IjUwIiBjeT0iNTAiIHI9IjQ0IiBmaWxsPSJub25lIiBzdHJva2U9InVybCgjYikiIHN0cm9rZS13aWR0aD0iNCIvPjxjaXJjbGUgY3g9IjUwIiBjeT0iNTAiIHI9IjM4IiBmaWxsPSJub25lIiBzdHJva2U9IiNkMmY0ZmYiIG9wYWNpdHk9Ii42NSIvPjxwYXRoIGQ9Ik01MCAyNUEyNSAyNSAwIDEgMCA3NCA1OFE0MCA2MyA1MCAyNVpNNjIgMzBWNDRNNTUgMzdINjkiIHN0cm9rZT0id2hpdGUiIHN0cm9rZS13aWR0aD0iNCIgc3Ryb2tlLWxpbmVqb2luPSJyb3VuZCIgc3Ryb2tlLWxpbmVjYXA9InJvdW5kIiBmaWxsPSJub25lIi8+PHBhdGggZD0iTTIxIDMwUTQyIDQgNzEgMjFRNDEgMTYgMjEgMzAiIGZpbGw9IndoaXRlIiBvcGFjaXR5PSIuNyIvPjwvc3ZnPg==",
+          "hue": "slate",
+          "caption": "3"
+        },
+        {
+          "id": "archive",
+          "kind": "group",
+          "label": "Archive",
+          "summary": "Indexes raw frames and calibrated exposures.",
+          "presentation": "illustration",
+          "artwork": "data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAxMDAgMTAwIj48ZGVmcz48cmFkaWFsR3JhZGllbnQgaWQ9ImEiIGN4PSIuMzIiIGN5PSIuMTkiIHI9Ii43NiI+PHN0b3Agc3RvcC1jb2xvcj0iI2Q3Y2VmZiIvPjxzdG9wIG9mZnNldD0iLjQ0IiBzdG9wLWNvbG9yPSIjODE2Y2VhIi8+PHN0b3Agb2Zmc2V0PSIxIiBzdG9wLWNvbG9yPSIjMjcxYjc0Ii8+PC9yYWRpYWxHcmFkaWVudD48bGluZWFyR3JhZGllbnQgaWQ9ImIiIHgyPSIxIiB5Mj0iMSI+PHN0b3Agc3RvcC1jb2xvcj0iI2Q3Y2VmZiIvPjxzdG9wIG9mZnNldD0iLjM4IiBzdG9wLWNvbG9yPSIjODE2Y2VhIi8+PHN0b3Agb2Zmc2V0PSIuNTYiIHN0b3AtY29sb3I9IndoaXRlIi8+PHN0b3Agb2Zmc2V0PSIxIiBzdG9wLWNvbG9yPSIjMjcxYjc0Ii8+PC9saW5lYXJHcmFkaWVudD48L2RlZnM+PGNpcmNsZSBjeD0iNTAiIGN5PSI1MCIgcj0iNDgiIGZpbGw9InVybCgjYSkiIHN0cm9rZT0iIzI3MWI3NCIvPjxjaXJjbGUgY3g9IjUwIiBjeT0iNTAiIHI9IjQ0IiBmaWxsPSJub25lIiBzdHJva2U9InVybCgjYikiIHN0cm9rZS13aWR0aD0iNCIvPjxjaXJjbGUgY3g9IjUwIiBjeT0iNTAiIHI9IjM4IiBmaWxsPSJub25lIiBzdHJva2U9IiNkN2NlZmYiIG9wYWNpdHk9Ii42NSIvPjxwYXRoIGQ9Ik0yNyAzOCA1MCAyNiA3MyAzOCA1MCA1MFpNMjcgNTAgNTAgNjIgNzMgNTBNMjcgNjIgNTAgNzQgNzMgNjIiIHN0cm9rZT0id2hpdGUiIHN0cm9rZS13aWR0aD0iNCIgc3Ryb2tlLWxpbmVqb2luPSJyb3VuZCIgc3Ryb2tlLWxpbmVjYXA9InJvdW5kIiBmaWxsPSJub25lIi8+PHBhdGggZD0iTTIxIDMwUTQyIDQgNzEgMjFRNDEgMTYgMjEgMzAiIGZpbGw9IndoaXRlIiBvcGFjaXR5PSIuNyIvPjwvc3ZnPg==",
+          "hue": "indigo",
+          "caption": "6",
+          "drill_to": {
+            "target": "observatory-architecture"
+          }
+        },
+        {
+          "id": "field-stations",
+          "kind": "group",
+          "label": "Field Stations",
+          "summary": "Runs remote observatories in both hemispheres.",
+          "presentation": "illustration",
+          "artwork": "data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAxMDAgMTAwIj48ZGVmcz48cmFkaWFsR3JhZGllbnQgaWQ9ImEiIGN4PSIuMzIiIGN5PSIuMTkiIHI9Ii43NiI+PHN0b3Agc3RvcC1jb2xvcj0iI2QwZmZlMSIvPjxzdG9wIG9mZnNldD0iLjQ0IiBzdG9wLWNvbG9yPSIjMTZiYjkyIi8+PHN0b3Agb2Zmc2V0PSIxIiBzdG9wLWNvbG9yPSIjMDY1MDY3Ii8+PC9yYWRpYWxHcmFkaWVudD48bGluZWFyR3JhZGllbnQgaWQ9ImIiIHgyPSIxIiB5Mj0iMSI+PHN0b3Agc3RvcC1jb2xvcj0iI2QwZmZlMSIvPjxzdG9wIG9mZnNldD0iLjM4IiBzdG9wLWNvbG9yPSIjMTZiYjkyIi8+PHN0b3Agb2Zmc2V0PSIuNTYiIHN0b3AtY29sb3I9IndoaXRlIi8+PHN0b3Agb2Zmc2V0PSIxIiBzdG9wLWNvbG9yPSIjMDY1MDY3Ii8+PC9saW5lYXJHcmFkaWVudD48L2RlZnM+PGNpcmNsZSBjeD0iNTAiIGN5PSI1MCIgcj0iNDgiIGZpbGw9InVybCgjYSkiIHN0cm9rZT0iIzA2NTA2NyIvPjxjaXJjbGUgY3g9IjUwIiBjeT0iNTAiIHI9IjQ0IiBmaWxsPSJub25lIiBzdHJva2U9InVybCgjYikiIHN0cm9rZS13aWR0aD0iNCIvPjxjaXJjbGUgY3g9IjUwIiBjeT0iNTAiIHI9IjM4IiBmaWxsPSJub25lIiBzdHJva2U9IiNkMGZmZTEiIG9wYWNpdHk9Ii42NSIvPjxwYXRoIGQ9Ik0yNyA2NSA0NCAzMCA2MSA2NVpNNTIgNDYgNjEgMzUgNzUgNjVINjFNNDAgMzkgNDMgNDUgNDggNDBNNjUgNjciIHN0cm9rZT0id2hpdGUiIHN0cm9rZS13aWR0aD0iNCIgc3Ryb2tlLWxpbmVqb2luPSJyb3VuZCIgc3Ryb2tlLWxpbmVjYXA9InJvdW5kIiBmaWxsPSJub25lIi8+PHBhdGggZD0iTTIxIDMwUTQyIDQgNzEgMjFRNDEgMTYgMjEgMzAiIGZpbGw9IndoaXRlIiBvcGFjaXR5PSIuNyIvPjwvc3ZnPg==",
+          "hue": "emerald",
+          "caption": "2"
+        },
+        {
+          "id": "night-desk",
+          "kind": "group",
+          "label": "Night Desk",
+          "summary": "Reviews urgent requests during the night shift.",
+          "presentation": "illustration",
+          "artwork": "data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAxMDAgMTAwIj48ZGVmcz48cmFkaWFsR3JhZGllbnQgaWQ9ImEiIGN4PSIuMzIiIGN5PSIuMTkiIHI9Ii43NiI+PHN0b3Agc3RvcC1jb2xvcj0iI2ZmYzlkNyIvPjxzdG9wIG9mZnNldD0iLjQ0IiBzdG9wLWNvbG9yPSIjZTQ0ODc4Ii8+PHN0b3Agb2Zmc2V0PSIxIiBzdG9wLWNvbG9yPSIjNjYxNTQ2Ii8+PC9yYWRpYWxHcmFkaWVudD48bGluZWFyR3JhZGllbnQgaWQ9ImIiIHgyPSIxIiB5Mj0iMSI+PHN0b3Agc3RvcC1jb2xvcj0iI2ZmYzlkNyIvPjxzdG9wIG9mZnNldD0iLjM4IiBzdG9wLWNvbG9yPSIjZTQ0ODc4Ii8+PHN0b3Agb2Zmc2V0PSIuNTYiIHN0b3AtY29sb3I9IndoaXRlIi8+PHN0b3Agb2Zmc2V0PSIxIiBzdG9wLWNvbG9yPSIjNjYxNTQ2Ii8+PC9saW5lYXJHcmFkaWVudD48L2RlZnM+PGNpcmNsZSBjeD0iNTAiIGN5PSI1MCIgcj0iNDgiIGZpbGw9InVybCgjYSkiIHN0cm9rZT0iIzY2MTU0NiIvPjxjaXJjbGUgY3g9IjUwIiBjeT0iNTAiIHI9IjQ0IiBmaWxsPSJub25lIiBzdHJva2U9InVybCgjYikiIHN0cm9rZS13aWR0aD0iNCIvPjxjaXJjbGUgY3g9IjUwIiBjeT0iNTAiIHI9IjM4IiBmaWxsPSJub25lIiBzdHJva2U9IiNmZmM5ZDciIG9wYWNpdHk9Ii42NSIvPjxwYXRoIGQ9Ik0yOSA1NUEyMSAyMSAwIDEgMSA3MSA1NVY2Nkg2MVY1MUg3MU0yOSA1MUgzOVY2NkgyOVpNNjYgNjZRNjIgNzMgNTIgNzMiIHN0cm9rZT0id2hpdGUiIHN0cm9rZS13aWR0aD0iNCIgc3Ryb2tlLWxpbmVqb2luPSJyb3VuZCIgc3Ryb2tlLWxpbmVjYXA9InJvdW5kIiBmaWxsPSJub25lIi8+PHBhdGggZD0iTTIxIDMwUTQyIDQgNzEgMjFRNDEgMTYgMjEgMzAiIGZpbGw9IndoaXRlIiBvcGFjaXR5PSIuNyIvPjwvc3ZnPg==",
+          "hue": "burgundy",
+          "caption": "4"
+        },
+        {
+          "id": "dispatch",
+          "kind": "group",
+          "label": "Dispatch",
+          "summary": "Routes observing requests into the next available window.",
+          "presentation": "illustration",
+          "artwork": "data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAxMDAgMTAwIj48ZGVmcz48cmFkaWFsR3JhZGllbnQgaWQ9ImEiIGN4PSIuMzIiIGN5PSIuMTkiIHI9Ii43NiI+PHN0b3Agc3RvcC1jb2xvcj0iI2ZmZmFiZSIvPjxzdG9wIG9mZnNldD0iLjQ0IiBzdG9wLWNvbG9yPSIjZjc5NjIzIi8+PHN0b3Agb2Zmc2V0PSIxIiBzdG9wLWNvbG9yPSIjOTMzNzA3Ii8+PC9yYWRpYWxHcmFkaWVudD48bGluZWFyR3JhZGllbnQgaWQ9ImIiIHgyPSIxIiB5Mj0iMSI+PHN0b3Agc3RvcC1jb2xvcj0iI2ZmZmFiZSIvPjxzdG9wIG9mZnNldD0iLjM4IiBzdG9wLWNvbG9yPSIjZjc5NjIzIi8+PHN0b3Agb2Zmc2V0PSIuNTYiIHN0b3AtY29sb3I9IndoaXRlIi8+PHN0b3Agb2Zmc2V0PSIxIiBzdG9wLWNvbG9yPSIjOTMzNzA3Ii8+PC9saW5lYXJHcmFkaWVudD48L2RlZnM+PGNpcmNsZSBjeD0iNTAiIGN5PSI1MCIgcj0iNDgiIGZpbGw9InVybCgjYSkiIHN0cm9rZT0iIzkzMzcwNyIvPjxjaXJjbGUgY3g9IjUwIiBjeT0iNTAiIHI9IjQ0IiBmaWxsPSJub25lIiBzdHJva2U9InVybCgjYikiIHN0cm9rZS13aWR0aD0iNCIvPjxjaXJjbGUgY3g9IjUwIiBjeT0iNTAiIHI9IjM4IiBmaWxsPSJub25lIiBzdHJva2U9IiNmZmZhYmUiIG9wYWNpdHk9Ii42NSIvPjxwYXRoIGQ9Ik0yNCA0OCA3NiAyNyA1OSA3MyA0OCA1NVpNNDggNTUgNzYgMjdNNDggNTVWNjlMNTQgNjUiIHN0cm9rZT0id2hpdGUiIHN0cm9rZS13aWR0aD0iNCIgc3Ryb2tlLWxpbmVqb2luPSJyb3VuZCIgc3Ryb2tlLWxpbmVjYXA9InJvdW5kIiBmaWxsPSJub25lIi8+PHBhdGggZD0iTTIxIDMwUTQyIDQgNzEgMjFRNDEgMTYgMjEgMzAiIGZpbGw9IndoaXRlIiBvcGFjaXR5PSIuNyIvPjwvc3ZnPg==",
+          "hue": "amber",
+          "drill_to": {
+            "target": "observation-window"
+          }
+        },
+        {
+          "id": "base-camp",
+          "kind": "group",
+          "label": "Base Camp",
+          "summary": "Maintains the ground equipment and power reserves.",
+          "presentation": "illustration",
+          "artwork": "data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAxMDAgMTAwIj48ZGVmcz48cmFkaWFsR3JhZGllbnQgaWQ9ImEiIGN4PSIuMzIiIGN5PSIuMTkiIHI9Ii43NiI+PHN0b3Agc3RvcC1jb2xvcj0iI2QyZjRmZiIvPjxzdG9wIG9mZnNldD0iLjQ0IiBzdG9wLWNvbG9yPSIjNjk4YWIyIi8+PHN0b3Agb2Zmc2V0PSIxIiBzdG9wLWNvbG9yPSIjMTcyYjQ2Ii8+PC9yYWRpYWxHcmFkaWVudD48bGluZWFyR3JhZGllbnQgaWQ9ImIiIHgyPSIxIiB5Mj0iMSI+PHN0b3Agc3RvcC1jb2xvcj0iI2QyZjRmZiIvPjxzdG9wIG9mZnNldD0iLjM4IiBzdG9wLWNvbG9yPSIjNjk4YWIyIi8+PHN0b3Agb2Zmc2V0PSIuNTYiIHN0b3AtY29sb3I9IndoaXRlIi8+PHN0b3Agb2Zmc2V0PSIxIiBzdG9wLWNvbG9yPSIjMTcyYjQ2Ii8+PC9saW5lYXJHcmFkaWVudD48L2RlZnM+PGNpcmNsZSBjeD0iNTAiIGN5PSI1MCIgcj0iNDgiIGZpbGw9InVybCgjYSkiIHN0cm9rZT0iIzE3MmI0NiIvPjxjaXJjbGUgY3g9IjUwIiBjeT0iNTAiIHI9IjQ0IiBmaWxsPSJub25lIiBzdHJva2U9InVybCgjYikiIHN0cm9rZS13aWR0aD0iNCIvPjxjaXJjbGUgY3g9IjUwIiBjeT0iNTAiIHI9IjM4IiBmaWxsPSJub25lIiBzdHJva2U9IiNkMmY0ZmYiIG9wYWNpdHk9Ii42NSIvPjxwYXRoIGQ9Ik0yOSA0NSA1MCAyNyA3MSA0NVY3MEgyOVpNNDMgNzBWNTRINTdWNzBNMzkgNDFINjEiIHN0cm9rZT0id2hpdGUiIHN0cm9rZS13aWR0aD0iNCIgc3Ryb2tlLWxpbmVqb2luPSJyb3VuZCIgc3Ryb2tlLWxpbmVjYXA9InJvdW5kIiBmaWxsPSJub25lIi8+PHBhdGggZD0iTTIxIDMwUTQyIDQgNzEgMjFRNDEgMTYgMjEgMzAiIGZpbGw9IndoaXRlIiBvcGFjaXR5PSIuNyIvPjwvc3ZnPg==",
+          "hue": "slate"
+        }
+      ],
+      "edges": [
+        {
+          "id": "connect-atmosphere",
+          "from": "meridian",
+          "to": "atmosphere",
+          "style": "solid"
+        },
+        {
+          "id": "connect-radio-array",
+          "from": "meridian",
+          "to": "radio-array",
+          "style": "solid"
+        },
+        {
+          "id": "connect-star-catalog",
+          "from": "meridian",
+          "to": "star-catalog",
+          "style": "solid"
+        },
+        {
+          "id": "connect-optics",
+          "from": "meridian",
+          "to": "optics",
+          "style": "solid"
+        },
+        {
+          "id": "connect-spectra",
+          "from": "meridian",
+          "to": "spectra",
+          "style": "solid"
+        },
+        {
+          "id": "connect-lunar-survey",
+          "from": "meridian",
+          "to": "lunar-survey",
+          "style": "solid"
+        },
+        {
+          "id": "connect-archive",
+          "from": "meridian",
+          "to": "archive",
+          "style": "solid"
+        },
+        {
+          "id": "connect-field-stations",
+          "from": "meridian",
+          "to": "field-stations",
+          "style": "solid"
+        },
+        {
+          "id": "connect-night-desk",
+          "from": "meridian",
+          "to": "night-desk",
+          "style": "solid"
+        },
+        {
+          "id": "connect-dispatch",
+          "from": "meridian",
+          "to": "dispatch",
+          "style": "dashed"
+        },
+        {
+          "id": "connect-base-camp",
+          "from": "meridian",
+          "to": "base-camp",
+          "style": "dashed"
+        }
+      ]
+    }
+  }
+}

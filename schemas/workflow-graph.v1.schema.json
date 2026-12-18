@@ -160,6 +160,10 @@
           "maxItems": 2,
           "items": { "type": "string", "minLength": 1, "maxLength": 24 }
         },
+        "presentation": { "enum": ["illustration", "schedule", "link", "incoming", "description"] },
+        "caption": { "type": "string", "minLength": 1, "maxLength": 48 },
+        "artwork": { "type": "string", "pattern": "^data:image/(png|svg\\+xml);base64,[A-Za-z0-9+/]+={0,2}$" },
+        "hue": { "$ref": "#/$defs/zone/properties/hue" },
         "visual_key": { "type": "string", "minLength": 1, "maxLength": 48 },
         "members": {
           "type": "array",

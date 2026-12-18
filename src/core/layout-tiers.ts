@@ -34,7 +34,8 @@ export function buildTiersLayout(view: WorkflowViewV1, sizeClass: SizeClass): Ti
   const headerH = 30;
   const lanePadTop = headerH + 12;
   const lanePadBottom = 16;
-  const nodeGapY = 20;
+  const descriptive = view.nodes.some((n) => n.presentation === 'description');
+  const nodeGapY = descriptive ? 10 : 20;
   const nodeGapX = 28;
   const laneGutterX = 56;
 
@@ -104,10 +105,10 @@ export function buildTiersLayout(view: WorkflowViewV1, sizeClass: SizeClass): Ti
       curY += blk.h + 44;
     }
   } else {
-    // Top-align left-to-right tiers so matching rows share exact horizontal baselines across lanes.
-    const y = 24;
+    const tallest = Math.max(...laneBlocks.map((b) => b.h));
     let curX = 24;
     for (const blk of laneBlocks) {
+      const y = 24 + (descriptive ? (tallest - blk.h) / 2 : 0);
       if (blk.lane.id !== '__lane_0') {
         placedZones.push({
           id: blk.lane.id,

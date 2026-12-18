@@ -16,7 +16,7 @@ When Antigravity (`agy`) is the primary workspace agent, delegate all UI, CSS, v
 
 The reference applies to the diagram alone. Keep the viewer independent of host names, data and surrounding application controls.
 
-- Use a `#f8fbfe` canvas in a `1px solid #ccd9e6` frame with a 7px radius. At 100% zoom, draw `#58769738` dots on a 16px grid over `radial-gradient(ellipse at center, #e6f4ff88, transparent 64%)`.
+- Use a `#f8fbfe` canvas in a `1px solid #ccd9e6` frame with a 7px radius. Keep the grid fixed to the viewport during zoom and pan. Draw `#58769738` dots on a 16px grid over `radial-gradient(ellipse at center, #e6f4ff88, transparent 64%)`.
 - Center each standard card with `text-align: center` and `align-items: center`. Put a `#59718a` uppercase 10px Geist Mono eyebrow above a `#17191c` 14px Inter Variable title (16px for hubs). Use a 4px gap (2px compact). Allow long titles to wrap.
 - Keep summaries, authored and live badges, notifications, fallback descriptions, rules, facts and source links in the Inspector. Exclude them from card measurements. Retain the live status dot, right-aligned mono schedule beside routine titles and a centered, muted member line joined by ` + ` below ensemble titles.
 - Use white cards with a `1px solid #b8cadd` border, 6px radius and `0 2px 5px rgba(37, 74, 112, 0.055)` shadow. Hover changes text to `#005fc9` and border to `#0874dc`.
@@ -24,14 +24,21 @@ The reference applies to the diagram alone. Keep the viewer independent of host 
 - Drill targets, portals and external nodes use a dashed `#b8cadd` border and `#175693` title with an inline ↗. Never use an Open badge.
 - Negative and fallback cards use an EXCEPTION eyebrow in `#89520e`, a `#fffcf7` surface, `#e5c59c` border and dashed `#c87127` incoming wires. Keep independent standby slots dashed.
 - Decisions show only the centered question inside a white SVG diamond with a 1.35px `#6595c2` stroke. Hover changes the fill to `#f2f9ff` and stroke to `#2d86df`.
-- Use rounded orthogonal wires with a 1.6px base stroke. Give each wire a solid 6px canvas-colored halo, including dashed lines. Paint the halos of shared bus legs together before their strokes so real junctions stay connected. Place borderless uppercase branch labels after routing and prefer positions clear of wires and crossings.
+- Use rounded orthogonal wires with a 1.6px base stroke. Give each wire a solid 6px canvas-colored halo, including dashed lines. Paint the halos of shared bus legs together before their strokes so real junctions stay connected. Place branch labels near their source after routing and preserve authored Title Case. Keep other edge annotations uppercase. Avoid wires and crossings.
 - Give every unblocked wire a single `.wv-wire-ball` with a 3px radius, solid wire-colored fill and 1.6px canvas-colored outline. Keep ports flush. Draw balls above all line halos. Use SVG `animateMotion` with a local `mpath` reference to the exact rounded path, paced over a repeating four-second cycle from source to arrowhead. Stagger sibling branches and keep their slots stable on live updates. Reuse that path for the knockout with `use`.
 - Animate `.wv-stage` on entry and navigation from 96% scale and 40% opacity over 0.32s with ease-out. Disable transitions and entrance motion and hide the balls for reduced motion and print.
 - Default swimlanes and sidecars use translucent crystal white (34% white) with a 1px ice-blue `#c6dbee` border. External boundaries use 40% white and a stronger `#91b2d1` dashed outline. Keep the dot grid visible through each surface. Cards stay solid and elevated.
 - Share one viewer-scoped diagonal SVG reflection across those panels. Inset the sheen from the outline, with a 1px white highlight along the rounded top edge. In dark mode use translucent deep blue, a muted blue reflection and a pale rim. Switch the fill, reflection, rim and header colors together with CSS tokens. Leave hue palettes and unframed lanes untouched.
 - Use cool blue mono headings, with light outlined tags for boundaries and sidecars that adapt to dark mode. Keep safety strips and KPI panels quiet.
 
-Run `npm run verify` at both browser sizes (1440x900 and 390x844). Rebuild and inspect all seven 1720px-wide examples at 100% zoom with `npm run examples:screenshots`.
+### Optional presentations
+
+- Keep minimal cards as the default. For `illustration`, place unboxed artwork over a white outlined nameplate with an optional count. Use 120px art on hubs and 72px on satellites. Target the image perimeter or bottom of the caption. Keep the dot grid stationary and cap automatic zoom at 100%.
+- Use a 28px clock above one unbroken schedule label. Link sources and destinations use 56px artwork with the name above a muted workflow caption. Align horizontal leads with artwork centers. Use Title Case for names and branch captions, preserving acronyms and times.
+- A selectable, viewport-clamped preview stays open while the pointer travels into it. Pin schedules on click or tap. Incoming trigger previews show only an explanation. Align a destination icon with the first line of its action. Support keyboard focus and Escape.
+- In descriptive architecture tiers, vertically center the columns and left-align the title and brief summary. Keep strong borders for control points and dotted styling for read-only destinations. Omit unrequested rails and legends.
+
+Run `npm run verify` at both browser sizes (1440x900 and 390x844). Rebuild and inspect all ten 1720px-wide examples at 100% zoom with `npm run examples:screenshots`.
 
 ## Focal zones and ZoneHue
 

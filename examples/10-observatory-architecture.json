@@ -1,0 +1,295 @@
+{
+  "schema_version": "workflow.v1",
+  "id": "observatory-architecture",
+  "title": "Observatory Architecture",
+  "root_view": "layers",
+  "views": {
+    "layers": {
+      "id": "layers",
+      "title": "How the Observatory Connects",
+      "layout": "tiers",
+      "direction": "LR",
+      "zones": [
+        {
+          "id": "layer-0",
+          "kind": "lane",
+          "label": "Control Surfaces",
+          "arrange": "column",
+          "border": "none"
+        },
+        {
+          "id": "layer-1",
+          "kind": "lane",
+          "label": "Shared Services",
+          "arrange": "column",
+          "border": "none"
+        },
+        {
+          "id": "layer-2",
+          "kind": "lane",
+          "label": "Observation Systems",
+          "arrange": "column",
+          "border": "none"
+        },
+        {
+          "id": "layer-3",
+          "kind": "lane",
+          "label": "Read-Only Oversight",
+          "arrange": "column",
+          "border": "none"
+        }
+      ],
+      "nodes": [
+        {
+          "id": "observer-console",
+          "kind": "step",
+          "presentation": "description",
+          "zone_id": "layer-0",
+          "label": "Observer Console",
+          "summary": "Plan a visit and track the results.",
+          "border": "plain"
+        },
+        {
+          "id": "operations-desk",
+          "kind": "step",
+          "presentation": "description",
+          "zone_id": "layer-0",
+          "label": "Operations Desk",
+          "summary": "Approve the night plan or stop a run.",
+          "border": "strong"
+        },
+        {
+          "id": "instrument-lab",
+          "kind": "step",
+          "presentation": "description",
+          "zone_id": "layer-0",
+          "label": "Instrument Lab",
+          "summary": "Test changes before a field release.",
+          "border": "plain"
+        },
+        {
+          "id": "planning-library",
+          "kind": "step",
+          "presentation": "description",
+          "zone_id": "layer-1",
+          "label": "Planning Library",
+          "summary": "Look up the active observing rules.",
+          "border": "plain"
+        },
+        {
+          "id": "run-coordinator",
+          "kind": "step",
+          "presentation": "description",
+          "zone_id": "layer-1",
+          "label": "Run Coordinator",
+          "summary": "Assign each request to a station.",
+          "border": "strong"
+        },
+        {
+          "id": "site-limits",
+          "kind": "step",
+          "presentation": "description",
+          "zone_id": "layer-1",
+          "label": "Site Limits",
+          "summary": "Enforce time and power budgets.",
+          "border": "plain"
+        },
+        {
+          "id": "event-journal",
+          "kind": "step",
+          "presentation": "description",
+          "zone_id": "layer-1",
+          "label": "Event Journal",
+          "summary": "Record each change to the plan.",
+          "border": "plain"
+        },
+        {
+          "id": "sky-survey",
+          "kind": "step",
+          "presentation": "description",
+          "zone_id": "layer-2",
+          "label": "Sky Survey",
+          "summary": "Find targets for the next visit.",
+          "border": "plain"
+        },
+        {
+          "id": "weather-monitor",
+          "kind": "step",
+          "presentation": "description",
+          "zone_id": "layer-2",
+          "label": "Weather Monitor",
+          "summary": "Report wind and visibility.",
+          "border": "plain"
+        },
+        {
+          "id": "scheduler",
+          "kind": "step",
+          "presentation": "description",
+          "zone_id": "layer-2",
+          "label": "Scheduler",
+          "summary": "Reserve equipment and observing time.",
+          "border": "plain"
+        },
+        {
+          "id": "mirror-control",
+          "kind": "step",
+          "presentation": "description",
+          "zone_id": "layer-2",
+          "label": "Mirror Control",
+          "summary": "Align the telescope mirrors.",
+          "border": "plain"
+        },
+        {
+          "id": "signal-capture",
+          "kind": "step",
+          "presentation": "description",
+          "zone_id": "layer-2",
+          "label": "Signal Capture",
+          "summary": "Record each exposure.",
+          "border": "plain"
+        },
+        {
+          "id": "calibration",
+          "kind": "step",
+          "presentation": "description",
+          "zone_id": "layer-2",
+          "label": "Calibration",
+          "summary": "Correct drift and sensor noise.",
+          "border": "plain"
+        },
+        {
+          "id": "image-assembly",
+          "kind": "step",
+          "presentation": "description",
+          "zone_id": "layer-2",
+          "label": "Image Assembly",
+          "summary": "Combine the calibrated frames.",
+          "border": "plain"
+        },
+        {
+          "id": "catalog-index",
+          "kind": "step",
+          "presentation": "description",
+          "zone_id": "layer-2",
+          "label": "Catalog Index",
+          "summary": "Match stars and update the index.",
+          "border": "plain"
+        },
+        {
+          "id": "publication",
+          "kind": "step",
+          "presentation": "description",
+          "zone_id": "layer-2",
+          "label": "Publication",
+          "summary": "Release the approved observations.",
+          "border": "plain"
+        },
+        {
+          "id": "quality-review",
+          "kind": "step",
+          "presentation": "description",
+          "zone_id": "layer-3",
+          "label": "Quality Review",
+          "summary": "Compare results across stations.",
+          "border": "dotted"
+        },
+        {
+          "id": "shift-report",
+          "kind": "step",
+          "presentation": "description",
+          "zone_id": "layer-3",
+          "label": "Shift Report",
+          "summary": "Summarize the night for the next crew.",
+          "border": "dotted"
+        }
+      ],
+      "edges": [
+        {
+          "id": "instrument-lab-event-journal",
+          "from": "instrument-lab",
+          "to": "event-journal"
+        },
+        {
+          "id": "weather-monitor-quality-review",
+          "from": "weather-monitor",
+          "to": "quality-review",
+          "style": "dotted"
+        },
+        {
+          "id": "mirror-control-quality-review",
+          "from": "mirror-control",
+          "to": "quality-review",
+          "style": "dotted"
+        },
+        {
+          "id": "image-assembly-shift-report",
+          "from": "image-assembly",
+          "to": "shift-report",
+          "style": "dotted"
+        },
+        {
+          "id": "publication-shift-report",
+          "from": "publication",
+          "to": "shift-report",
+          "style": "dotted"
+        }
+      ],
+      "buses": [
+        {
+          "id": "desk",
+          "kind": "splitter",
+          "sources": [
+            "operations-desk"
+          ],
+          "targets": [
+            {
+              "id": "planning-library"
+            },
+            {
+              "id": "run-coordinator"
+            },
+            {
+              "id": "site-limits"
+            }
+          ]
+        },
+        {
+          "id": "runs",
+          "kind": "splitter",
+          "sources": [
+            "run-coordinator"
+          ],
+          "targets": [
+            {
+              "id": "sky-survey"
+            },
+            {
+              "id": "weather-monitor"
+            },
+            {
+              "id": "scheduler"
+            },
+            {
+              "id": "mirror-control"
+            },
+            {
+              "id": "signal-capture"
+            },
+            {
+              "id": "calibration"
+            },
+            {
+              "id": "image-assembly"
+            },
+            {
+              "id": "catalog-index"
+            },
+            {
+              "id": "publication"
+            }
+          ]
+        }
+      ]
+    }
+  }
+}

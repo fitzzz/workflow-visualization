@@ -31,6 +31,9 @@ const EXAMPLES = [
   { file: '05-clinical-triage-flow.json', docId: 'clinical-triage-flow', slug: '05-clinical-triage-flow', waitSelector: '[data-wv-node="med-red-flag"]' },
   { file: '06-payments-architecture-tiers.json', docId: 'payments-architecture-tiers', slug: '06-payments-architecture-tiers', waitSelector: '[data-wv-node="double-entry-ledger"]' },
   { file: '07-robotics-navigation-hub.json', docId: 'robotics-navigation-hub', slug: '07-robotics-navigation-hub', waitSelector: '[data-wv-node="nav-hub"]' },
+  { file: '08-observatory-map.json', docId: 'observatory-map', slug: '08-observatory-map', waitSelector: '[data-wv-node="meridian"]' },
+  { file: '09-observation-window.json', docId: 'observation-window', slug: '09-observation-window', waitSelector: '[data-wv-node="dawn"]' },
+  { file: '10-observatory-architecture.json', docId: 'observatory-architecture', slug: '10-observatory-architecture', waitSelector: '[data-wv-node="run-coordinator"]' },
 ];
 
 function computeExact100ViewportHeight(file) {
@@ -46,7 +49,7 @@ function computeExact100ViewportHeight(file) {
   const canvasPadY = 64; // 28px top/bottom fit padding + 8px breathing room
   const hasSafety = (view.strips ?? []).some((s) => !s.zone_id);
   const safetyH = hasSafety ? 52 : 0;
-  const legendH = 36;
+  const legendH = view.nodes.some(node => node.presentation) ? 0 : 36;
   const neededCanvasPaneH = Math.ceil(toolbarH + fitH + canvasPadY + safetyH + legendH);
 
   if (view.panel) {
@@ -122,6 +125,7 @@ async function main() {
       await page.waitForSelector(ex.waitSelector);
       const zoomPct = await page.evaluate(async () => {
         await document.fonts.ready;
+        await Promise.all(Array.from(document.images, img => img.decode()));
         // Freeze the SVG clock at a repeatable point on every branch.
         for (const animation of document.querySelector('.wv-stage').getAnimations()) animation.finish();
         const svg = document.querySelector('.wv-svg-layer');

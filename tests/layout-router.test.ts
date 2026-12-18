@@ -442,3 +442,32 @@ test('spatial routing conventions keep cross-stage arrivals vertical, direct nei
     'Unclear return wire must route cleanly outside the Inbox Zero collector rail'
   );
 });
+
+test('illustrated flows align inlets with their triggers and keep captions near the decision', () => {
+  const doc = loadExampleCatalog().find(d => d.id === 'observation-window')!;
+  const view = doc.views.window;
+  for (const sizeClass of ['regular', 'compact'] as const) {
+    const scene = layoutView(view, { sizeClass, containerWidth: sizeClass === 'regular' ? 1440 : 390 });
+    for (const edge of scene.edges) {
+      if (['weekend', 'dawn', 'caller'].includes(edge.from)) {
+        assert.equal(edge.points.length, 2, edge.id);
+        const axis = sizeClass === 'regular' ? 'y' : 'x';
+        assert.equal(edge.points[0][axis], edge.points[1][axis]);
+      }
+      if (edge.from === 'clear') {
+        const d = (p: { x: number; y: number }) => Math.hypot(p.x - edge.label!.x, p.y - edge.label!.y);
+        assert.ok(d(edge.points[0]) < d(edge.points.at(-1)!), edge.id);
+      }
+    }
+    assert.deepEqual(layoutView(view, { sizeClass, containerWidth: 1024 }).edges, scene.edges);
+  }
+});
+
+test('descriptive tiers center all four layers and reserve room for the visible summary', () => {
+  const doc = loadExampleCatalog().find(d => d.id === 'observatory-architecture')!;
+  const scene = layoutView(doc.views.layers, { sizeClass: 'regular', containerWidth: 1440 });
+  assert.equal(new Set(scene.zones.map(z => z.rect.y + z.rect.h / 2)).size, 1);
+  assert.deepEqual(scene.zones.map(z => scene.nodes.filter(n => n.node.zone_id === z.id).length), [3, 4, 9, 2]);
+  const node = scene.nodes[0].node;
+  assert.ok(estimateNodeSize(node).h > estimateNodeSize({ ...node, summary: '' }).h);
+});

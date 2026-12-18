@@ -350,6 +350,123 @@ async function checkZoneHues(page, label) {
   ]);
 }
 
+async function checkIllustrations(page, viewport, checkOverflow) {
+  const button = id => page.locator(`[data-wv-node="${id}"]`);
+  const tip = page.locator('.wv-preview');
+  async function open(name) {
+    await page.click(`[data-example-target="${name}"]`);
+    await checkOverflow(name);
+  }
+  async function checkPorts(fitted = true) {
+    const errors = await page.evaluate(async (fitted) => {
+      await Promise.all([...document.querySelectorAll('.wv-art img')].map(img => img.decode()));
+      const { scene, camera } = window.__WV_CONTROLLER.getState();
+      if (fitted && camera.scale > 1) throw new Error('Auto-fit exceeded 100%');
+      const errors = [];
+      for (const edge of scene.edges) {
+        const path = document.querySelector(`[data-wv-edge="${edge.id}"] path`);
+        for (const [id, distance] of [[edge.from, 0], [edge.to, path.getTotalLength()]]) {
+          const node = document.querySelector(`[data-wv-node="${id}"]`);
+          const img = node.querySelector('.wv-art');
+          if (!img) continue;
+          const { x, y } = path.getPointAtLength(distance).matrixTransform(path.getScreenCTM());
+          const a = img.getBoundingClientRect();
+          const head = node.querySelector('.wv-node-head').getBoundingClientRect();
+          const radius = a.width / 2;
+          const gap = Math.abs(Math.hypot(x - a.left - radius, y - a.top - radius) - radius);
+          const atCaption = Math.abs(y - head.bottom) < 1 && x >= head.left && x <= head.right;
+          if (gap > 1 && !atCaption) errors.push({ id, gap });
+        }
+      }
+      return errors;
+    }, fitted);
+    assert.deepEqual(errors, [], 'Every visible lead must touch its image or caption');
+  }
+
+  await open('observatory-map');
+  assert.equal(await page.locator('.wv-art img').count(), 12);
+  await checkPorts();
+  await button('meridian').hover();
+  await tip.waitFor({ timeout: 2000 });
+  assert.match(await tip.innerText(), /Coordinates every observation/);
+  await page.keyboard.press('Escape');
+  assert.ok(await tip.isHidden());
+  await button('dispatch').click();
+  await checkOverflow('observation-window');
+  await checkPorts();
+  const grid = () => page.locator('.wv-viewport').evaluate(el => {
+    const style = getComputedStyle(el);
+    return [style.backgroundSize, style.backgroundPosition];
+  });
+  const before = await grid();
+  assert.match(before[0], /^16px 16px/);
+  await page.evaluate(() => window.__WV_CONTROLLER.zoomBy(1.25));
+  assert.deepEqual(await grid(), before);
+  await checkPorts(false);
+
+  // Cross the compact breakpoint in place. Wait for the observer and camera.
+  await page.setViewportSize({ width: viewport.width > 640 ? 390 : 1440, height: viewport.height });
+  await page.waitForSelector(`.wv-root[data-size="${viewport.width > 640 ? 'compact' : 'regular'}"]`);
+  await checkPorts();
+  await page.setViewportSize(viewport);
+  await page.waitForSelector(`.wv-root[data-size="${viewport.width > 640 ? 'regular' : 'compact'}"]`);
+  await checkOverflow('restored workflow');
+  await checkPorts();
+
+  await button('dawn').hover();
+  await tip.waitFor({ timeout: 2000 });
+  assert.match(await tip.innerText(), /Morning Observation Window/);
+  const body = tip.locator('.wv-preview-body');
+  await body.hover();
+  await page.waitForTimeout(220);
+  assert.ok(await body.isVisible(), 'Preview must survive travel from clock to text');
+  await body.dblclick();
+  assert.ok(await page.evaluate(() => getSelection().toString().length > 0), 'Selectable preview prose');
+  await button('dawn').click();
+  await page.mouse.move(1, 1);
+  await page.waitForTimeout(220);
+  assert.equal(await button('dawn').getAttribute('aria-pressed'), 'true');
+  assert.ok(await tip.isVisible());
+  await page.evaluate(() => window.__WV_CONTROLLER.setLive({ nodes: {} }));
+  assert.ok(await tip.isVisible(), 'Live updates must retain the pinned schedule');
+  await button('dawn').click();
+  assert.ok(await tip.isHidden());
+  await button('dawn').click();
+  await page.keyboard.press('Escape');
+  assert.ok(await tip.isHidden());
+
+  await button('morning').hover();
+  await tip.waitFor({ timeout: 2000 });
+  assert.equal(await tip.innerText(), 'The timer starts a fresh check of local weather conditions.');
+  await button('station').hover();
+  await tip.locator('button').waitFor({ timeout: 2000 });
+  assert.equal(await tip.locator('button').evaluate(el => getComputedStyle(el).alignItems), 'flex-start');
+  await tip.locator('button').click();
+  assert.equal(await page.evaluate(() => window.__WV_CONTROLLER.getState().docId), 'observatory-map');
+  await open('observatory-architecture');
+  assert.equal(await page.locator('.wv-caption').count(), 18);
+  assert.equal(await page.locator('[data-border="dotted"]').count(), 2);
+
+  // Host destination and inline visual slots also work without a catalog entry.
+  await page.evaluate(() => {
+    const ctrl = window.__WV_CONTROLLER;
+    const { view } = ctrl.getState().scene;
+    ctrl.destroy();
+    const first = view.nodes[0];
+    Object.assign(first, { presentation: 'link', caption: 'Open Schedule', visual_key: 'host',
+      drill_to: { target: 'external/calendar' } });
+    window.__WV_CONTROLLER = window.WorkflowViewer.mountWorkflowViewer(document.querySelector('#viewer-mount'), {
+      document: { id: 'local', root_view: view.id, title: 'Local', views: { [view.id]: view } },
+      slots: { renderNodeVisual(node, el) { el.textContent = '✧'; } },
+      onOpenRef(event) { window.opened = event; },
+    });
+  });
+  const host = button('observer-console');
+  assert.equal(await host.locator('.wv-art').textContent(), '✧');
+  await host.click();
+  assert.deepEqual(await page.evaluate(() => window.opened), { nodeId: 'observer-console', ref: 'external/calendar' });
+}
+
 async function runViewportChecks(browser, url, viewport, label) {
   const context = await browser.newContext({ viewport });
   const page = await context.newPage();
@@ -401,19 +518,21 @@ async function runViewportChecks(browser, url, viewport, label) {
         const title = getComputedStyle(card.querySelector('.wv-node-label'));
         const size = kind === 'hub' ? '16px' : '14px';
         const style = getComputedStyle(card);
-        if (style.textAlign !== 'center' || style.alignItems !== 'center' ||
+        const descriptive = card.dataset.presentation === 'description';
+        if (style.textAlign !== (descriptive ? 'left' : 'center') ||
+            style.alignItems !== (descriptive ? 'flex-start' : 'center') ||
             card.querySelector('.wv-badge, .wv-node-summary, .wv-live-badge')) {
           unexpectedTitles.push([id, 'Expected a centered card without prose or badges']);
         }
         const eyebrow = card.querySelector('.wv-node-eyebrow');
-        if (kind === 'decision' ? eyebrow : !eyebrow || getComputedStyle(eyebrow).fontSize !== '10px') {
+        if (kind === 'decision' || descriptive || card.hasAttribute('data-art') ? eyebrow : !eyebrow || getComputedStyle(eyebrow).fontSize !== '10px') {
           unexpectedTitles.push([id, 'Unexpected eyebrow']);
         }
         const weight = kind === 'hub' ? '600' : kind === 'decision' ? '520' : '575';
         if (title.fontSize !== size || title.fontWeight !== weight) {
           unexpectedTitles.push([id, title.fontSize, title.fontWeight]);
         }
-        for (const row of card.querySelectorAll('.wv-node-label, .wv-node-eyebrow, .wv-node-schedule, .wv-node-arrow, .wv-ensemble-row')) {
+        for (const row of card.querySelectorAll('.wv-node-label, .wv-node-eyebrow, .wv-node-schedule, .wv-node-arrow, .wv-ensemble-row, .wv-caption, .wv-art')) {
           const r = row.getBoundingClientRect();
           if (r.left < box.left || r.top < box.top || r.right > box.right || r.bottom > box.bottom ||
               row.scrollWidth > row.clientWidth + 1 || row.scrollHeight > row.clientHeight + 1) {
@@ -433,14 +552,14 @@ async function runViewportChecks(browser, url, viewport, label) {
         unexpectedSizes: [...fontSizes].filter((size) => !['10px', '12px', '14px', '16px', '18px', '20px'].includes(size)),
         unexpectedTitles,
         mixedCaseEdges: [...document.querySelectorAll('.wv-edge-pill')]
-          .filter((el) => getComputedStyle(el).textTransform !== 'uppercase')
+          .filter((el) => getComputedStyle(el).textTransform !== (el.hasAttribute('data-branch') ? 'none' : 'uppercase'))
           .map((el) => el.textContent),
       };
     }, stage !== 'wheel zoom');
     assert.deepEqual(metrics.clipped, [], `[${label}/${stage}] Clipped content`);
     assert.deepEqual(metrics.unexpectedSizes, [], `[${label}/${stage}] Font sizes outside the locked scale`);
     assert.deepEqual(metrics.unexpectedTitles, [], `[${label}/${stage}] Unexpected card typography`);
-    assert.deepEqual(metrics.mixedCaseEdges, [], `[${label}/${stage}] Edge labels must be uppercase`);
+    assert.deepEqual(metrics.mixedCaseEdges, [], `[${label}/${stage}] Branch captions preserve case and other edge labels use uppercase`);
     assert.equal(metrics.wires, 0, `[${label}/${stage}] Wire through a card`);
     assert.equal(metrics.overlaps, 0, `[${label}/${stage}] Overlapping wire segments`);
     assert.equal(metrics.jogs, 0, `[${label}/${stage}] Micro-jog wire kinks`);
@@ -633,6 +752,8 @@ async function runViewportChecks(browser, url, viewport, label) {
   await page.click('[data-example-target="payments-architecture-tiers"]');
   await page.waitForSelector('[data-wv-node="double-entry-ledger"]');
   await checkOverflow('payments-architecture-tiers');
+
+  await checkIllustrations(page, viewport, checkOverflow);
 
   // 10. Legacy Plan v1 (Guarded mode) and data-note-anchor parity
   await page.click('[data-example-target="legacy-plan-v1"]');

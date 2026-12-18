@@ -138,10 +138,11 @@ export function buildHubLayout(
         placeAtCenter(satellites[topCount + i], x, rowGapY);
       }
     } else {
-      // 9..12+: top row (4), bottom row (4), middle left/right flanks, then outer ring if > 12
-      const topRow = satellites.slice(0, 4);
-      const botRow = satellites.slice(4, 8);
-      const midFlanks = satellites.slice(8, 12);
+      // Illustrated maps can fit five across. Reserve one middle spoke on each side.
+      const rows = centerNode.presentation === 'illustration' ? Math.max(8, Math.min(10, n - 2)) : 8;
+      const topRow = satellites.slice(0, Math.ceil(rows / 2));
+      const botRow = satellites.slice(topRow.length, rows);
+      const midFlanks = satellites.slice(rows, 12);
       const overflow = satellites.slice(12);
 
       topRow.forEach((sat, i) => {

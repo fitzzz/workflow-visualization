@@ -23,7 +23,7 @@ checks:
 schemas/workflow-graph.v1.schema.json
   -> src/schema/   (types, strict/legacy validator, semantic diff)
   -> src/core/     (metrics, hub/flow/tiers/topology layout, orthogonal router, camera, trace)
-  -> src/dom/      (dot grid, SVG/DOM painter, pan/zoom gestures, split-view KPI panel, export-html)
+  -> src/dom/      (SVG/DOM painter, selectable previews, pan/zoom gestures, split-view KPI panel, export-html)
   -> src/react/    (optional React 18+ wrapper)
   -> src/embed/    (<workflow-viewer> custom element, WKWebView bridge, global IIFE bundle)
   -> src/adapters/ (lossless LegacyPlanDiagramV1 <-> WorkflowDocumentV1 converter)
@@ -40,7 +40,9 @@ schemas/workflow-graph.v1.schema.json
    - `hub` layouts place `center_node_id` at `(0, 0)`, snap satellites and perimeter portals onto uniform column/row rails, and `computeCameraFit` centers the hub within `<= 1.0px` even with asymmetric viewport insets.
    - `zoomAboutPoint` preserves the world point directly under the pointer cursor.
 5. **Rendering and measurements**
-   - `src/core/text.ts` and `src/core/metrics.ts` measure visible card rows using the same type scale as `styles/tokens.css`. Summary and badge changes leave geometry intact. The Inspector reads both authored and live metadata.
+   - `src/core/text.ts` and `src/core/metrics.ts` measure visible card rows using the same type scale as `styles/tokens.css`. On standard cards, summary and badge changes leave geometry intact. Descriptive tiers reserve space for summary text. The CSS dot grid stays fixed while the stage transforms.
+   - `artworkSize` gives the painter and router the same image footprint before decoding. Orthogonal points reserve the full caption rectangle. The rendered SVG path extends top and side leads to the image perimeter. The arrow, halo and moving marker share this path, including after resize.
+   - `src/dom/preview.ts` owns one unscaled popup per viewer. It uses plain text, delegates destinations through the mount controller and releases timers and document listeners on destroy. Base64 artwork renders only through an image element. Local visual slots stay host-controlled. The Inspector reads both authored and live metadata.
    - `src/core/router.ts` places labels after all routes are known, preferring spans that leave the wires and moving dots visible. The preferred segment for a manifold label stays on its own branch.
    - Default framed zones share a viewer-scoped SVG gradient over translucent fills. A separate top highlight keeps the outline and external dashes visible. CSS tokens update both layers when the theme changes. Focal and explicitly hued zones retain their own palettes.
    - `src/dom/painter.ts` emits one path per wire with a viewer-scoped ID. SVG `use` references it for the crossing halo. A separate layer above the wires uses `animateMotion` and `mpath` to move one outlined circle along each unblocked path. Bus legs have distinct start offsets on a shared SVG clock. The camera compensates for zoom to keep dots readable.
