@@ -1300,14 +1300,30 @@ function buildTiersLayout(view, sizeClass) {
     const zId = n.zone_id && nodesByLane.has(n.zone_id) ? n.zone_id : lanes[0].id;
     nodesByLane.get(zId).push(n);
   }
+  const laneOf = new Map;
+  for (const lane of lanes) {
+    for (const n of nodesByLane.get(lane.id) ?? [])
+      laneOf.set(n.id, lane);
+  }
+  let hasColEdge = false;
+  let hasRowEdge = false;
+  for (const e of view.edges) {
+    const lane = laneOf.get(e.from);
+    if (lane && lane === laneOf.get(e.to)) {
+      if (lane.arrange === "row")
+        hasRowEdge = true;
+      else
+        hasColEdge = true;
+    }
+  }
   const lanePadX = 16;
   const headerH = 30;
   const lanePadTop = headerH + 12;
   const lanePadBottom = 16;
   const descriptive = view.nodes.some((n) => n.presentation === "description");
-  const nodeGapY = descriptive ? 10 : 20;
-  const nodeGapX = 28;
-  const laneGutterX = 56;
+  const nodeGapY = hasColEdge ? 44 : descriptive ? 10 : 20;
+  const nodeGapX = hasRowEdge ? 48 : 28;
+  const laneGutterX = hasColEdge ? 64 : 56;
   const laneBlocks = lanes.map((lane) => {
     const lNodes = nodesByLane.get(lane.id) ?? [];
     const arrange = lane.arrange ?? "column";
@@ -1413,12 +1429,12 @@ function resolveZoneColumn(zone, index) {
     return "center";
   return "right";
 }
-function layoutTopologyZone(zone, nodes, zoneStrips, colWidth, compact) {
+function layoutTopologyZone(zone, nodes, zoneStrips, colWidth, compact, hasIntraEdge) {
   const padX = 16;
   const headerHeight = zone.kind === "boundary" ? 44 : 38;
   const padTop = headerHeight + 12;
   const padBottom = 18;
-  const nodeGap = 12;
+  const nodeGap = hasIntraEdge ? 44 : 12;
   const innerW = snap8(colWidth - padX * 2);
   const localNodes = [];
   const localStrips = [];
@@ -1488,7 +1504,12 @@ function buildTopologyLayout(view, sizeClass) {
   const colNaturalHeights = new Map;
   for (const col of activeCols) {
     const zList = columns[col];
-    const blks = zList.map((z) => layoutTopologyZone(z, nodesByZone.get(z.id) ?? [], strips.filter((s) => s.zone_id === z.id), colWidths[col], compact));
+    const blks = zList.map((z) => {
+      const zNodes = nodesByZone.get(z.id) ?? [];
+      const zIds = new Set(zNodes.map((n) => n.id));
+      const hasIntraEdge = view.edges.some((e) => zIds.has(e.from) && zIds.has(e.to));
+      return layoutTopologyZone(z, zNodes, strips.filter((s) => s.zone_id === z.id), colWidths[col], compact, hasIntraEdge);
+    });
     blocksByCol.set(col, blks);
     const totalH = blks.reduce((sum, b, idx) => sum + b.height + (idx > 0 ? zoneGapY : 0), 0);
     colNaturalHeights.set(col, totalH);
@@ -3130,8 +3151,14 @@ function layoutView(view, opts) {
     if (p.y > maxY)
       maxY = p.y;
   };
-  for (const z of zones)
+  for (const z of zones) {
     includeRect(z.rect);
+    if (z.zone.label) {
+      const hw = zoneHeaderWidth(z.zone.label);
+      const hx = z.zone.surface === "focal" ? z.rect.x + (z.rect.w - hw) / 2 : z.rect.x + 14;
+      includePt({ x: hx + hw + 14, y: z.rect.y });
+    }
+  }
   for (const n of nodes)
     includeRect(n.rect);
   for (const g of guards)

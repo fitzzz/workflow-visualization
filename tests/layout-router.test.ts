@@ -527,6 +527,42 @@ test('decision diamond splits colliding branches onto free tips and keeps branch
   }
 });
 
+test('connected tiers columns reserve >=44px vertical gap for legible arrows and include wide lane headers in bounds', () => {
+  const catalog = loadExampleCatalog();
+  const pay = catalog.find((d) => d.id === 'payments-architecture-tiers')!;
+  const payScene = layoutView(pay.views[pay.root_view], { sizeClass: 'regular', containerWidth: 1440 });
+  const gw = payScene.nodes.find((n) => n.id === 'api-gateway')!;
+  const fraud = payScene.nodes.find((n) => n.id === 'fraud-engine')!;
+  assert.ok(
+    fraud.rect.y - (gw.rect.y + gw.rect.h) >= 44,
+    `Expected >=44px vertical arrow gap in connected tiers column, got ${fraud.rect.y - (gw.rect.y + gw.rect.h)}`
+  );
+
+  // Unconnected descriptive architecture columns remain compact (<= 20px gap)
+  const obs = catalog.find((d) => d.id === 'observatory-architecture')!;
+  const obsScene = layoutView(obs.views[obs.root_view], { sizeClass: 'regular', containerWidth: 1440 });
+  const obsCol = obsScene.nodes
+    .filter((n) => n.node.zone_id === 'layer-2')
+    .sort((a, b) => a.rect.y - b.rect.y);
+  assert.ok(obsCol.length >= 2 && obsCol[1].rect.y - (obsCol[0].rect.y + obsCol[0].rect.h) <= 20);
+
+  // Wide lane header on rightmost lane stays inside scene.bounds.maxX
+  const wideHeaderDoc = fromPlanDiagramV1({
+    description: 'Header width bounds test.',
+    lanes: [
+      { id: 'l1', label: 'Entry', flow: 'column', nodes: [{ id: 'a', title: 'Step A', sub: '', border: 'plain' }, { id: 'b', title: 'Step B', sub: '', border: 'plain' }] },
+      { id: 'l2', label: 'Permanent Evidence & 30-Day File Quarantine', flow: 'column', nodes: [{ id: 'c', title: 'Archive', sub: '', border: 'plain' }] },
+    ],
+    edges: [{ from: 'a', to: 'b', style: 'solid' }, { from: 'b', to: 'c', style: 'solid' }],
+  });
+  const wideScene = layoutView(wideHeaderDoc.views.tiers, { sizeClass: 'regular', containerWidth: 1440 });
+  const lastZone = wideScene.zones[wideScene.zones.length - 1]!;
+  assert.ok(
+    wideScene.bounds.maxX > lastZone.rect.x + lastZone.rect.w + 80,
+    'Wide rightmost lane header must expand scene.bounds.maxX so it never clips'
+  );
+});
+
 test('illustrated flows align inlets with their triggers and keep captions near the decision', () => {
   const doc = loadExampleCatalog().find(d => d.id === 'observation-window')!;
   const view = doc.views.window;

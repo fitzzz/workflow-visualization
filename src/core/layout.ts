@@ -16,6 +16,7 @@ import { buildHubLayout } from './layout-hub.ts';
 import { buildTiersLayout } from './layout-tiers.ts';
 import { buildTopologyLayout } from './layout-topology.ts';
 import { routeSceneEdges } from './router.ts';
+import { zoneHeaderWidth } from './text.ts';
 
 export function composeCatalog(docs: WorkflowDocumentV1[]): WorkflowCatalog {
   const map = new Map<string, WorkflowDocumentV1>();
@@ -155,7 +156,14 @@ export function layoutView(
     if (p.y > maxY) maxY = p.y;
   };
 
-  for (const z of zones) includeRect(z.rect);
+  for (const z of zones) {
+    includeRect(z.rect);
+    if (z.zone.label) {
+      const hw = zoneHeaderWidth(z.zone.label);
+      const hx = z.zone.surface === 'focal' ? z.rect.x + (z.rect.w - hw) / 2 : z.rect.x + 14;
+      includePt({ x: hx + hw + 14, y: z.rect.y });
+    }
+  }
   for (const n of nodes) includeRect(n.rect);
   for (const g of guards) includeRect(g.rect);
   for (const s of strips) includeRect(s.rect);

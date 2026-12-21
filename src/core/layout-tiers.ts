@@ -30,14 +30,29 @@ export function buildTiersLayout(view: WorkflowViewV1, sizeClass: SizeClass): Ti
     nodesByLane.get(zId)!.push(n);
   }
 
+  const laneOf = new Map<string, WorkflowZoneV1>();
+  for (const lane of lanes) {
+    for (const n of nodesByLane.get(lane.id) ?? []) laneOf.set(n.id, lane);
+  }
+  let hasColEdge = false;
+  let hasRowEdge = false;
+  for (const e of view.edges) {
+    const lane = laneOf.get(e.from);
+    if (lane && lane === laneOf.get(e.to)) {
+      if (lane.arrange === 'row') hasRowEdge = true;
+      else hasColEdge = true;
+    }
+  }
+
   const lanePadX = 16;
   const headerH = 30;
   const lanePadTop = headerH + 12;
   const lanePadBottom = 16;
   const descriptive = view.nodes.some((n) => n.presentation === 'description');
-  const nodeGapY = descriptive ? 10 : 20;
-  const nodeGapX = 28;
-  const laneGutterX = 56;
+  // Connected stacked cards need >=44px vertical room so arrow shafts, arrowheads, and animated balls stay legible.
+  const nodeGapY = hasColEdge ? 44 : descriptive ? 10 : 20;
+  const nodeGapX = hasRowEdge ? 48 : 28;
+  const laneGutterX = hasColEdge ? 64 : 56;
 
   const laneBlocks = lanes.map((lane) => {
     const lNodes = nodesByLane.get(lane.id) ?? [];

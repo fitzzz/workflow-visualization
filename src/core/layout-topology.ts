@@ -41,14 +41,15 @@ function layoutTopologyZone(
   nodes: WorkflowNodeV1[],
   zoneStrips: WorkflowStripV1[],
   colWidth: number,
-  compact: boolean
+  compact: boolean,
+  hasIntraEdge: boolean
 ): TopologyZoneBlock {
   // Match the 8px grid so snapping the card width keeps both insets equal.
   const padX = 16;
   const headerHeight = zone.kind === 'boundary' ? 44 : 38;
   const padTop = headerHeight + 12;
   const padBottom = 18;
-  const nodeGap = 12;
+  const nodeGap = hasIntraEdge ? 44 : 12;
   const innerW = snap8(colWidth - padX * 2);
 
   const localNodes: TopologyZoneBlock['localNodes'] = [];
@@ -138,15 +139,19 @@ export function buildTopologyLayout(
 
   for (const col of activeCols) {
     const zList = columns[col];
-    const blks = zList.map((z) =>
-      layoutTopologyZone(
+    const blks = zList.map((z) => {
+      const zNodes = nodesByZone.get(z.id) ?? [];
+      const zIds = new Set(zNodes.map((n) => n.id));
+      const hasIntraEdge = view.edges.some((e) => zIds.has(e.from) && zIds.has(e.to));
+      return layoutTopologyZone(
         z,
-        nodesByZone.get(z.id) ?? [],
+        zNodes,
         strips.filter((s) => s.zone_id === z.id),
         colWidths[col],
-        compact
-      )
-    );
+        compact,
+        hasIntraEdge
+      );
+    });
     blocksByCol.set(col, blks);
     const totalH = blks.reduce((sum, b, idx) => sum + b.height + (idx > 0 ? zoneGapY : 0), 0);
     colNaturalHeights.set(col, totalH);
