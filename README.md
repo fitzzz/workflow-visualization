@@ -90,7 +90,7 @@ Omit `presentation` for the standard centered card. Combine presentation with a 
 | Node `presentation` | Suggested `kind` | What appears on the canvas |
 | --- | --- | --- |
 | `illustration` | `hub`, `group`, `unit` | Artwork above a nameplate. An optional `caption` appears after a divider. |
-| `schedule` | `trigger` | Clock and one-line time or cadence in `label`. Use `caption` for the source name in the pinned preview. |
+| `schedule` | `trigger` | Give each distinct schedule its own trigger with a clock and one-line time or cadence in `label`. Use `caption` for the source name in the pinned preview. |
 | `link` | `trigger` for a caller, `portal` for a handoff | Artwork, the caller or destination name in `label`, and its workflow name in `caption`. |
 | `incoming` | `trigger` | White entry card with an explanation-only preview. Connect each external source to it with an ordinary edge. |
 | `description` | `step` | Centered eyebrow and title. A `tiers` view with this presentation centers its columns vertically. The summary appears only in the preview. |
@@ -109,9 +109,10 @@ Omit `presentation` for the standard centered card. Combine presentation with a 
 - **Images and icons** can travel inside the JSON as `artwork`, a base64 PNG or SVG image data URI. The renderer uses an image element. For local host assets, supply `visual_key` and fill the element passed to `slots.renderNodeVisual(node, el)`. Return a cleanup function for animated artwork. An initial fills an empty illustration slot. Set `hue` to a zone palette name to tint the node and its connections.
 - **Previews** open on hover or keyboard focus. Click or tap a node to pin the same preview, or call `controller.select(nodeId)`. Select text or use Tab to reach links. Click again, press outside or use Escape to clear the selection. Hosts receive `onSelect` and the panel receives the current node ID. Toolbar Trace mode keeps its own click behavior.
 - **Details** include distinct `summary` and `detail.summary` text, live metadata, authored rules, facts, fallback plans, sources, references and optional `slots.renderDetailExtras`. Long previews scroll within the canvas. Safety items and strips retain a separate inspector that closes when a node preview opens.
-- **Drillable hub cards** open their destination directly by title. Click the eyebrow to pin details instead. Illustrated links navigate on activation.
+- **Linked cards** show ↗ only when `drill_to.target` is set. Click the title to navigate or the eyebrow to pin details. Illustrated links navigate on activation. Unlinked portals and external steps keep the dashed handoff border and pin their preview on click.
 - **Destinations** use `drill_to.target`, such as `observatory-map#field-stations`. A catalog match navigates and calls `onNavigate`. An unresolved reference calls `onOpenRef({ ref, nodeId })` when supplied. The custom element emits `wv-open-ref` and the native bridge emits `openRef`. Standalone HTML can navigate within its embedded document.
 - **Canvas layout** keeps the 16px grid fixed and fits content at up to 100%. Linked multi-source flows switch from columns to rows on compact screens. Views with explicit presentations omit the automatic legend by default. Set `showLegend: true` to restore it. Safety strips appear only when authored.
+- **Host zoom controls** can set `showToolbar: false` and supply `onCameraChange({ scale, tx, ty })` to the DOM or React viewer. The viewport starts at the inside edge of the frame. The callback reports the initial fit and subsequent camera updates, including wheel zoom, pinch, pan, `zoomBy` and `fit`.
 
 ## Quick Start
 

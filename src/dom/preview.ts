@@ -1,3 +1,4 @@
+import { hasDrillTarget } from '../core/text.ts';
 import type { LayoutScene, LiveState, MountOptions, WorkflowNodeV1 } from '../schema/types.ts';
 import { element, renderDetails } from './painter.ts';
 
@@ -81,7 +82,7 @@ export function attachPreview(
       if (title) content.append(element('wv-preview-title', title));
       renderDetails(content, n.summary, n.detail, options, n);
     }
-    if (n.drill_to && n.presentation !== 'incoming') {
+    if (hasDrillTarget(n) && n.presentation !== 'incoming') {
       const action = document.createElement('button');
       action.type = 'button';
       action.className = 'wv-preview-link';

@@ -6,6 +6,7 @@ import {
 } from '../core/camera.ts';
 import { composeCatalog, computeTraceHighlight, layoutView } from '../core/layout.ts';
 import { reportScene } from '../core/router.ts';
+import { hasDrillTarget } from '../core/text.ts';
 import type {
   CameraState,
   LayoutScene,
@@ -24,6 +25,7 @@ import type {
 import { attachPreview } from './preview.ts';
 import { attachGestures } from './gestures.ts';
 import {
+  element,
   type InspectorPayload,
   paintWorld,
   renderBottomRail,
@@ -90,8 +92,7 @@ export function mountWorkflowViewer(
 
   // Build root DOM shell
   container.textContent = '';
-  const root = document.createElement('div');
-  root.className = 'wv-root';
+  const root = element('wv-root');
   root.setAttribute('data-size', sizeClass);
 
   const applyTheme = () => {
@@ -107,47 +108,35 @@ export function mountWorkflowViewer(
   };
   applyTheme();
 
-  const splitEl = document.createElement('div');
-  splitEl.className = 'wv-split';
+  const splitEl = element('wv-split');
+  const canvasPane = element('wv-canvas-pane');
+  const toolbarEl = showToolbar ? element('wv-toolbar') : null;
+  if (toolbarEl) canvasPane.appendChild(toolbarEl);
 
-  const canvasPane = document.createElement('div');
-  canvasPane.className = 'wv-canvas-pane';
-
-  const toolbarEl = document.createElement('div');
-  toolbarEl.className = 'wv-toolbar';
-  if (!showToolbar) toolbarEl.style.display = 'none';
-  canvasPane.appendChild(toolbarEl);
-
-  const viewportEl = document.createElement('div');
-  viewportEl.className = 'wv-viewport';
+  const viewportEl = element('wv-viewport');
   viewportEl.setAttribute('tabindex', '0');
   viewportEl.setAttribute('role', 'region');
 
-  const stageEl = document.createElement('div');
-  stageEl.className = 'wv-stage';
+  const stageEl = element('wv-stage');
 
   const svgLayer = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
   svgLayer.setAttribute('class', 'wv-svg-layer');
   svgLayer.setAttribute('aria-hidden', 'true');
   stageEl.appendChild(svgLayer);
 
-  const nodesLayer = document.createElement('div');
-  nodesLayer.className = 'wv-nodes-layer';
+  const nodesLayer = element('wv-nodes-layer');
   stageEl.appendChild(nodesLayer);
 
-  const pillsLayer = document.createElement('div');
-  pillsLayer.className = 'wv-pills-layer';
+  const pillsLayer = element('wv-pills-layer');
   stageEl.appendChild(pillsLayer);
 
   viewportEl.appendChild(stageEl);
 
-  const exampleBarEl = document.createElement('div');
-  exampleBarEl.className = 'wv-example-bar';
+  const exampleBarEl = element('wv-example-bar');
   exampleBarEl.style.display = 'none';
   viewportEl.appendChild(exampleBarEl);
 
-  const inspectorEl = document.createElement('div');
-  inspectorEl.className = 'wv-inspector';
+  const inspectorEl = element('wv-inspector');
   inspectorEl.style.display = 'none';
   inspectorEl.addEventListener('wheel', (e) => e.stopPropagation(), { passive: true });
   viewportEl.appendChild(inspectorEl);
@@ -163,14 +152,12 @@ export function mountWorkflowViewer(
 
   canvasPane.appendChild(viewportEl);
 
-  const bottomRailEl = document.createElement('div');
-  bottomRailEl.className = 'wv-bottom-rail';
+  const bottomRailEl = element('wv-bottom-rail');
   canvasPane.appendChild(bottomRailEl);
 
   splitEl.appendChild(canvasPane);
 
-  const panelPane = document.createElement('div');
-  panelPane.className = 'wv-panel-pane';
+  const panelPane = element('wv-panel-pane');
   panelPane.style.display = 'none';
 
   root.appendChild(splitEl);
@@ -207,8 +194,9 @@ export function mountWorkflowViewer(
     // Keep the moving markers legible at the same screen size as the wire strokes.
     svgLayer.style.setProperty('--wv-ball-radius', `${3 / camera.scale}px`);
     preview.position();
-    const readout = root.querySelector<HTMLElement>('[data-wv-zoom-readout]');
+    const readout = toolbarEl?.querySelector<HTMLElement>('[data-wv-zoom-readout]');
     if (readout) readout.textContent = `${Math.round(camera.scale * 100)}%`;
+    options.onCameraChange?.({ ...camera });
   };
 
   const fitCamera = () => {
@@ -224,11 +212,7 @@ export function mountWorkflowViewer(
 
   const updateExampleBar = () => {
     exampleBarEl.textContent = '';
-    if (!activeExampleId || !scene) {
-      exampleBarEl.style.display = 'none';
-      return;
-    }
-    const ex = scene.view.examples?.find((e) => e.id === activeExampleId);
+    const ex = scene?.view.examples?.find(e => e.id === activeExampleId);
     if (!ex) {
       exampleBarEl.style.display = 'none';
       return;
@@ -242,43 +226,25 @@ export function mountWorkflowViewer(
     step.textContent = `Step ${exampleStepIdx + 1}/${ex.batches.length}`;
     exampleBarEl.append(lbl, step);
 
-    const prevBtn = document.createElement('button');
-    prevBtn.type = 'button';
-    prevBtn.className = 'wv-btn';
-    prevBtn.textContent = 'Prev';
-    prevBtn.disabled = exampleStepIdx <= 0;
-    prevBtn.addEventListener('click', () => {
-      if (exampleStepIdx > 0) {
-        exampleStepIdx--;
-        repaintOverlays();
+    const addButton = (label: string, next: number | null) => {
+      const button = document.createElement('button');
+      button.type = 'button';
+      button.className = 'wv-btn';
+      button.textContent = label;
+      if (next !== null) {
+        button.disabled = next < 0 || next >= ex.batches.length;
+        if (next > exampleStepIdx) button.classList.add('wv-btn-primary');
       }
-    });
-
-    const nextBtn = document.createElement('button');
-    nextBtn.type = 'button';
-    nextBtn.className = 'wv-btn wv-btn-primary';
-    nextBtn.textContent = 'Next';
-    nextBtn.disabled = exampleStepIdx >= ex.batches.length - 1;
-    nextBtn.addEventListener('click', () => {
-      if (exampleStepIdx < ex.batches.length - 1) {
-        exampleStepIdx++;
+      button.onclick = () => {
+        if (next === null) activeExampleId = null;
+        exampleStepIdx = next ?? 0;
         repaintOverlays();
-      }
-    });
-
-    const closeBtn = document.createElement('button');
-    closeBtn.type = 'button';
-    closeBtn.className = 'wv-btn';
-    closeBtn.textContent = 'Done';
-    closeBtn.addEventListener('click', () => {
-      activeExampleId = null;
-      exampleStepIdx = 0;
-      repaintOverlays();
-    });
-
-    exampleBarEl.appendChild(prevBtn);
-    exampleBarEl.appendChild(nextBtn);
-    exampleBarEl.appendChild(closeBtn);
+      };
+      exampleBarEl.append(button);
+    };
+    addButton('Prev', exampleStepIdx - 1);
+    addButton('Next', exampleStepIdx + 1);
+    addButton('Done', null);
   };
 
   const syncPanelSlot = () => {
@@ -381,8 +347,7 @@ export function mountWorkflowViewer(
       clearInspector();
       return;
     }
-    if (!previewOnly && node.drill_to &&
-        (node.presentation === 'link' || (scene?.view.layout === 'hub' && pn.id !== scene.view.center_node_id)) &&
+    if (!previewOnly && hasDrillTarget(node) &&
         (options.onOpenRef || catalog.resolveTarget(node.drill_to.target, activeDocId))) {
       preview.close();
       if (inspectorPayload) clearInspector();
@@ -448,7 +413,7 @@ export function mountWorkflowViewer(
       visualCleanups,
     });
 
-    if (showToolbar) {
+    if (toolbarEl) {
       renderToolbar({
         toolbar: toolbarEl,
         doc: activeDoc,
@@ -592,12 +557,7 @@ export function mountWorkflowViewer(
     onSelect: (nodeId) => controller.select(nodeId),
     onActivateNode: (nodeId) => {
       const pn = scene?.nodes.find((n) => n.id === nodeId);
-      if (!pn) return;
-      if (pn.node.drill_to) {
-        navigate(pn.node);
-      } else {
-        handleNodeClick(pn);
-      }
+      if (pn) handleNodeClick(pn);
     },
     onEscape: () => {
       if (inspectorPayload || selectedNodeId || activeExampleId || tracedNodeId) {
@@ -674,17 +634,7 @@ export function mountWorkflowViewer(
 
   const controller: WorkflowViewerController = {
     setDocument(doc, viewId) {
-      catalog = composeCatalog([doc]);
-      activeDocId = doc.id;
-      activeDoc = doc;
-      activeViewId = viewId ?? doc.root_view;
-      selectedNodeId = null;
-      inspectorPayload = null;
-      tracedNodeId = null;
-      activeExampleId = null;
-      externalHighlightIds = null;
-      initStack();
-      rebuildScene(true);
+      controller.setCatalog([doc], doc.id, viewId);
     },
 
     setCatalog(docs, initialDocId, initialViewId) {

@@ -30,6 +30,7 @@ export function WorkflowViewer(props: WorkflowViewerProps) {
     resolveRef,
     getNodeAttributes,
     slots,
+    onCameraChange,
     onNavigate,
     onSelect,
     onNodeLongPress,
@@ -39,6 +40,12 @@ export function WorkflowViewer(props: WorkflowViewerProps) {
 
   const hostRef = useRef<HTMLDivElement | null>(null);
   const ctrlRef = useRef<WorkflowViewerController | null>(null);
+  const cameraHandler = useRef(onCameraChange);
+
+  // Updating a host zoom display must not remount the viewer and reset its camera.
+  useEffect(() => {
+    cameraHandler.current = onCameraChange;
+  }, [onCameraChange]);
 
   useEffect(() => {
     const el = hostRef.current;
@@ -59,6 +66,7 @@ export function WorkflowViewer(props: WorkflowViewerProps) {
       resolveRef,
       getNodeAttributes,
       slots,
+      onCameraChange: camera => cameraHandler.current?.(camera),
       onNavigate,
       onSelect,
       onNodeLongPress,

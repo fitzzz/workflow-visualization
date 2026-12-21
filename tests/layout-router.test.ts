@@ -61,6 +61,19 @@ function loadExampleCatalog(): WorkflowDocumentV1[] {
     .map((f) => JSON.parse(readFileSync(join(dir, f), 'utf8')) as WorkflowDocumentV1);
 }
 
+test('only a drill target reserves arrow space on a handoff card', () => {
+  const step = { id: 'archive', kind: 'step', label: 'External Archive Server' } as const;
+  for (const compact of [false, true]) {
+    const opts = { compact, fixedWidth: 192 };
+    const plain = estimateNodeSize(step, opts);
+    for (const node of [{ ...step, tone: 'external' }, { ...step, kind: 'portal' }] as const) {
+      assert.deepEqual(estimateNodeSize(node, opts), plain);
+      assert.deepEqual(estimateNodeSize({ ...node, drill_to: { target: '' } }, opts), plain);
+      assert.ok(estimateNodeSize({ ...node, drill_to: { target: 'records' } }, opts).h > plain.h);
+    }
+  }
+});
+
 test('Preview content never expands or reflows a card, visible structural rows do', () => {
   const base = { kind: 'step', label: 'Review', id: 'review' } as const;
   const rich = {
@@ -441,6 +454,77 @@ test('spatial routing conventions keep cross-stage arrivals vertical, direct nei
     unclearVerticalXs.length > 0 && unclearVerticalXs.every((x) => x > maxCollectorX + 20),
     'Unclear return wire must route cleanly outside the Inbox Zero collector rail'
   );
+});
+
+test('decision diamond splits colliding branches onto free tips and keeps branch labels off crossing wires', () => {
+  const view: WorkflowViewV1 = {
+    id: 'branch-crossing',
+    title: 'Replenishment',
+    layout: 'flow',
+    direction: 'LR',
+    nodes: [
+      { id: 't1', kind: 'trigger', presentation: 'schedule', label: 'Thu 6 PM ET' },
+      { id: 't2', kind: 'trigger', presentation: 'schedule', label: '5:30 AM ET' },
+      { id: 's1', kind: 'step', label: 'Plan Supply' },
+      { id: 's2', kind: 'step', label: 'Daily Supply' },
+      { id: 'dec', kind: 'decision', label: 'Below Target?' },
+      { id: 'out', kind: 'outcome', label: 'Supply Ready', tone: 'positive' },
+      { id: 'load', kind: 'step', label: 'Load Lists' },
+      { id: 'join', kind: 'step', label: 'Verify Batch' },
+    ],
+    edges: [
+      { id: 'e1', from: 't1', to: 's1' },
+      { id: 'e2', from: 's1', to: 'dec' },
+      { id: 'e-full', from: 'dec', to: 'out', kind: 'branch', label: 'Full' },
+      { id: 'e-low', from: 'dec', to: 'load', kind: 'branch', label: 'Low' },
+      { id: 'e-load', from: 'load', to: 'join' },
+      { id: 'e3', from: 't2', to: 's2' },
+      { id: 'e-cross', from: 's2', to: 'join' },
+    ],
+  };
+
+  const scene = layoutView(view, { sizeClass: 'regular', containerWidth: 1440 });
+  const rep = reportScene(scene);
+  assert.equal(rep.wiresThroughNodes, 0);
+  assert.equal(rep.overlappingSegments, 0);
+  assert.equal(rep.microJogs, 0);
+
+  const fullEdge = scene.edges.find((e) => e.id === 'e-full')!;
+  const lowEdge = scene.edges.find((e) => e.id === 'e-low')!;
+  const crossEdge = scene.edges.find((e) => e.id === 'e-cross')!;
+  assert.notDeepEqual(fullEdge.points[0], lowEdge.points[0], 'Two decision branches must not share the same diamond tip');
+  assert.ok(lowEdge.label && fullEdge.label);
+
+  // Neither branch label may touch or sit closer to the crossing wire than to its own wire.
+  const segDist = (px: number, py: number, pts: Array<{ x: number; y: number }>) =>
+    Math.min(
+      ...pts.slice(1).map((b, i) => {
+        const a = pts[i];
+        const dx = b.x - a.x;
+        const dy = b.y - a.y;
+        const l2 = dx * dx + dy * dy;
+        const t = l2 < 1e-6 ? 0 : Math.max(0, Math.min(1, ((px - a.x) * dx + (py - a.y) * dy) / l2));
+        return Math.hypot(px - a.x - t * dx, py - a.y - t * dy);
+      })
+    );
+
+  for (const branchEdge of [fullEdge, lowEdge]) {
+    const lbl = branchEdge.label!;
+    const box = { x: lbl.x - lbl.w / 2, y: lbl.y - lbl.h / 2, w: lbl.w, h: lbl.h };
+    for (let i = 1; i < crossEdge.points.length; i++) {
+      const a = crossEdge.points[i - 1];
+      const b = crossEdge.points[i];
+      const hit =
+        Math.max(a.x, b.x) > box.x - 4 &&
+        Math.min(a.x, b.x) < box.x + box.w + 4 &&
+        Math.max(a.y, b.y) > box.y - 4 &&
+        Math.min(a.y, b.y) < box.y + box.h + 4;
+      assert.equal(hit, false, `Label ${lbl.text} must not sit on top of crossing wire e-cross`);
+    }
+    const ownD = segDist(lbl.x, lbl.y, branchEdge.points);
+    const crossD = segDist(lbl.x, lbl.y, crossEdge.points);
+    assert.ok(ownD + 4 < crossD, `Label ${lbl.text} must stay visually attached to its own wire (${ownD} vs ${crossD})`);
+  }
 });
 
 test('illustrated flows align inlets with their triggers and keep captions near the decision', () => {

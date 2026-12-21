@@ -585,6 +585,7 @@ export interface MountOptions {
     confirmed: boolean;
   }) => void;
   onOpenRef?: (evt: { ref: string; nodeId?: string }) => void;
+  onCameraChange?: (camera: CameraState) => void;
 }
 
 export interface WorkflowViewerController {

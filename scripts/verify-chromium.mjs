@@ -508,6 +508,76 @@ async function checkIllustrations(page, viewport, checkOverflow) {
   assert.ok(await tip.isHidden());
 }
 
+async function checkToolbarlessNavigation(page) {
+  await page.mouse.move(1, 1);
+  const topGap = await page.evaluate(() => {
+    window.__WV_CONTROLLER.destroy();
+    const nodes = [
+      { id: 'start', kind: 'trigger', label: 'Start Review' },
+      { id: 'external', kind: 'step', tone: 'external', label: 'External Review' },
+      { id: 'portal', kind: 'portal', label: 'Review Portal', summary: 'Sent for review.' },
+      { id: 'linked', kind: 'portal', label: 'Review Results', drill_to: { target: 'results' } },
+    ];
+    const edges = nodes.slice(1).map(({ id }, i) => ({ id: 'to-' + id, from: nodes[i].id, to: id }));
+    window.cameraEvents = [];
+    window.__WV_CONTROLLER = window.WorkflowViewer.mountWorkflowViewer(document.querySelector('#viewer-mount'), {
+      document: {
+        schema_version: 'workflow.v1', id: 'review', title: 'Review', root_view: 'start',
+        views: {
+          start: { id: 'start', title: 'Start Review', layout: 'flow', nodes, edges },
+          results: { id: 'results', title: 'Review Results', layout: 'flow', nodes: [nodes[0]], edges: [] },
+        },
+      },
+      showToolbar: false,
+      onCameraChange: camera => window.cameraEvents.push(camera),
+    });
+    const root = document.querySelector('.wv-root');
+    const viewport = root.querySelector('.wv-viewport');
+    return viewport.getBoundingClientRect().top - root.getBoundingClientRect().top - root.clientTop;
+  });
+  assert.equal(topGap, 0, 'A hidden toolbar must leave no gap inside the frame');
+  assert.equal(await page.locator('.wv-toolbar:visible, [data-wv-zoom-readout]').count(), 0);
+
+  const readCamera = async () => {
+    const { reported, camera } = await page.evaluate(() => ({
+      reported: window.cameraEvents.at(-1), camera: window.__WV_CONTROLLER.getState().camera,
+    }));
+    assert.deepEqual(reported, camera, 'Host camera must match the visible transform');
+    return camera.scale;
+  };
+  const initial = await readCamera();
+  const viewport = page.locator('.wv-viewport');
+  await viewport.hover({ position: { x: 8, y: 8 } });
+  await page.mouse.wheel(0, -160);
+  await page.waitForFunction(scale => window.cameraEvents.at(-1).scale > scale, initial);
+  const wheel = await readCamera();
+  await page.evaluate(() => window.__WV_CONTROLLER.zoomBy(1.2));
+  assert.ok((await readCamera()) > wheel, 'zoomBy must update the host without a toolbar');
+  await page.evaluate(() => window.__WV_CONTROLLER.fit());
+  assert.equal(await readCamera(), initial);
+
+  for (const id of ['external', 'portal']) {
+    const card = page.locator(`[data-wv-node="${id}"]`);
+    assert.equal(await card.locator('.wv-node-arrow').count(), 0);
+    assert.equal(await card.locator('.wv-node-eyebrow').textContent(), 'HANDOFF');
+    const offset = await card.evaluate(el => {
+      const title = el.querySelector('.wv-node-label').getBoundingClientRect();
+      const box = el.getBoundingClientRect();
+      return (title.left + title.right - box.left - box.right) / 2;
+    });
+    assert.ok(Math.abs(offset) < 0.5, 'Unlinked handoff title should be centered');
+    await card.click();
+    assert.equal(await card.getAttribute('aria-pressed'), 'true');
+    assert.ok(await page.locator('.wv-preview').isVisible());
+    assert.equal(await page.locator('.wv-preview-link').count(), 0);
+    await page.keyboard.press('Escape');
+  }
+  const linked = page.locator('[data-wv-node="linked"]');
+  assert.equal(await linked.locator('.wv-node-arrow').textContent(), '↗');
+  await linked.locator('.wv-node-label').click();
+  assert.equal(await page.evaluate(() => window.__WV_CONTROLLER.getState().viewId), 'results');
+}
+
 async function runViewportChecks(browser, url, viewport, label) {
   const context = await browser.newContext({ viewport, hasTouch: viewport.width < 640 });
   const page = await context.newPage();
@@ -535,7 +605,8 @@ async function runViewportChecks(browser, url, viewport, label) {
     const metrics = await page.evaluate((checkFit) => {
       const viewport = document.querySelector('.wv-viewport').getBoundingClientRect();
       for (const a of document.querySelector('.wv-stage').getAnimations()) a.finish();
-      const { report, camera } = window.__WV_CONTROLLER.getState();
+      const { report, camera, scene } = window.__WV_CONTROLLER.getState();
+      const linked = new Set(scene.nodes.filter(({ node }) => node.drill_to?.target).map(({ id }) => id));
       const clipped = [];
       const unexpectedTitles = [];
       if (checkFit) {
@@ -555,6 +626,9 @@ async function runViewportChecks(browser, url, viewport, label) {
       for (const card of document.querySelectorAll('[data-wv-node]')) {
         const box = card.getBoundingClientRect();
         const id = card.getAttribute('data-wv-node');
+        if (!card.hasAttribute('data-art') && !!card.querySelector('.wv-node-arrow') !== linked.has(id)) {
+          unexpectedTitles.push([id, 'Navigation arrow does not match drill target']);
+        }
         const kind = card.dataset.kind;
         const title = getComputedStyle(card.querySelector('.wv-node-label'));
         const size = kind === 'hub' ? '16px' : '14px';
@@ -796,6 +870,10 @@ async function runViewportChecks(browser, url, viewport, label) {
   await page.click('.wv-example-bar button:has-text("Next")');
   const barText2 = await page.locator('.wv-example-bar').textContent();
   assert.ok(barText2 && barText2.includes('Step 2/'), `[${label}] Example bar should advance to Step 2`);
+  const previous = page.locator('.wv-example-bar').getByRole('button', { name: 'Prev' });
+  await previous.click();
+  assert.equal(await page.locator('.wv-example-bar').textContent(), barText1);
+  assert.ok(await previous.isDisabled());
   await page.click('.wv-example-bar button:has-text("Done")');
 
   // 6. Wheel zoom smoothly changes scale
@@ -894,6 +972,7 @@ async function runViewportChecks(browser, url, viewport, label) {
   });
   await checkOverflow('long labels');
   await checkZoneHues(page, label);
+  await checkToolbarlessNavigation(page);
 
   assert.deepEqual(consoleErrors, [], `[${label}] Console errors detected: ${consoleErrors.join('; ')}`);
   assert.deepEqual(pageErrors, [], `[${label}] Page errors detected: ${pageErrors.join('; ')}`);

@@ -1,5 +1,5 @@
 import type { WorkflowNodeV1 } from '../schema/types.ts';
-import { BODY_SIZE, EYEBROW_SIZE, HUB_SIZE, isHandoff, measureTextWidth, TITLE_SIZE } from './text.ts';
+import { BODY_SIZE, EYEBROW_SIZE, hasDrillTarget, HUB_SIZE, measureTextWidth, TITLE_SIZE } from './text.ts';
 
 export { measureTextWidth };
 
@@ -67,7 +67,7 @@ export function estimateNodeSize(
     return { w, h: art + (plate ? 36 : caption ? 44 : 28) };
   }
   // Each optional inline visual includes its flex gap.
-  const visualW = (node.visual_key || node.artwork ? 26 : 0) + (isHandoff(node) ? 20 : 0);
+  const visualW = (node.visual_key || node.artwork ? 26 : 0) + (hasDrillTarget(node) ? 20 : 0);
   const scheduleW = node.schedule ? measureTextWidth(node.schedule, EYEBROW_SIZE, true, 0.06) : 0;
   let w: number;
   if (decision) {

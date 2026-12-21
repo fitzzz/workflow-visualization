@@ -62,7 +62,7 @@ class UsedTrackIndex {
       for (const s of this.horiz) {
         if (s.edgeId === edgeId) continue;
         if (busId && s.busId === busId) continue;
-        if (Math.abs(s.coord - y) < minSep && Math.min(hi, s.max) - Math.max(lo, s.min) > 2) {
+        if (Math.abs(s.coord - y) < minSep && Math.min(hi, s.max) - Math.max(lo, s.min) >= -2) {
           count++;
         }
       }
@@ -74,7 +74,7 @@ class UsedTrackIndex {
       for (const s of this.vert) {
         if (s.edgeId === edgeId) continue;
         if (busId && s.busId === busId) continue;
-        if (Math.abs(s.coord - x) < minSep && Math.min(hi, s.max) - Math.max(lo, s.min) > 2) {
+        if (Math.abs(s.coord - x) < minSep && Math.min(hi, s.max) - Math.max(lo, s.min) >= -2) {
           count++;
         }
       }
@@ -862,7 +862,7 @@ function routeOrthogonalAStar(
         const gz = zoneBorderGrazeCount(pA, pB, visibleZones, 15, 1);
 
         const v = stateId(vxi, vyi, nDir);
-        const nd = gU + segLen + bend + ov * 2500 + cr * 64 + gz * 1200;
+        const nd = gU + segLen + bend + ov * 2500 + cr * 180 + gz * 1200;
         if (nd < dist[v]) {
           dist[v] = nd;
           parent[v] = u;
@@ -915,102 +915,107 @@ interface LabelRequest {
 
 type Route = Omit<RoutedEdge, 'label'> & { label?: LabelRequest };
 
+function minDistToPoints(px: number, py: number, pts: Point[]): number {
+  let best = Infinity;
+  for (let i = 1; i < pts.length; i++) {
+    const a = pts[i - 1], b = pts[i], dx = b.x - a.x, dy = b.y - a.y, l2 = dx * dx + dy * dy;
+    const t = l2 < 1e-6 ? 0 : Math.max(0, Math.min(1, ((px - a.x) * dx + (py - a.y) * dy) / l2));
+    const d = Math.hypot(px - a.x - t * dx, py - a.y - t * dy);
+    if (d < best) best = d;
+  }
+  return best;
+}
+
 function placeEdgeLabel(
   { text, tone, pts, branch }: LabelRequest,
   placedLabels: Rect[],
   obstacles: Obstacle[],
   visibleZones: PlacedZone[],
-  routes: Route[]
+  routes: Route[],
+  selfId: string,
+  selfBusId?: string
 ): RoutedEdgeLabel {
   const w = edgeLabelWidth(text);
   const h = 16;
 
-  // Candidate segments sorted by length descending (prefer straight interior segments)
-  const segs: Array<{ a: Point; b: Point; len: number }> = [];
+  // Candidate segments sorted by length descending (or source-first for branch captions)
+  const segs: Array<{ a: Point; b: Point; len: number; short?: boolean }> = [];
   for (let i = 0; i < pts.length - 1; i++) {
-    const a = pts[i];
-    const b = pts[i + 1];
-    const len = Math.hypot(b.x - a.x, b.y - a.y);
-    if (len >= 20) segs.push({ a, b, len });
+    const a = pts[i], b = pts[i + 1], len = Math.hypot(b.x - a.x, b.y - a.y);
+    if (len >= 14) segs.push({ a, b, len, short: len < 20 });
   }
-  // Treat the two halves of a short dogleg as one span for label centering.
   for (let i = 3; i < pts.length; i++) {
-    const a = pts[i - 3];
-    const b = pts[i];
+    const a = pts[i - 3], b = pts[i];
     if (a.y === pts[i - 2].y && Math.abs(a.y - b.y) < h) {
       segs.push({ a, b: { x: b.x, y: a.y }, len: Math.abs(a.x - b.x) });
     }
   }
-  if (!branch) segs.sort((x, y) => y.len - x.len);
+  segs.sort((x, y) => Number(!!x.short) - Number(!!y.short) || (branch ? 0 : y.len - x.len));
 
+  const otherRoutes = routes.filter((r) => r.id !== selfId && !(selfBusId && r.busId === selfBusId));
   const overlaps = (cx: number, cy: number): boolean => {
     const r: Rect = { x: cx - w / 2, y: cy - h / 2, w, h };
-    for (const pl of placedLabels) {
-      if (r.x < pl.x + pl.w + 4 && r.x + r.w + 4 > pl.x && r.y < pl.y + pl.h + 4 && r.y + r.h + 4 > pl.y) {
-        return true;
-      }
-    }
-    for (const obs of obstacles) {
-      const o = obs.rect;
-      if (r.x < o.x + o.w + 2 && r.x + r.w + 2 > o.x && r.y < o.y + o.h + 2 && r.y + r.h + 2 > o.y) {
-        return true;
-      }
-    }
-    return false;
+    return (
+      placedLabels.some((pl) => r.x < pl.x + pl.w + 4 && r.x + r.w + 4 > pl.x && r.y < pl.y + pl.h + 4 && r.y + r.h + 4 > pl.y) ||
+      obstacles.some(({ rect: o }) => r.x < o.x + o.w + 2 && r.x + r.w + 2 > o.x && r.y < o.y + o.h + 2 && r.y + r.h + 2 > o.y)
+    );
   };
-
   const place = (x: number, y: number) => {
     placedLabels.push({ x: x - w / 2, y: y - h / 2, w, h });
     return { text, x, y, w, h, tone };
   };
+  const touchesZoneBorder = (box: Rect): boolean =>
+    visibleZones.some(({ rect: r }) => {
+      const hOv = box.x < r.x + r.w + 4 && box.x + box.w + 4 > r.x;
+      const vOv = box.y < r.y + r.h + 4 && box.y + box.h + 4 > r.y;
+      return (
+        (hOv && ((box.y < r.y + 4 && box.y + box.h + 4 > r.y) || (box.y < r.y + r.h + 4 && box.y + box.h + 4 > r.y + r.h))) ||
+        (vOv && ((box.x < r.x + 4 && box.x + box.w + 4 > r.x) || (box.x < r.x + r.w + 4 && box.x + box.w + 4 > r.x + r.w)))
+      );
+    });
 
-  const touchesZoneBorder = (box: Rect): boolean => {
-    for (const z of visibleZones) {
-      const r = z.rect;
-      const hOverlap = box.x < r.x + r.w + 4 && box.x + box.w + 4 > r.x;
-      const vOverlap = box.y < r.y + r.h + 4 && box.y + box.h + 4 > r.y;
-      if (hOverlap && (box.y < r.y + 4 && box.y + box.h + 4 > r.y)) return true;
-      if (hOverlap && (box.y < r.y + r.h + 4 && box.y + box.h + 4 > r.y + r.h)) return true;
-      if (vOverlap && (box.x < r.x + 4 && box.x + box.w + 4 > r.x)) return true;
-      if (vOverlap && (box.x < r.x + r.w + 4 && box.x + box.w + 4 > r.x + r.w)) return true;
-    }
-    return false;
-  };
-
-  // Leave room for a moving circle and its outline. Prefer a clear stretch
-  // over the midpoint of a segment crossing another rail or sitting on a zone border.
-  let fallback: Point | undefined;
-  for (const seg of segs) {
+  // Score every non-overlapping candidate so labels never sit on or visually attach to a different crossing wire.
+  let best: { x: number; y: number; score: number } | undefined;
+  for (let si = 0; si < segs.length; si++) {
+    const seg = segs[si];
     const horizontal = seg.a.y === seg.b.y;
     const near = Math.min(0.5, ((horizontal ? w : h) / 2 + 10) / seg.len);
-    for (const f of [branch ? near : 0.5, 0.35, 0.65, 0.25, 0.75, 1, 0]) {
+    const fracs = [branch ? near : 0.5, 0.5, 0.35, 0.65, 0.25, 0.75, 0.15, 0.85, 1, 0];
+    const off = horizontal ? -13 : w / 2 + 5;
+    const offsets = [off, -off, off + 6, -(off + 6), 0];
+    for (let fi = 0; fi < fracs.length; fi++) {
+      const f = fracs[fi];
       const mx = seg.a.x + (seg.b.x - seg.a.x) * f;
       const my = seg.a.y + (seg.b.y - seg.a.y) * f;
-      const offset = horizontal ? -13 : w / 2 + 5;
-      for (const d of [offset, -offset, 0]) {
+      for (let di = 0; di < offsets.length; di++) {
+        const d = offsets[di];
         const x = horizontal ? mx : mx + d;
         const y = horizontal ? my + d : my;
         if (overlaps(x, y)) continue;
         const box = { x: x - w / 2, y: y - h / 2, w, h };
-        const onBorder = touchesZoneBorder(box);
-        if (!onBorder) fallback ??= { x, y };
-        const coversWire = routes.some(({ points }) =>
-          points.some((p, i) => i > 0 && segmentIntersectsRect(points[i - 1], p, box, 4))
-        );
-        if (!coversWire && !onBorder) return place(x, y);
+        const hitsOther = otherRoutes.some(({ points }) => points.some((p, i) => i > 0 && segmentIntersectsRect(points[i - 1], p, box, 4)));
+        const hitsOwn = pts.some((p, i) => i > 0 && segmentIntersectsRect(pts[i - 1], p, box, 4));
+        const ownDist = minDistToPoints(x, y, pts);
+        const otherDist = otherRoutes.reduce((m, r) => Math.min(m, minDistToPoints(x, y, r.points)), Infinity);
+        const score =
+          (hitsOther ? 1e5 : 0) +
+          (otherDist < ownDist + 6 ? 2e4 : 0) +
+          (touchesZoneBorder(box) ? 5e3 : 0) +
+          (hitsOwn ? 1500 : 0) +
+          (seg.short ? 400 : 0) +
+          si * 35 + fi * 10 + di * 4 +
+          (Number.isFinite(otherDist) ? Math.max(0, 32 - otherDist) * 0.5 : 0);
+        if (!best || score < best.score) best = { x, y, score };
       }
     }
   }
 
-  if (fallback) return place(fallback.x, fallback.y);
+  if (best) return place(best.x, best.y);
   const { a, b } = segs[0] ?? { a: pts[0], b: pts[pts.length - 1] };
-  const x = (a.x + b.x) / 2;
-  const y = (a.y + b.y) / 2;
-  // A short connection can have no room between its endpoints. Choose
-  // the nearest free row just outside a blocking rectangle.
+  const x = (a.x + b.x) / 2, y = (a.y + b.y) / 2;
   const rows = [...placedLabels, ...obstacles.map((o) => o.rect)]
     .flatMap((r) => [r.y - h / 2 - 4, r.y + r.h + h / 2 + 4])
-    .sort((a, b) => Math.abs(a - y) - Math.abs(b - y));
+    .sort((u, v) => Math.abs(u - y) - Math.abs(v - y));
   return place(x, rows.find((cy) => !overlaps(x, cy)) ?? y);
 }
 
@@ -1149,10 +1154,6 @@ export function routeSceneEdges(params: {
       busOccupiedSides,
       pickCtx
     );
-    // A diamond has only one port per side. Split parallel downward branches
-    // onto the outward corner when a preceding branch already owns the tip.
-    const shared = src.isDecision && (!e.port_hint || e.port_hint === 'auto') &&
-      pending.some(w => w.from === e.from && w.fromSide === fromSide);
     pending.push({
       id: e.id,
       from: e.from,
@@ -1162,10 +1163,39 @@ export function routeSceneEdges(params: {
       style,
       label: e.label,
       bidirectional: e.bidirectional,
-      fromSide: shared ? (dst.rect.x < src.rect.x ? 'west' : 'east') : fromSide,
+      fromSide,
       toSide,
       sourceEdge: e,
     });
+  }
+
+  // Split auto-routed diamond branches sharing one compass tip onto free perpendicular tips.
+  for (const ep of endpoints.values()) {
+    if (!ep.isDecision) continue;
+    const used = new Set<Side>(
+      pending.filter((w) => w.to === ep.id).map((w) => w.toSide).concat(
+        pending.filter((w) => w.from === ep.id && w.sourceEdge?.port_hint && w.sourceEdge.port_hint !== 'auto').map((w) => w.fromSide)
+      )
+    );
+    const mid = (r: Rect, horiz: boolean) => horiz ? r.y + r.h / 2 : r.x + r.w / 2;
+    for (const side of ['east', 'west', 'south', 'north'] as Side[]) {
+      const horiz = side === 'east' || side === 'west';
+      const col = pending
+        .filter((w) => w.from === ep.id && w.fromSide === side && (!w.sourceEdge?.port_hint || w.sourceEdge.port_hint === 'auto'))
+        .sort((a, b) => mid(endpoints.get(a.to)!.rect, horiz) - mid(endpoints.get(b.to)!.rect, horiz));
+      if (col.length < 2) continue;
+      const [lo, hi]: [Side, Side] = horiz ? ['north', 'south'] : ['west', 'east'];
+      const sMid = mid(ep.rect, horiz);
+      if (mid(endpoints.get(col[0].to)!.rect, horiz) - sMid < -16 && !used.has(lo)) {
+        col[0].fromSide = lo;
+        used.add(lo);
+      }
+      const last = col[col.length - 1];
+      if (mid(endpoints.get(last.to)!.rect, horiz) - sMid > (horiz ? 16 : -16) && !used.has(hi) && (horiz || last !== col[0])) {
+        last.fromSide = hi;
+        used.add(hi);
+      }
+    }
   }
 
   // Intersection portal wires
@@ -1398,7 +1428,10 @@ export function routeSceneEdges(params: {
     if (pts[0] !== edge.points[0] || pts.at(-1) !== edge.points.at(-1)) {
       edge.svgPath = pointsToRoundedSvgPath(pts, edge.busId ? 8 : 10);
     }
-    return { ...edge, label: label && placeEdgeLabel(label, placedLabels, obstacles, visibleZones, routed) };
+    return {
+      ...edge,
+      label: label && placeEdgeLabel(label, placedLabels, obstacles, visibleZones, routed, edge.id, edge.busId),
+    };
   });
 }
 

@@ -1,7 +1,7 @@
 import type { WorkflowDetailV1 } from '../schema/types.ts';
 import { artworkSize } from '../core/metrics.ts';
 import { ARTWORK_RE } from '../schema/validate.ts';
-import { isHandoff, zoneHeaderWidth } from '../core/text.ts';
+import { hasDrillTarget, isHandoff, zoneHeaderWidth } from '../core/text.ts';
 import type {
   CameraState,
   LayoutScene,
@@ -382,9 +382,9 @@ export function paintWorld(params: PaintWorldParams): void {
     if (n.standby) btn.setAttribute('data-standby', 'true');
     if (n.notify === 'alert') btn.setAttribute('data-alert', 'true');
     const exception = exceptions.has(n.id);
-    const handoff = isHandoff(n);
+    const linked = hasDrillTarget(n);
     if (exception) btn.setAttribute('data-fallback', 'true');
-    if (handoff) btn.setAttribute('data-handoff', 'true');
+    if (isHandoff(n)) btn.setAttribute('data-handoff', 'true');
     const palette = palettes.get(n.id);
     if (palette) {
       for (const [key, value] of Object.entries(palette)) btn.setAttribute(key, value);
@@ -427,8 +427,8 @@ export function paintWorld(params: PaintWorldParams): void {
     } else if (!art) {
       const cap = element('wv-node-eyebrow', exception ? 'EXCEPTION' : n.schedule || eyebrow(n));
       if (n.schedule && !exception) cap.classList.add('wv-node-schedule');
-      // Keep one-click navigation on hubs while making the original details reachable.
-      if (scene.view.layout === 'hub' && n.drill_to && n.id !== scene.view.center_node_id) {
+      // Linked titles navigate directly. Their eyebrow still pins the preview.
+      if (linked) {
         cap.setAttribute('aria-label', 'Preview details');
         cap.addEventListener('click', (e) => {
           e.stopPropagation();
@@ -464,7 +464,7 @@ export function paintWorld(params: PaintWorldParams): void {
 
     head.append(element('wv-node-label', n.label));
     if (art && n.presentation !== 'schedule' && n.caption) head.append(element('wv-caption', n.caption));
-    if (!art && handoff) {
+    if (!art && linked) {
       const arrow = element('wv-node-arrow', '↗');
       arrow.setAttribute('aria-hidden', 'true');
       head.append(arrow);

@@ -1,4 +1,4 @@
-import type { WorkflowNodeV1 } from '../schema/types.ts';
+import type { NodeDrillToV1, WorkflowNodeV1 } from '../schema/types.ts';
 
 // Font sizes mirror styles/tokens.css. Only KPI text changes size in compact mode.
 export const EYEBROW_SIZE = 10;
@@ -36,6 +36,11 @@ export function zoneHeaderWidth(text: string): number {
   return measureTextWidth(text.toUpperCase(), BODY_SIZE, true, 0.06);
 }
 
+export function hasDrillTarget(node: WorkflowNodeV1): node is WorkflowNodeV1 & { drill_to: NodeDrillToV1 } {
+  return !!node.drill_to?.target;
+}
+
+// A handoff can describe an external step without linking to another view.
 export function isHandoff(node: WorkflowNodeV1): boolean {
-  return node.kind !== 'decision' && (!!node.drill_to || node.kind === 'portal' || node.tone === 'external');
+  return node.kind !== 'decision' && (hasDrillTarget(node) || node.kind === 'portal' || node.tone === 'external');
 }

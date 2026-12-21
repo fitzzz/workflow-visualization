@@ -247,8 +247,11 @@ function edgeLabelWidth(text) {
 function zoneHeaderWidth(text) {
   return measureTextWidth(text.toUpperCase(), BODY_SIZE, true, 0.06);
 }
+function hasDrillTarget(node) {
+  return !!node.drill_to?.target;
+}
 function isHandoff(node) {
-  return node.kind !== "decision" && (!!node.drill_to || node.kind === "portal" || node.tone === "external");
+  return node.kind !== "decision" && (hasDrillTarget(node) || node.kind === "portal" || node.tone === "external");
 }
 
 // src/core/metrics.ts
@@ -305,7 +308,7 @@ function estimateNodeSize(node, opts) {
     const w = Math.max(art + 32, snap8(text + (compact ? 8 : 16)), opts?.fixedWidth ?? 0);
     return { w, h: art + (plate ? 36 : caption ? 44 : 28) };
   }
-  const visualW = (node.visual_key || node.artwork ? 26 : 0) + (isHandoff(node) ? 20 : 0);
+  const visualW = (node.visual_key || node.artwork ? 26 : 0) + (hasDrillTarget(node) ? 20 : 0);
   const scheduleW = node.schedule ? measureTextWidth(node.schedule, EYEBROW_SIZE, true, 0.06) : 0;
   let w;
   if (decision) {
@@ -1593,7 +1596,7 @@ class UsedTrackIndex {
           continue;
         if (busId && s.busId === busId)
           continue;
-        if (Math.abs(s.coord - y) < minSep && Math.min(hi, s.max) - Math.max(lo, s.min) > 2) {
+        if (Math.abs(s.coord - y) < minSep && Math.min(hi, s.max) - Math.max(lo, s.min) >= -2) {
           count++;
         }
       }
@@ -1608,7 +1611,7 @@ class UsedTrackIndex {
           continue;
         if (busId && s.busId === busId)
           continue;
-        if (Math.abs(s.coord - x) < minSep && Math.min(hi, s.max) - Math.max(lo, s.min) > 2) {
+        if (Math.abs(s.coord - x) < minSep && Math.min(hi, s.max) - Math.max(lo, s.min) >= -2) {
           count++;
         }
       }
@@ -2283,7 +2286,7 @@ function routeOrthogonalAStar(startPort, startStub, endStub, endPort, fromSide, 
         const cr = trackIndex.crossingCount(pA, pB, edgeId, busId);
         const gz = zoneBorderGrazeCount(pA, pB, visibleZones, 15, 1);
         const v = stateId(vxi, vyi, nDir);
-        const nd = gU + segLen + bend + ov * 2500 + cr * 64 + gz * 1200;
+        const nd = gU + segLen + bend + ov * 2500 + cr * 180 + gz * 1200;
         if (nd < dist[v]) {
           dist[v] = nd;
           parent[v] = u;
@@ -2316,90 +2319,81 @@ function routeOrthogonalAStar(startPort, startStub, endStub, endPort, fromSide, 
     endPort
   ]);
 }
-function placeEdgeLabel({ text, tone, pts, branch }, placedLabels, obstacles, visibleZones, routes) {
+function minDistToPoints(px, py, pts) {
+  let best = Infinity;
+  for (let i = 1;i < pts.length; i++) {
+    const a = pts[i - 1], b = pts[i], dx = b.x - a.x, dy = b.y - a.y, l2 = dx * dx + dy * dy;
+    const t = l2 < 0.000001 ? 0 : Math.max(0, Math.min(1, ((px - a.x) * dx + (py - a.y) * dy) / l2));
+    const d = Math.hypot(px - a.x - t * dx, py - a.y - t * dy);
+    if (d < best)
+      best = d;
+  }
+  return best;
+}
+function placeEdgeLabel({ text, tone, pts, branch }, placedLabels, obstacles, visibleZones, routes, selfId, selfBusId) {
   const w = edgeLabelWidth(text);
   const h = 16;
   const segs = [];
   for (let i = 0;i < pts.length - 1; i++) {
-    const a = pts[i];
-    const b = pts[i + 1];
-    const len = Math.hypot(b.x - a.x, b.y - a.y);
-    if (len >= 20)
-      segs.push({ a, b, len });
+    const a = pts[i], b = pts[i + 1], len = Math.hypot(b.x - a.x, b.y - a.y);
+    if (len >= 14)
+      segs.push({ a, b, len, short: len < 20 });
   }
   for (let i = 3;i < pts.length; i++) {
-    const a = pts[i - 3];
-    const b = pts[i];
+    const a = pts[i - 3], b = pts[i];
     if (a.y === pts[i - 2].y && Math.abs(a.y - b.y) < h) {
       segs.push({ a, b: { x: b.x, y: a.y }, len: Math.abs(a.x - b.x) });
     }
   }
-  if (!branch)
-    segs.sort((x, y) => y.len - x.len);
+  segs.sort((x, y) => Number(!!x.short) - Number(!!y.short) || (branch ? 0 : y.len - x.len));
+  const otherRoutes = routes.filter((r) => r.id !== selfId && !(selfBusId && r.busId === selfBusId));
   const overlaps = (cx, cy) => {
     const r = { x: cx - w / 2, y: cy - h / 2, w, h };
-    for (const pl of placedLabels) {
-      if (r.x < pl.x + pl.w + 4 && r.x + r.w + 4 > pl.x && r.y < pl.y + pl.h + 4 && r.y + r.h + 4 > pl.y) {
-        return true;
-      }
-    }
-    for (const obs of obstacles) {
-      const o = obs.rect;
-      if (r.x < o.x + o.w + 2 && r.x + r.w + 2 > o.x && r.y < o.y + o.h + 2 && r.y + r.h + 2 > o.y) {
-        return true;
-      }
-    }
-    return false;
+    return placedLabels.some((pl) => r.x < pl.x + pl.w + 4 && r.x + r.w + 4 > pl.x && r.y < pl.y + pl.h + 4 && r.y + r.h + 4 > pl.y) || obstacles.some(({ rect: o }) => r.x < o.x + o.w + 2 && r.x + r.w + 2 > o.x && r.y < o.y + o.h + 2 && r.y + r.h + 2 > o.y);
   };
   const place = (x, y) => {
     placedLabels.push({ x: x - w / 2, y: y - h / 2, w, h });
     return { text, x, y, w, h, tone };
   };
-  const touchesZoneBorder = (box) => {
-    for (const z of visibleZones) {
-      const r = z.rect;
-      const hOverlap = box.x < r.x + r.w + 4 && box.x + box.w + 4 > r.x;
-      const vOverlap = box.y < r.y + r.h + 4 && box.y + box.h + 4 > r.y;
-      if (hOverlap && (box.y < r.y + 4 && box.y + box.h + 4 > r.y))
-        return true;
-      if (hOverlap && (box.y < r.y + r.h + 4 && box.y + box.h + 4 > r.y + r.h))
-        return true;
-      if (vOverlap && (box.x < r.x + 4 && box.x + box.w + 4 > r.x))
-        return true;
-      if (vOverlap && (box.x < r.x + r.w + 4 && box.x + box.w + 4 > r.x + r.w))
-        return true;
-    }
-    return false;
-  };
-  let fallback;
-  for (const seg of segs) {
+  const touchesZoneBorder = (box) => visibleZones.some(({ rect: r }) => {
+    const hOv = box.x < r.x + r.w + 4 && box.x + box.w + 4 > r.x;
+    const vOv = box.y < r.y + r.h + 4 && box.y + box.h + 4 > r.y;
+    return hOv && (box.y < r.y + 4 && box.y + box.h + 4 > r.y || box.y < r.y + r.h + 4 && box.y + box.h + 4 > r.y + r.h) || vOv && (box.x < r.x + 4 && box.x + box.w + 4 > r.x || box.x < r.x + r.w + 4 && box.x + box.w + 4 > r.x + r.w);
+  });
+  let best;
+  for (let si = 0;si < segs.length; si++) {
+    const seg = segs[si];
     const horizontal = seg.a.y === seg.b.y;
     const near = Math.min(0.5, ((horizontal ? w : h) / 2 + 10) / seg.len);
-    for (const f of [branch ? near : 0.5, 0.35, 0.65, 0.25, 0.75, 1, 0]) {
+    const fracs = [branch ? near : 0.5, 0.5, 0.35, 0.65, 0.25, 0.75, 0.15, 0.85, 1, 0];
+    const off = horizontal ? -13 : w / 2 + 5;
+    const offsets = [off, -off, off + 6, -(off + 6), 0];
+    for (let fi = 0;fi < fracs.length; fi++) {
+      const f = fracs[fi];
       const mx = seg.a.x + (seg.b.x - seg.a.x) * f;
       const my = seg.a.y + (seg.b.y - seg.a.y) * f;
-      const offset = horizontal ? -13 : w / 2 + 5;
-      for (const d of [offset, -offset, 0]) {
+      for (let di = 0;di < offsets.length; di++) {
+        const d = offsets[di];
         const x = horizontal ? mx : mx + d;
         const y = horizontal ? my + d : my;
         if (overlaps(x, y))
           continue;
         const box = { x: x - w / 2, y: y - h / 2, w, h };
-        const onBorder = touchesZoneBorder(box);
-        if (!onBorder)
-          fallback ??= { x, y };
-        const coversWire = routes.some(({ points }) => points.some((p, i) => i > 0 && segmentIntersectsRect(points[i - 1], p, box, 4)));
-        if (!coversWire && !onBorder)
-          return place(x, y);
+        const hitsOther = otherRoutes.some(({ points }) => points.some((p, i) => i > 0 && segmentIntersectsRect(points[i - 1], p, box, 4)));
+        const hitsOwn = pts.some((p, i) => i > 0 && segmentIntersectsRect(pts[i - 1], p, box, 4));
+        const ownDist = minDistToPoints(x, y, pts);
+        const otherDist = otherRoutes.reduce((m, r) => Math.min(m, minDistToPoints(x, y, r.points)), Infinity);
+        const score = (hitsOther ? 1e5 : 0) + (otherDist < ownDist + 6 ? 20000 : 0) + (touchesZoneBorder(box) ? 5000 : 0) + (hitsOwn ? 1500 : 0) + (seg.short ? 400 : 0) + si * 35 + fi * 10 + di * 4 + (Number.isFinite(otherDist) ? Math.max(0, 32 - otherDist) * 0.5 : 0);
+        if (!best || score < best.score)
+          best = { x, y, score };
       }
     }
   }
-  if (fallback)
-    return place(fallback.x, fallback.y);
+  if (best)
+    return place(best.x, best.y);
   const { a, b } = segs[0] ?? { a: pts[0], b: pts[pts.length - 1] };
-  const x = (a.x + b.x) / 2;
-  const y = (a.y + b.y) / 2;
-  const rows = [...placedLabels, ...obstacles.map((o) => o.rect)].flatMap((r) => [r.y - h / 2 - 4, r.y + r.h + h / 2 + 4]).sort((a, b) => Math.abs(a - y) - Math.abs(b - y));
+  const x = (a.x + b.x) / 2, y = (a.y + b.y) / 2;
+  const rows = [...placedLabels, ...obstacles.map((o) => o.rect)].flatMap((r) => [r.y - h / 2 - 4, r.y + r.h + h / 2 + 4]).sort((u, v) => Math.abs(u - y) - Math.abs(v - y));
   return place(x, rows.find((cy) => !overlaps(x, cy)) ?? y);
 }
 function inferEdgeTone(edge, target) {
@@ -2491,7 +2485,6 @@ function routeSceneEdges(params) {
       tone,
       label: e.label
     }, busOccupiedSides, pickCtx);
-    const shared = src.isDecision && (!e.port_hint || e.port_hint === "auto") && pending.some((w) => w.from === e.from && w.fromSide === fromSide);
     pending.push({
       id: e.id,
       from: e.from,
@@ -2501,10 +2494,33 @@ function routeSceneEdges(params) {
       style,
       label: e.label,
       bidirectional: e.bidirectional,
-      fromSide: shared ? dst.rect.x < src.rect.x ? "west" : "east" : fromSide,
+      fromSide,
       toSide,
       sourceEdge: e
     });
+  }
+  for (const ep of endpoints.values()) {
+    if (!ep.isDecision)
+      continue;
+    const used = new Set(pending.filter((w) => w.to === ep.id).map((w) => w.toSide).concat(pending.filter((w) => w.from === ep.id && w.sourceEdge?.port_hint && w.sourceEdge.port_hint !== "auto").map((w) => w.fromSide)));
+    const mid = (r, horiz) => horiz ? r.y + r.h / 2 : r.x + r.w / 2;
+    for (const side of ["east", "west", "south", "north"]) {
+      const horiz = side === "east" || side === "west";
+      const col = pending.filter((w) => w.from === ep.id && w.fromSide === side && (!w.sourceEdge?.port_hint || w.sourceEdge.port_hint === "auto")).sort((a, b) => mid(endpoints.get(a.to).rect, horiz) - mid(endpoints.get(b.to).rect, horiz));
+      if (col.length < 2)
+        continue;
+      const [lo, hi] = horiz ? ["north", "south"] : ["west", "east"];
+      const sMid = mid(ep.rect, horiz);
+      if (mid(endpoints.get(col[0].to).rect, horiz) - sMid < -16 && !used.has(lo)) {
+        col[0].fromSide = lo;
+        used.add(lo);
+      }
+      const last = col[col.length - 1];
+      if (mid(endpoints.get(last.to).rect, horiz) - sMid > (horiz ? 16 : -16) && !used.has(hi) && (horiz || last !== col[0])) {
+        last.fromSide = hi;
+        used.add(hi);
+      }
+    }
   }
   for (const binding of intersectionBindings) {
     const ix = binding.intersection;
@@ -2686,7 +2702,10 @@ function routeSceneEdges(params) {
     if (pts[0] !== edge.points[0] || pts.at(-1) !== edge.points.at(-1)) {
       edge.svgPath = pointsToRoundedSvgPath(pts, edge.busId ? 8 : 10);
     }
-    return { ...edge, label: label && placeEdgeLabel(label, placedLabels, obstacles, visibleZones, routed) };
+    return {
+      ...edge,
+      label: label && placeEdgeLabel(label, placedLabels, obstacles, visibleZones, routed, edge.id, edge.busId)
+    };
   });
 }
 function routeBus(bus, endpoints, obstacles, visibleZones, baseXs, baseYs, trackIndex, busOccupiedSides, out, pickCtx) {
@@ -4602,10 +4621,10 @@ function paintWorld(params) {
     if (n.notify === "alert")
       btn.setAttribute("data-alert", "true");
     const exception = exceptions.has(n.id);
-    const handoff = isHandoff(n);
+    const linked = hasDrillTarget(n);
     if (exception)
       btn.setAttribute("data-fallback", "true");
-    if (handoff)
+    if (isHandoff(n))
       btn.setAttribute("data-handoff", "true");
     const palette = palettes.get(n.id);
     if (palette) {
@@ -4657,7 +4676,7 @@ function paintWorld(params) {
       const cap = element("wv-node-eyebrow", exception ? "EXCEPTION" : n.schedule || eyebrow(n));
       if (n.schedule && !exception)
         cap.classList.add("wv-node-schedule");
-      if (scene.view.layout === "hub" && n.drill_to && n.id !== scene.view.center_node_id) {
+      if (linked) {
         cap.setAttribute("aria-label", "Preview details");
         cap.addEventListener("click", (e) => {
           e.stopPropagation();
@@ -4695,7 +4714,7 @@ function paintWorld(params) {
     head.append(element("wv-node-label", n.label));
     if (art && n.presentation !== "schedule" && n.caption)
       head.append(element("wv-caption", n.caption));
-    if (!art && handoff) {
+    if (!art && linked) {
       const arrow = element("wv-node-arrow", "↗");
       arrow.setAttribute("aria-hidden", "true");
       head.append(arrow);
@@ -5144,7 +5163,7 @@ function attachPreview(viewport, scene, navigate, id, options, getLive, prepare,
         content.append(element("wv-preview-title", title));
       renderDetails(content, n.summary, n.detail, options, n);
     }
-    if (n.drill_to && n.presentation !== "incoming") {
+    if (hasDrillTarget(n) && n.presentation !== "incoming") {
       const action = document.createElement("button");
       action.type = "button";
       action.className = "wv-preview-link";
@@ -5934,8 +5953,7 @@ function mountWorkflowViewer(container, options) {
   };
   initStack();
   container.textContent = "";
-  const root = document.createElement("div");
-  root.className = "wv-root";
+  const root = element("wv-root");
   root.setAttribute("data-size", sizeClass);
   const applyTheme = () => {
     let resolved = theme;
@@ -5945,38 +5963,28 @@ function mountWorkflowViewer(container, options) {
     root.setAttribute("data-wv-theme", resolved);
   };
   applyTheme();
-  const splitEl = document.createElement("div");
-  splitEl.className = "wv-split";
-  const canvasPane = document.createElement("div");
-  canvasPane.className = "wv-canvas-pane";
-  const toolbarEl = document.createElement("div");
-  toolbarEl.className = "wv-toolbar";
-  if (!showToolbar)
-    toolbarEl.style.display = "none";
-  canvasPane.appendChild(toolbarEl);
-  const viewportEl = document.createElement("div");
-  viewportEl.className = "wv-viewport";
+  const splitEl = element("wv-split");
+  const canvasPane = element("wv-canvas-pane");
+  const toolbarEl = showToolbar ? element("wv-toolbar") : null;
+  if (toolbarEl)
+    canvasPane.appendChild(toolbarEl);
+  const viewportEl = element("wv-viewport");
   viewportEl.setAttribute("tabindex", "0");
   viewportEl.setAttribute("role", "region");
-  const stageEl = document.createElement("div");
-  stageEl.className = "wv-stage";
+  const stageEl = element("wv-stage");
   const svgLayer = document.createElementNS("http://www.w3.org/2000/svg", "svg");
   svgLayer.setAttribute("class", "wv-svg-layer");
   svgLayer.setAttribute("aria-hidden", "true");
   stageEl.appendChild(svgLayer);
-  const nodesLayer = document.createElement("div");
-  nodesLayer.className = "wv-nodes-layer";
+  const nodesLayer = element("wv-nodes-layer");
   stageEl.appendChild(nodesLayer);
-  const pillsLayer = document.createElement("div");
-  pillsLayer.className = "wv-pills-layer";
+  const pillsLayer = element("wv-pills-layer");
   stageEl.appendChild(pillsLayer);
   viewportEl.appendChild(stageEl);
-  const exampleBarEl = document.createElement("div");
-  exampleBarEl.className = "wv-example-bar";
+  const exampleBarEl = element("wv-example-bar");
   exampleBarEl.style.display = "none";
   viewportEl.appendChild(exampleBarEl);
-  const inspectorEl = document.createElement("div");
-  inspectorEl.className = "wv-inspector";
+  const inspectorEl = element("wv-inspector");
   inspectorEl.style.display = "none";
   inspectorEl.addEventListener("wheel", (e) => e.stopPropagation(), { passive: true });
   viewportEl.appendChild(inspectorEl);
@@ -5989,12 +5997,10 @@ function mountWorkflowViewer(container, options) {
     viewportEl.appendChild(guardBadgeEl);
   }
   canvasPane.appendChild(viewportEl);
-  const bottomRailEl = document.createElement("div");
-  bottomRailEl.className = "wv-bottom-rail";
+  const bottomRailEl = element("wv-bottom-rail");
   canvasPane.appendChild(bottomRailEl);
   splitEl.appendChild(canvasPane);
-  const panelPane = document.createElement("div");
-  panelPane.className = "wv-panel-pane";
+  const panelPane = element("wv-panel-pane");
   panelPane.style.display = "none";
   root.appendChild(splitEl);
   container.appendChild(root);
@@ -6026,9 +6032,10 @@ function mountWorkflowViewer(container, options) {
     stageEl.style.transform = `translate3d(${camera.tx.toFixed(2)}px, ${camera.ty.toFixed(2)}px, 0) scale(${camera.scale.toFixed(4)})`;
     svgLayer.style.setProperty("--wv-ball-radius", `${3 / camera.scale}px`);
     preview.position();
-    const readout = root.querySelector("[data-wv-zoom-readout]");
+    const readout = toolbarEl?.querySelector("[data-wv-zoom-readout]");
     if (readout)
       readout.textContent = `${Math.round(camera.scale * 100)}%`;
+    options.onCameraChange?.({ ...camera });
   };
   const fitCamera = () => {
     if (!scene)
@@ -6043,11 +6050,7 @@ function mountWorkflowViewer(container, options) {
   };
   const updateExampleBar = () => {
     exampleBarEl.textContent = "";
-    if (!activeExampleId || !scene) {
-      exampleBarEl.style.display = "none";
-      return;
-    }
-    const ex = scene.view.examples?.find((e) => e.id === activeExampleId);
+    const ex = scene?.view.examples?.find((e) => e.id === activeExampleId);
     if (!ex) {
       exampleBarEl.style.display = "none";
       return;
@@ -6059,40 +6062,27 @@ function mountWorkflowViewer(container, options) {
     step.className = "wv-example-step";
     step.textContent = `Step ${exampleStepIdx + 1}/${ex.batches.length}`;
     exampleBarEl.append(lbl, step);
-    const prevBtn = document.createElement("button");
-    prevBtn.type = "button";
-    prevBtn.className = "wv-btn";
-    prevBtn.textContent = "Prev";
-    prevBtn.disabled = exampleStepIdx <= 0;
-    prevBtn.addEventListener("click", () => {
-      if (exampleStepIdx > 0) {
-        exampleStepIdx--;
-        repaintOverlays();
+    const addButton = (label, next) => {
+      const button = document.createElement("button");
+      button.type = "button";
+      button.className = "wv-btn";
+      button.textContent = label;
+      if (next !== null) {
+        button.disabled = next < 0 || next >= ex.batches.length;
+        if (next > exampleStepIdx)
+          button.classList.add("wv-btn-primary");
       }
-    });
-    const nextBtn = document.createElement("button");
-    nextBtn.type = "button";
-    nextBtn.className = "wv-btn wv-btn-primary";
-    nextBtn.textContent = "Next";
-    nextBtn.disabled = exampleStepIdx >= ex.batches.length - 1;
-    nextBtn.addEventListener("click", () => {
-      if (exampleStepIdx < ex.batches.length - 1) {
-        exampleStepIdx++;
+      button.onclick = () => {
+        if (next === null)
+          activeExampleId = null;
+        exampleStepIdx = next ?? 0;
         repaintOverlays();
-      }
-    });
-    const closeBtn = document.createElement("button");
-    closeBtn.type = "button";
-    closeBtn.className = "wv-btn";
-    closeBtn.textContent = "Done";
-    closeBtn.addEventListener("click", () => {
-      activeExampleId = null;
-      exampleStepIdx = 0;
-      repaintOverlays();
-    });
-    exampleBarEl.appendChild(prevBtn);
-    exampleBarEl.appendChild(nextBtn);
-    exampleBarEl.appendChild(closeBtn);
+      };
+      exampleBarEl.append(button);
+    };
+    addButton("Prev", exampleStepIdx - 1);
+    addButton("Next", exampleStepIdx + 1);
+    addButton("Done", null);
   };
   const syncPanelSlot = () => {
     const view = getActiveView();
@@ -6187,7 +6177,7 @@ function mountWorkflowViewer(container, options) {
       clearInspector();
       return;
     }
-    if (!previewOnly && node.drill_to && (node.presentation === "link" || scene?.view.layout === "hub" && pn.id !== scene.view.center_node_id) && (options.onOpenRef || catalog.resolveTarget(node.drill_to.target, activeDocId))) {
+    if (!previewOnly && hasDrillTarget(node) && (options.onOpenRef || catalog.resolveTarget(node.drill_to.target, activeDocId))) {
       preview.close();
       if (inspectorPayload)
         clearInspector();
@@ -6249,7 +6239,7 @@ function mountWorkflowViewer(container, options) {
       onStripClick: handleStripClick,
       visualCleanups
     });
-    if (showToolbar) {
+    if (toolbarEl) {
       renderToolbar({
         toolbar: toolbarEl,
         doc: activeDoc,
@@ -6384,13 +6374,8 @@ function mountWorkflowViewer(container, options) {
     onSelect: (nodeId) => controller.select(nodeId),
     onActivateNode: (nodeId) => {
       const pn = scene?.nodes.find((n) => n.id === nodeId);
-      if (!pn)
-        return;
-      if (pn.node.drill_to) {
-        navigate(pn.node);
-      } else {
+      if (pn)
         handleNodeClick(pn);
-      }
     },
     onEscape: () => {
       if (inspectorPayload || selectedNodeId || activeExampleId || tracedNodeId) {
@@ -6463,17 +6448,7 @@ function mountWorkflowViewer(container, options) {
   resizeObserver?.observe(container);
   const controller = {
     setDocument(doc, viewId) {
-      catalog = composeCatalog([doc]);
-      activeDocId = doc.id;
-      activeDoc = doc;
-      activeViewId = viewId ?? doc.root_view;
-      selectedNodeId = null;
-      inspectorPayload = null;
-      tracedNodeId = null;
-      activeExampleId = null;
-      externalHighlightIds = null;
-      initStack();
-      rebuildScene(true);
+      controller.setCatalog([doc], doc.id, viewId);
     },
     setCatalog(docs, initialDocId, initialViewId) {
       catalog = composeCatalog(docs);
