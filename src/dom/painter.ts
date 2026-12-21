@@ -294,7 +294,7 @@ export function paintWorld(params: PaintWorldParams): void {
 
   // A fallback can be marked on the branch or its destination, including bus legs.
   const exceptions = new Set(scene.nodes.filter(({ node }) => node.tone === 'negative').map(({ id }) => id));
-  const buses = new Map<string, { count: number; next: number; halos: SVGGElement }>();
+  const buses = new Map<string, { count: number; next: number; halos: SVGGElement; rail?: SVGGElement }>();
   for (const edge of scene.edges) {
     if (edge.kind === 'fallback' || edge.tone === 'negative') exceptions.add(edge.to);
     if (edge.busId) {
@@ -338,9 +338,9 @@ export function paintWorld(params: PaintWorldParams): void {
     const href = `#${pathId}`;
     const stroke = WIRE_COLORS[state];
     const glow = state === 'active' || state === 'highlighted';
-    const wire = svgEl('g', {
-      stroke, 'stroke-width': glow ? 2.4 : 1.6, opacity: glow ? 1 : 0.64, 'marker-end': arrow,
-    });
+    const bus = edge.busId ? buses.get(edge.busId) : undefined;
+    const width = glow ? 2.4 : 1.6;
+    const wire = svgEl('g', { stroke, 'stroke-width': width });
     wire.appendChild(svgEl('path', {
       id: pathId, d: edge.svgPath, fill: 'none', 'stroke-linecap': 'round',
       'stroke-linejoin': 'round', 'vector-effect': 'non-scaling-stroke',
@@ -352,16 +352,33 @@ export function paintWorld(params: PaintWorldParams): void {
       wire.setAttribute('stroke-dasharray', '2.5 3.5');
     }
     // Knock out other routes without carving holes in the shared bus itself.
-    const bus = edge.busId ? buses.get(edge.busId) : undefined;
     const halo = svgEl('use', { class: 'wv-wire-halo', href });
     if (bus) {
-      if (!bus.next) edgesGroup.appendChild(bus.halos);
+      if (!bus.next) {
+        edgesGroup.append(bus.halos);
+        if (edge.busId!.startsWith('__sched_collector_')) {
+          bus.rail = svgEl('g', { class: 'wv-collector', opacity: 0.64 });
+          edgesGroup.append(bus.rail);
+        }
+      }
       bus.halos.appendChild(halo);
     } else {
       g.appendChild(halo);
     }
     g.appendChild(wire);
-    edgesGroup.appendChild(g);
+    if (bus?.rail) {
+      // Composite the rail once. An unstroked copy carries a single tip even
+      // when the first clock dims and another leg is being previewed.
+      if (!bus.next || glow) {
+        bus.rail.lastElementChild?.remove();
+        bus.rail.append(svgEl('use', { href, 'stroke-width': width, 'marker-end': arrow }));
+      }
+      bus.rail.prepend(g);
+    } else {
+      wire.setAttribute('marker-end', arrow);
+      if (!glow) wire.setAttribute('opacity', '0.64');
+      edgesGroup.append(g);
+    }
 
     // Interleave adjacent legs across opposite halves of the same four-second
     // cycle. Keep blocked legs' slots reserved so live updates never shift peers.

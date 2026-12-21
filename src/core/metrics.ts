@@ -3,6 +3,9 @@ import { BODY_SIZE, EYEBROW_SIZE, hasDrillTarget, HUB_SIZE, measureTextWidth, TI
 
 export { measureTextWidth };
 
+// Scene bounds include this outer space for Fit, but native-scale framing does not.
+export const SCENE_PADDING = 24;
+
 const BODY_LINE_HEIGHT = BODY_SIZE * 1.38;
 
 export function snap8(value: number): number {

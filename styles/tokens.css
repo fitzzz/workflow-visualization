@@ -1525,6 +1525,10 @@
   gap: 2px;
 }
 
+.wv-node[data-presentation="schedule"] .wv-node-label {
+  font-weight: 400;
+}
+
 .wv-root .wv-node[data-presentation="incoming"] {
   background: var(--wv-surface);
   color: var(--wv-ink);
@@ -1537,6 +1541,7 @@
   letter-spacing: normal;
 }
 
+.wv-previewing .wv-collector:not(:has(.wv-neighbor)) > use,
 .wv-previewing :is(.wv-node, [data-wv-edge], .wv-wire-ball):not(.wv-neighbor) {
   opacity: 0.28;
 }

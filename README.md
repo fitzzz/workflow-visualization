@@ -90,7 +90,7 @@ Omit `presentation` for the standard centered card. Combine presentation with a 
 | Node `presentation` | Suggested `kind` | What appears on the canvas |
 | --- | --- | --- |
 | `illustration` | `hub`, `group`, `unit` | Artwork above a nameplate. An optional `caption` appears after a divider. |
-| `schedule` | `trigger` | Give each distinct schedule its own trigger with a clock and one-line time or cadence in `label`. Use `caption` for the source name in the pinned preview. |
+| `schedule` | `trigger` | Give each schedule its own clock and one-line time or cadence in `label`. The label uses regular 400 weight and keeps its gold underline on hover or focus. Use `caption` for the source name in the pinned preview. |
 | `link` | `trigger` for a caller, `portal` for a handoff | Artwork, the caller or destination name in `label`, and its workflow name in `caption`. |
 | `incoming` | `trigger` | White entry card with an explanation-only preview. Connect each external source to it with an ordinary edge. |
 | `description` | `step` | Centered eyebrow and title. A `tiers` view with this presentation centers its columns vertically. The summary appears only in the preview. |
@@ -111,7 +111,8 @@ Omit `presentation` for the standard centered card. Combine presentation with a 
 - **Details** include distinct `summary` and `detail.summary` text, live metadata, authored rules, facts, fallback plans, sources, references and optional `slots.renderDetailExtras`. Long previews scroll within the canvas. Safety items and strips retain a separate inspector that closes when a node preview opens.
 - **Linked cards** show ↗ only when `drill_to.target` is set. Click the title to navigate or the eyebrow to pin details. Illustrated links navigate on activation. Unlinked portals and external steps keep the dashed handoff border and pin their preview on click.
 - **Destinations** use `drill_to.target`, such as `observatory-map#field-stations`. A catalog match navigates and calls `onNavigate`. An unresolved reference calls `onOpenRef({ ref, nodeId })` when supplied. The custom element emits `wv-open-ref` and the native bridge emits `openRef`. Standalone HTML can navigate within its embedded document.
-- **Canvas navigation** starts each view at exactly 100%. Drag the canvas, a heading or a card to pan without selecting text. In embedded views, `interaction: 'guarded'` allows direct dragging and scrolls overflow with the wheel. Preview, inspector and panel text stays selectable.
+- **Schedule connections** group clocks that feed the same step. Their automatic, unlabeled leads share one rail and one centered arrowhead. Hover or focus a clock to follow its individual path.
+- **Canvas navigation** starts each view at exactly 100%. Each axis centers the content when it fits. Overflow starts with a 16px margin on desktop or 12px on compact screens. Hubs stay centered. Drag the canvas, a heading or a card to pan without selecting text. In embedded views, `interaction: 'guarded'` allows direct dragging and scrolls overflow with the wheel. Preview, inspector and panel text stays selectable.
 - **Zoom controls** step through 100% in both directions. Click the percentage to reset to 100% or use **Fit to canvas** to see the whole diagram. Resizing preserves zoom. Only navigation between views triggers the entrance animation.
 - **Canvas layout** keeps the 16px grid fixed. Linked multi-source flows switch from columns to rows on compact screens. Views with explicit presentations omit the automatic legend by default. Set `showLegend: true` to restore it. Safety strips appear only when authored.
 - **Host zoom controls** can set `showToolbar: false` and supply `onCameraChange({ scale, tx, ty })` to the DOM or React viewer. The viewport starts at the inside edge of the frame. The callback reports the initial 100% scale and subsequent camera updates, including wheel zoom, pinch, pan, `zoomBy` and `fit`.
@@ -137,7 +138,7 @@ Serve the repository over any local static HTTP server (for example `python3 -m 
 | --- | --- |
 | `workflow-visualization` | Full ESM entrypoint (schema, core, DOM, adapter) |
 | `workflow-visualization/schema` | Types, strict validator, and semantic diff engine |
-| `workflow-visualization/core` | Deterministic hub/flow/tiers/topology layout, orthogonal router, camera math |
+| `workflow-visualization/core` | Deterministic hub/flow/tiers/topology layout, orthogonal router, camera math and `SCENE_PADDING`, the space included in layout bounds for Fit |
 | `workflow-visualization/dom` | Interactive DOM renderer, split-view panel, standalone HTML exporter |
 | `workflow-visualization/react` | Optional React 18+ wrapper component (`WorkflowViewer`) |
 | `workflow-visualization/adapters/plan-v1` | Lossless `fromPlanDiagramV1` / `toPlanDiagramV1` adapter |
@@ -151,7 +152,7 @@ Serve the repository over any local static HTTP server (for example `python3 -m 
 - `npm test`: Runs Node unit tests across schema validation, deterministic layout/routing, legacy plan adapter, and trace/diff logic.
 - `npm run examples:screenshots` renders every workflow in `examples/*.json` at a 1720px viewport width and 100% canvas zoom. Each PNG is 1720px wide and uses the same [six type tokens](.ai/rules/ui-design-language.md#locked-even-integer-type-scale).
 - `npm run verify:agnosticism`: Enforces core domain agnosticism, zero network calls in `src/`/`styles/`, zero U+2014 em dashes, and `<= 45 KB` gzipped IIFE bundle size.
-- `npm run verify:chromium` checks standalone HTML export, typography, frame and card bounds, semantic colors, wire geometry, animated marker positions, motion preferences, illustrated ports across resize, selectable previews, pinned schedules and navigation in `examples/index.html` at `1440x900` and `390x844`. Both sizes and a 650px embedded workflow exercise 100% opening, zoom stops, repeated drags and resize stability.
+- `npm run verify:chromium` checks standalone HTML export, typography, frame and card bounds, semantic colors, wire geometry, animated marker positions, motion preferences, illustrated ports across resize, selectable previews, pinned schedules and navigation in `examples/index.html` at `1440x900` and `390x844`. It also checks seven clocks sharing a single arrow, individual hover feedback and tight framing. Both sizes and a 650px embedded workflow exercise 100% opening, zoom stops, repeated drags and resize stability.
 - `npm run docs:build`: Regenerates [AGENTS.md](AGENTS.md) and [.ai/rules/index.md](.ai/rules/index.md).
 - `npm run docs:check`: Validates autonomous repository marker, front matter, symlinks, link integrity, and README freshness.
 - `npm run verify`: Runs every verification gate in sequence.

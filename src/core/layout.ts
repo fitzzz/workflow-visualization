@@ -15,6 +15,7 @@ import { buildFlowLayout } from './layout-flow.ts';
 import { buildHubLayout } from './layout-hub.ts';
 import { buildTiersLayout } from './layout-tiers.ts';
 import { buildTopologyLayout } from './layout-topology.ts';
+import { SCENE_PADDING } from './metrics.ts';
 import { routeSceneEdges } from './router.ts';
 import { zoneHeaderWidth } from './text.ts';
 
@@ -143,34 +144,26 @@ export function layoutView(
   let maxX = -Infinity;
   let maxY = -Infinity;
 
-  const includeRect = (r: { x: number; y: number; w: number; h: number }) => {
-    if (r.x < minX) minX = r.x;
-    if (r.y < minY) minY = r.y;
-    if (r.x + r.w > maxX) maxX = r.x + r.w;
-    if (r.y + r.h > maxY) maxY = r.y + r.h;
-  };
-  const includePt = (p: { x: number; y: number }) => {
-    if (p.x < minX) minX = p.x;
-    if (p.y < minY) minY = p.y;
-    if (p.x > maxX) maxX = p.x;
-    if (p.y > maxY) maxY = p.y;
+  const include = ({ x, y, w = 0, h = 0 }: { x: number; y: number; w?: number; h?: number }) => {
+    minX = Math.min(minX, x);
+    minY = Math.min(minY, y);
+    maxX = Math.max(maxX, x + w);
+    maxY = Math.max(maxY, y + h);
   };
 
   for (const z of zones) {
-    includeRect(z.rect);
+    include(z.rect);
     if (z.zone.label) {
       const hw = zoneHeaderWidth(z.zone.label);
       const hx = z.zone.surface === 'focal' ? z.rect.x + (z.rect.w - hw) / 2 : z.rect.x + 14;
-      includePt({ x: hx + hw + 14, y: z.rect.y });
+      include({ x: hx + hw + 14, y: z.rect.y });
     }
   }
-  for (const n of nodes) includeRect(n.rect);
-  for (const g of guards) includeRect(g.rect);
-  for (const s of strips) includeRect(s.rect);
+  for (const { rect } of [...nodes, ...guards, ...strips]) include(rect);
   for (const e of edges) {
-    for (const p of e.points) includePt(p);
+    for (const p of e.points) include(p);
     if (e.label) {
-      includeRect({
+      include({
         x: e.label.x - e.label.w / 2,
         y: e.label.y - e.label.h / 2,
         w: e.label.w,
@@ -186,7 +179,7 @@ export function layoutView(
     maxY = 200;
   }
 
-  const pad = 24;
+  const pad = SCENE_PADDING;
   minX -= pad;
   minY -= pad;
   maxX += pad;

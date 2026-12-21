@@ -1,122 +1,3 @@
-// src/core/camera.ts
-function getFitScaleCap(_sizeClass) {
-  return 1;
-}
-function getZoomBounds(fitScale) {
-  return {
-    minScale: Math.min(fitScale * 0.65, 0.25),
-    maxScale: 3
-  };
-}
-function clampScale(scale, bounds) {
-  return Math.max(bounds.minScale, Math.min(bounds.maxScale, scale));
-}
-function computeCameraFit(scene, viewport, sizeClass) {
-  const topInset = viewport.topInset ?? 0;
-  const bottomInset = viewport.bottomInset ?? 0;
-  const padX = sizeClass === "compact" ? 16 : 32;
-  const padY = sizeClass === "compact" ? 16 : 28;
-  const usableW = Math.max(120, viewport.width - padX * 2);
-  const usableH = Math.max(120, viewport.height - topInset - bottomInset - padY * 2);
-  const centerScreenX = viewport.width / 2;
-  const centerScreenY = topInset + (viewport.height - topInset - bottomInset) / 2;
-  const fitCap = getFitScaleCap(sizeClass);
-  if (scene.centerOrigin) {
-    const ox = scene.centerOrigin.x;
-    const oy = scene.centerOrigin.y;
-    const halfW = Math.max(Math.abs(scene.bounds.minX - ox), Math.abs(scene.bounds.maxX - ox), 80);
-    const halfH = Math.max(Math.abs(scene.bounds.minY - oy), Math.abs(scene.bounds.maxY - oy), 60);
-    const rawScale = Math.min(usableW / (halfW * 2), usableH / (halfH * 2));
-    const scale = Math.max(0.2, Math.min(fitCap, rawScale));
-    return {
-      tx: centerScreenX - ox * scale,
-      ty: centerScreenY - oy * scale,
-      scale
-    };
-  }
-  const sceneW = Math.max(160, scene.bounds.width);
-  const sceneH = Math.max(120, scene.bounds.height);
-  const rawScale = Math.min(usableW / sceneW, usableH / sceneH);
-  const scale = Math.max(0.2, Math.min(fitCap, rawScale));
-  const worldCenterX = scene.bounds.minX + sceneW / 2;
-  const worldCenterY = scene.bounds.minY + sceneH / 2;
-  return {
-    tx: centerScreenX - worldCenterX * scale,
-    ty: centerScreenY - worldCenterY * scale,
-    scale
-  };
-}
-var ZOOM_STOPS = [0.25, 0.35, 0.5, 0.65, 0.75, 0.85, 1, 1.15, 1.25, 1.5, 1.75, 2, 2.5, 3];
-function stepZoomScale(currentScale, direction, bounds) {
-  if (direction > 0) {
-    const next = ZOOM_STOPS.find((s) => s > currentScale);
-    return clampScale(next ?? bounds.maxScale, bounds);
-  }
-  for (let i = ZOOM_STOPS.length - 1;i >= 0; i--) {
-    if (ZOOM_STOPS[i] < currentScale)
-      return clampScale(ZOOM_STOPS[i], bounds);
-  }
-  return clampScale(bounds.minScale, bounds);
-}
-function zoomToScaleAboutPoint(camera, screenPoint, targetScale, bounds) {
-  const nextScale = clampScale(targetScale, bounds);
-  const ratio = nextScale / camera.scale;
-  return {
-    tx: screenPoint.x - (screenPoint.x - camera.tx) * ratio,
-    ty: screenPoint.y - (screenPoint.y - camera.ty) * ratio,
-    scale: nextScale
-  };
-}
-function computeCameraAtScale(scene, viewport, sizeClass, scale = 1) {
-  const topInset = viewport.topInset ?? 0;
-  const bottomInset = viewport.bottomInset ?? 0;
-  const padX = sizeClass === "compact" ? 16 : 32;
-  const padY = sizeClass === "compact" ? 16 : 28;
-  const usableW = Math.max(120, viewport.width - padX * 2);
-  const usableH = Math.max(120, viewport.height - topInset - bottomInset - padY * 2);
-  const centerScreenX = viewport.width / 2;
-  const centerScreenY = topInset + (viewport.height - topInset - bottomInset) / 2;
-  if (scene.centerOrigin) {
-    return {
-      tx: centerScreenX - scene.centerOrigin.x * scale,
-      ty: centerScreenY - scene.centerOrigin.y * scale,
-      scale
-    };
-  }
-  const sceneW = Math.max(160, scene.bounds.width) * scale;
-  const sceneH = Math.max(120, scene.bounds.height) * scale;
-  const tx = sceneW <= usableW ? centerScreenX - (scene.bounds.minX + scene.bounds.width / 2) * scale : padX - scene.bounds.minX * scale;
-  const ty = sceneH <= usableH ? centerScreenY - (scene.bounds.minY + scene.bounds.height / 2) * scale : topInset + padY - scene.bounds.minY * scale;
-  return { tx, ty, scale };
-}
-function clampCameraPan(camera, scene, viewport) {
-  const marginX = Math.min(80, viewport.width * 0.25);
-  const marginY = Math.min(80, viewport.height * 0.25);
-  const minTx = marginX - scene.bounds.maxX * camera.scale;
-  const maxTx = viewport.width - marginX - scene.bounds.minX * camera.scale;
-  const minTy = marginY - scene.bounds.maxY * camera.scale;
-  const maxTy = viewport.height - marginY - scene.bounds.minY * camera.scale;
-  return {
-    tx: minTx <= maxTx ? Math.max(minTx, Math.min(maxTx, camera.tx)) : camera.tx,
-    ty: minTy <= maxTy ? Math.max(minTy, Math.min(maxTy, camera.ty)) : camera.ty,
-    scale: camera.scale
-  };
-}
-function zoomAboutPoint(camera, screenPoint, wheelDeltaPx, bounds) {
-  return zoomToScaleAboutPoint(camera, screenPoint, camera.scale * Math.exp(-0.0015 * wheelDeltaPx), bounds);
-}
-function centerCameraOnPoint(worldPoint, scale, viewport) {
-  const topInset = viewport.topInset ?? 0;
-  const bottomInset = viewport.bottomInset ?? 0;
-  const cx = viewport.width / 2;
-  const cy = topInset + (viewport.height - topInset - bottomInset) / 2;
-  return {
-    tx: cx - worldPoint.x * scale,
-    ty: cy - worldPoint.y * scale,
-    scale
-  };
-}
-
 // src/core/text.ts
 var EYEBROW_SIZE = 10;
 var BODY_SIZE = 12;
@@ -163,6 +44,7 @@ function isHandoff(node) {
 }
 
 // src/core/metrics.ts
+var SCENE_PADDING = 24;
 var BODY_LINE_HEIGHT = BODY_SIZE * 1.38;
 function snap8(value) {
   return Math.round(value / 8) * 8;
@@ -250,6 +132,94 @@ function estimateGuardSize(label, items, width) {
   return { w: snap8(width), h: Math.ceil((17 + title * EYEBROW_SIZE * 1.4 + lines * BODY_LINE_HEIGHT) / 8) * 8 };
 }
 
+// src/core/camera.ts
+function getFitScaleCap(_sizeClass) {
+  return 1;
+}
+function getZoomBounds(fitScale) {
+  return {
+    minScale: Math.min(fitScale * 0.65, 0.25),
+    maxScale: 3
+  };
+}
+function clampScale(scale, bounds) {
+  return Math.max(bounds.minScale, Math.min(bounds.maxScale, scale));
+}
+function computeCameraFit(scene, viewport, sizeClass) {
+  const topInset = viewport.topInset ?? 0;
+  const bottomInset = viewport.bottomInset ?? 0;
+  const padX = sizeClass === "compact" ? 16 : 32;
+  const padY = sizeClass === "compact" ? 16 : 28;
+  const usableW = Math.max(120, viewport.width - padX * 2);
+  const usableH = Math.max(120, viewport.height - topInset - bottomInset - padY * 2);
+  const { bounds: b, centerOrigin: hub } = scene;
+  const width = hub ? 2 * Math.max(Math.abs(b.minX - hub.x), Math.abs(b.maxX - hub.x), 80) : Math.max(160, b.width);
+  const height = hub ? 2 * Math.max(Math.abs(b.minY - hub.y), Math.abs(b.maxY - hub.y), 60) : Math.max(120, b.height);
+  const scale = Math.max(0.2, Math.min(getFitScaleCap(sizeClass), usableW / width, usableH / height));
+  return centerCameraOnPoint(hub ?? { x: b.minX + width / 2, y: b.minY + height / 2 }, scale, viewport);
+}
+var ZOOM_STOPS = [0.25, 0.35, 0.5, 0.65, 0.75, 0.85, 1, 1.15, 1.25, 1.5, 1.75, 2, 2.5, 3];
+function stepZoomScale(currentScale, direction, bounds) {
+  if (direction > 0) {
+    const next = ZOOM_STOPS.find((s) => s > currentScale);
+    return clampScale(next ?? bounds.maxScale, bounds);
+  }
+  for (let i = ZOOM_STOPS.length - 1;i >= 0; i--) {
+    if (ZOOM_STOPS[i] < currentScale)
+      return clampScale(ZOOM_STOPS[i], bounds);
+  }
+  return clampScale(bounds.minScale, bounds);
+}
+function zoomToScaleAboutPoint(camera, screenPoint, targetScale, bounds) {
+  const nextScale = clampScale(targetScale, bounds);
+  const ratio = nextScale / camera.scale;
+  return {
+    tx: screenPoint.x - (screenPoint.x - camera.tx) * ratio,
+    ty: screenPoint.y - (screenPoint.y - camera.ty) * ratio,
+    scale: nextScale
+  };
+}
+function computeCameraAtScale(scene, viewport, sizeClass, scale = 1) {
+  const { bounds, centerOrigin } = scene;
+  if (centerOrigin)
+    return centerCameraOnPoint(centerOrigin, scale, viewport);
+  const margin = sizeClass === "compact" ? 12 : 16;
+  const frame = (min, span, available) => (span - 2 * SCENE_PADDING) * scale <= available ? (available - span * scale) / 2 - min * scale : margin - (min + SCENE_PADDING) * scale;
+  const top = viewport.topInset ?? 0;
+  return {
+    tx: frame(bounds.minX, bounds.width, viewport.width),
+    ty: top + frame(bounds.minY, bounds.height, viewport.height - top - (viewport.bottomInset ?? 0)),
+    scale
+  };
+}
+function clampCameraPan(camera, scene, viewport) {
+  const marginX = Math.min(80, viewport.width * 0.25);
+  const marginY = Math.min(80, viewport.height * 0.25);
+  const minTx = marginX - scene.bounds.maxX * camera.scale;
+  const maxTx = viewport.width - marginX - scene.bounds.minX * camera.scale;
+  const minTy = marginY - scene.bounds.maxY * camera.scale;
+  const maxTy = viewport.height - marginY - scene.bounds.minY * camera.scale;
+  return {
+    tx: minTx <= maxTx ? Math.max(minTx, Math.min(maxTx, camera.tx)) : camera.tx,
+    ty: minTy <= maxTy ? Math.max(minTy, Math.min(maxTy, camera.ty)) : camera.ty,
+    scale: camera.scale
+  };
+}
+function zoomAboutPoint(camera, screenPoint, wheelDeltaPx, bounds) {
+  return zoomToScaleAboutPoint(camera, screenPoint, camera.scale * Math.exp(-0.0015 * wheelDeltaPx), bounds);
+}
+function centerCameraOnPoint(worldPoint, scale, viewport) {
+  const topInset = viewport.topInset ?? 0;
+  const bottomInset = viewport.bottomInset ?? 0;
+  const cx = viewport.width / 2;
+  const cy = topInset + (viewport.height - topInset - bottomInset) / 2;
+  return {
+    tx: cx - worldPoint.x * scale,
+    ty: cy - worldPoint.y * scale,
+    scale
+  };
+}
+
 // src/core/layout-flow.ts
 function layoutZoneContents(zone, nodes, view, zoneStrips, compact) {
   const padX = 24;
@@ -292,6 +262,31 @@ function layoutZoneContents(zone, nodes, view, zoneStrips, compact) {
   const localGuards = [];
   const localStrips = [];
   const arrange = zone.arrange ?? "flow";
+  const placeCard = (node, x, y) => {
+    const { w, h } = sizes.get(node.id);
+    localNodes.push({ node, x, y, w, h });
+    const guard = guardSizes.get(node.id);
+    if (!guard || !node.guards)
+      return h;
+    localGuards.push({
+      hostNodeId: node.id,
+      label: node.guards.label,
+      items: node.guards.items,
+      x,
+      y: y + h + 12,
+      w: guard.w,
+      h: guard.h
+    });
+    return h + 12 + guard.h;
+  };
+  const finishZone = (width, bottom) => {
+    for (const strip of zoneStrips) {
+      const h = 56;
+      localStrips.push({ strip, x: padX, y: bottom + 16, w: width - padX * 2, h });
+      bottom += h + 16;
+    }
+    return { zone, width: snap8(width), height: snap8(bottom + padBottom), headerHeight, localNodes, localGuards, localStrips };
+  };
   if (arrange === "row") {
     const maxCols = compact ? 2 : Math.max(1, nodes.length);
     let curY = padTop;
@@ -302,21 +297,7 @@ function layoutZoneContents(zone, nodes, view, zoneStrips, compact) {
       let rowH = 0;
       for (const n of slice) {
         const sz = sizes.get(n.id);
-        const gSz = guardSizes.get(n.id);
-        localNodes.push({ node: n, x: curX, y: curY, w: sz.w, h: sz.h });
-        let slotH = sz.h;
-        if (gSz && n.guards) {
-          localGuards.push({
-            hostNodeId: n.id,
-            label: n.guards.label,
-            items: n.guards.items,
-            x: curX,
-            y: curY + sz.h + 12,
-            w: gSz.w,
-            h: gSz.h
-          });
-          slotH += 12 + gSz.h;
-        }
+        const slotH = placeCard(n, curX, curY);
         curX += sz.w + (n === slice.at(-1) ? gapX : gapAfter.get(n.id) ?? gapX);
         if (slotH > rowH)
           rowH = slotH;
@@ -326,14 +307,7 @@ function layoutZoneContents(zone, nodes, view, zoneStrips, compact) {
         maxRowW = rowW;
       curY += rowH + gapY;
     }
-    let contentW = Math.max(280, maxRowW);
-    let contentH = curY - gapY + padBottom;
-    for (const st of zoneStrips) {
-      const stripH = 56;
-      localStrips.push({ strip: st, x: padX, y: contentH - padBottom + 16, w: contentW - padX * 2, h: stripH });
-      contentH += stripH + 16;
-    }
-    return { zone, width: snap8(contentW), height: snap8(contentH), headerHeight, localNodes, localGuards, localStrips };
+    return finishZone(Math.max(280, maxRowW), curY - gapY);
   }
   if (arrange === "column") {
     let curY = padTop;
@@ -346,31 +320,9 @@ function layoutZoneContents(zone, nodes, view, zoneStrips, compact) {
     for (const n of nodes) {
       const sz = sizes.get(n.id);
       const x = padX + (maxColW - sz.w) / 2;
-      localNodes.push({ node: n, x, y: curY, w: sz.w, h: sz.h });
-      curY += sz.h;
-      const gSz = guardSizes.get(n.id);
-      if (gSz && n.guards) {
-        localGuards.push({
-          hostNodeId: n.id,
-          label: n.guards.label,
-          items: n.guards.items,
-          x,
-          y: curY + 12,
-          w: gSz.w,
-          h: gSz.h
-        });
-        curY += 12 + gSz.h;
-      }
-      curY += gapY;
+      curY += placeCard(n, x, curY) + gapY;
     }
-    const contentW = Math.max(260, maxColW + padX * 2);
-    let contentH = curY - gapY + padBottom;
-    for (const st of zoneStrips) {
-      const stripH = 56;
-      localStrips.push({ strip: st, x: padX, y: contentH - padBottom + 16, w: contentW - padX * 2, h: stripH });
-      contentH += stripH + 16;
-    }
-    return { zone, width: snap8(contentW), height: snap8(contentH), headerHeight, localNodes, localGuards, localStrips };
+    return finishZone(Math.max(260, maxColW + padX * 2), curY - gapY);
   }
   if (arrange === "tracks" && !compact && nodes.length >= 3) {
     const fwd = new Map;
@@ -487,22 +439,7 @@ function layoutZoneContents(zone, nodes, view, zoneStrips, compact) {
         localNodes.push({ node: sinkNode, x: sinkX, y: sinkY, w: sinkSz.w, h: sinkSz.h });
         rightEdgeX = sinkX + sinkSz.w;
       }
-      const contentW = Math.max(360, rightEdgeX + padX);
-      let contentH = padTop + totalTracksH + padBottom;
-      for (const st of zoneStrips) {
-        const stripH = 56;
-        localStrips.push({ strip: st, x: padX, y: contentH - padBottom + 16, w: contentW - padX * 2, h: stripH });
-        contentH += stripH + 16;
-      }
-      return {
-        zone,
-        width: snap8(contentW),
-        height: snap8(contentH),
-        headerHeight,
-        localNodes,
-        localGuards,
-        localStrips
-      };
+      return finishZone(Math.max(360, rightEdgeX + padX), padTop + totalTracksH);
     }
   }
   const fwd = new Map;
@@ -632,36 +569,100 @@ function layoutZoneContents(zone, nodes, view, zoneStrips, compact) {
     const step = forward ? 1 : -1;
     for (let c = start;c !== end; c += step) {
       const col = cols[c];
+      const average = (id) => {
+        const neighbors = (forward ? rev : fwd).get(id);
+        return neighbors.length ? neighbors.reduce((sum, n) => sum + posInCol.get(n), 0) / neighbors.length : posInCol.get(id);
+      };
       col.sort((a, b) => {
-        const nbrsA = (forward ? rev.get(a) : fwd.get(a)) ?? [];
-        const nbrsB = (forward ? rev.get(b) : fwd.get(b)) ?? [];
-        const avgA = nbrsA.length > 0 ? nbrsA.reduce((sum, x) => sum + (posInCol.get(x) ?? 0), 0) / nbrsA.length : posInCol.get(a) ?? 0;
-        const avgB = nbrsB.length > 0 ? nbrsB.reduce((sum, x) => sum + (posInCol.get(x) ?? 0), 0) / nbrsB.length : posInCol.get(b) ?? 0;
-        if (Math.abs(avgA - avgB) > 0.01)
-          return avgA - avgB;
-        return (authoredIndex.get(a) ?? 0) - (authoredIndex.get(b) ?? 0);
+        const diff = average(a) - average(b);
+        return Math.abs(diff) > 0.01 ? diff : authoredIndex.get(a) - authoredIndex.get(b);
       });
       syncPositions();
     }
   }
   if (linked && !guardSizes.size && !zoneStrips.length) {
-    const pitches = cols.map((col) => Math.max(...col.map((id) => compact ? sizes.get(id).w : sizes.get(id).h)) + (compact ? 16 : gapY));
-    const tracks = Math.max(...cols.map((col) => col.length));
-    const cell = compact ? Math.max(...cols.map((col, i) => col.length * pitches[i])) / tracks : Math.max(...pitches);
-    const span = cell * tracks;
+    const groups = new Map;
+    if (!compact) {
+      for (const id of cols[0]) {
+        const targets = fwd.get(id);
+        const key = nodeMap.get(id).presentation === "schedule" && targets.length === 1 ? targets[0] : `__self_${id}`;
+        const group = groups.get(key) ?? [];
+        group.push(id);
+        groups.set(key, group);
+      }
+    }
+    const clustered = !compact && groups.size < cols[0].length;
+    const centers = new Map;
+    const port = (id) => (artworkSize(nodeMap.get(id)) || sizes.get(id).h) / 2;
+    if (clustered) {
+      cols[0] = [...groups.values()].flat();
+      let y = 0;
+      let previousHeight = 0;
+      let previousMid = 0;
+      for (const [key, group] of groups) {
+        const height = sizes.get(key)?.h ?? 0;
+        if (previousHeight && height) {
+          y = Math.max(y, Math.round(previousMid + (height + previousHeight) / 2 + gapY - port(group[0])));
+        }
+        for (const id of group) {
+          centers.set(id, y + port(id));
+          y += sizes.get(id).h + 12;
+        }
+        previousHeight = height;
+        previousMid = (centers.get(group[0]) + centers.get(group.at(-1))) / 2;
+        y += 24;
+      }
+      for (const col of cols.slice(1)) {
+        const items = col.map((id, i) => {
+          const parents = rev.get(id).filter((p) => centers.has(p));
+          const ideal = parents.length ? parents.reduce((sum, p) => sum + centers.get(p), 0) / parents.length : i * (64 + gapY);
+          return { id, ideal, h: sizes.get(id).h };
+        }).sort((a, b) => Math.abs(a.ideal - b.ideal) > 0.5 ? a.ideal - b.ideal : 0);
+        const blocks = [];
+        for (const item of items) {
+          const block = { items: [item], center: item.ideal, height: item.h };
+          while (blocks.length) {
+            const prev = blocks.at(-1);
+            if (prev.center + (prev.height + block.height) / 2 + gapY <= block.center + 0.5)
+              break;
+            blocks.pop();
+            block.items.unshift(...prev.items);
+            block.height += gapY + prev.height;
+            block.center = block.items.reduce((sum, it) => sum + it.ideal, 0) / block.items.length;
+          }
+          blocks.push(block);
+        }
+        col.length = 0;
+        for (const block of blocks) {
+          let top = block.center - block.height / 2;
+          for (const { id, h } of block.items) {
+            col.push(id);
+            centers.set(id, top + port(id));
+            top += h + gapY;
+          }
+        }
+      }
+    }
+    const cell = Math.max(...nodes.map((n) => compact ? sizes.get(n.id).w + 16 : sizes.get(n.id).h + gapY));
+    const span = cell * Math.max(...cols.map((col) => col.length));
     let offset = 0;
-    for (const [index, col] of cols.entries()) {
+    for (const col of cols) {
       const depth = Math.max(...col.map((id) => compact ? sizes.get(id).h : sizes.get(id).w));
       col.forEach((id, i) => {
         const node = nodeMap.get(id);
         const { w, h } = sizes.get(id);
-        const across = span / 2 + (i - (col.length - 1) / 2) * Math.max(cell, pitches[index]);
+        const across = centers.get(id) ?? span / 2 + (i - (col.length - 1) / 2) * cell;
         const along = offset + depth / 2;
         const x = padX + (compact ? across : along) - w / 2;
-        const y = padTop + (compact ? along - h / 2 : across - (artworkSize(node) || h) / 2);
+        const y = padTop + (compact ? along - h / 2 : across - port(id));
         localNodes.push({ node, x, y, w, h });
       });
       offset += depth + Math.max(56, ...col.map((id) => gapAfter.get(id) ?? 0));
+    }
+    if (clustered) {
+      const shift = padTop - Math.min(...localNodes.map((n) => n.y));
+      for (const n of localNodes)
+        n.y = Math.round(n.y + shift);
     }
     const width = Math.max(...localNodes.map((n) => n.x + n.w)) + padX;
     const height = Math.max(...localNodes.map((n) => n.y + n.h)) + padBottom;
@@ -687,41 +688,11 @@ function layoutZoneContents(zone, nodes, view, zoneStrips, compact) {
       const n = nodeMap.get(id);
       const sz = sizes.get(id);
       const x = curX + (cw - sz.w) / 2;
-      localNodes.push({ node: n, x, y: curY, w: sz.w, h: sz.h });
-      curY += sz.h;
-      const gSz = guardSizes.get(id);
-      if (gSz && n.guards) {
-        localGuards.push({
-          hostNodeId: id,
-          label: n.guards.label,
-          items: n.guards.items,
-          x,
-          y: curY + 12,
-          w: gSz.w,
-          h: gSz.h
-        });
-        curY += 12 + gSz.h;
-      }
-      curY += gapY;
+      curY += placeCard(n, x, curY) + gapY;
     }
     curX += cw + (cIdx === cols.length - 1 ? gapX : Math.max(gapX, ...col.map((id) => gapAfter.get(id) ?? 0)));
   });
-  const contentW = Math.max(300, curX - gapX + padX);
-  let contentH = padTop + maxColH + padBottom;
-  for (const st of zoneStrips) {
-    const stripH = 56;
-    localStrips.push({ strip: st, x: padX, y: contentH - padBottom + 16, w: contentW - padX * 2, h: stripH });
-    contentH += stripH + 16;
-  }
-  return {
-    zone,
-    width: snap8(contentW),
-    height: snap8(contentH),
-    headerHeight,
-    localNodes,
-    localGuards,
-    localStrips
-  };
+  return finishZone(Math.max(300, curX - gapX + padX), padTop + maxColH);
 }
 function buildFlowLayout(view, sizeClass, showIntersections = true) {
   const compact = sizeClass === "compact";
@@ -1509,92 +1480,56 @@ function buildTopologyLayout(view, sizeClass) {
 }
 
 // src/core/router.ts
+function track(a, b) {
+  const horizontal = Math.abs(a.y - b.y) < 0.5;
+  if (!horizontal && Math.abs(a.x - b.x) >= 0.5)
+    return;
+  const axis = horizontal ? "x" : "y";
+  return {
+    horizontal,
+    coord: horizontal ? (a.y + b.y) / 2 : (a.x + b.x) / 2,
+    min: Math.min(a[axis], b[axis]),
+    max: Math.max(a[axis], b[axis])
+  };
+}
+function crosses(a, b) {
+  return b.coord > a.min + 1 && b.coord < a.max - 1 && a.coord > b.min + 1 && a.coord < b.max - 1;
+}
+
 class UsedTrackIndex {
   horiz = [];
   vert = [];
   overlapCount(a, b, edgeId, busId, minSep = 6) {
+    const t = track(a, b);
+    if (!t || t.max - t.min < 1)
+      return 0;
     let count = 0;
-    if (Math.abs(a.y - b.y) < 0.5) {
-      const y = (a.y + b.y) / 2;
-      const lo = Math.min(a.x, b.x);
-      const hi = Math.max(a.x, b.x);
-      if (hi - lo < 1)
-        return 0;
-      for (const s of this.horiz) {
-        if (s.edgeId === edgeId)
-          continue;
-        if (busId && s.busId === busId)
-          continue;
-        if (Math.abs(s.coord - y) < minSep && Math.min(hi, s.max) - Math.max(lo, s.min) >= -2) {
-          count++;
-        }
-      }
-    } else if (Math.abs(a.x - b.x) < 0.5) {
-      const x = (a.x + b.x) / 2;
-      const lo = Math.min(a.y, b.y);
-      const hi = Math.max(a.y, b.y);
-      if (hi - lo < 1)
-        return 0;
-      for (const s of this.vert) {
-        if (s.edgeId === edgeId)
-          continue;
-        if (busId && s.busId === busId)
-          continue;
-        if (Math.abs(s.coord - x) < minSep && Math.min(hi, s.max) - Math.max(lo, s.min) >= -2) {
-          count++;
-        }
-      }
+    for (const s of t.horizontal ? this.horiz : this.vert) {
+      if (s.edgeId === edgeId || busId && s.busId === busId)
+        continue;
+      if (Math.abs(s.coord - t.coord) < minSep && Math.min(t.max, s.max) - Math.max(t.min, s.min) >= -2)
+        count++;
     }
     return count;
   }
   crossingCount(a, b, edgeId, busId) {
+    const t = track(a, b);
+    if (!t)
+      return 0;
     let count = 0;
-    if (Math.abs(a.y - b.y) < 0.5) {
-      const y = (a.y + b.y) / 2;
-      const lo = Math.min(a.x, b.x);
-      const hi = Math.max(a.x, b.x);
-      for (const s of this.vert) {
-        if (s.edgeId === edgeId)
-          continue;
-        if (busId && s.busId === busId)
-          continue;
-        if (s.coord > lo + 1 && s.coord < hi - 1 && y > s.min + 1 && y < s.max - 1) {
-          count++;
-        }
-      }
-    } else if (Math.abs(a.x - b.x) < 0.5) {
-      const x = (a.x + b.x) / 2;
-      const lo = Math.min(a.y, b.y);
-      const hi = Math.max(a.y, b.y);
-      for (const s of this.horiz) {
-        if (s.edgeId === edgeId)
-          continue;
-        if (busId && s.busId === busId)
-          continue;
-        if (x > s.min + 1 && x < s.max - 1 && s.coord > lo + 1 && s.coord < hi - 1) {
-          count++;
-        }
-      }
+    for (const s of t.horizontal ? this.vert : this.horiz) {
+      if (s.edgeId === edgeId || busId && s.busId === busId)
+        continue;
+      if (crosses(t, s))
+        count++;
     }
     return count;
   }
   addPath(pts, edgeId, busId) {
-    for (let i = 0;i < pts.length - 1; i++) {
-      const a = pts[i];
-      const b = pts[i + 1];
-      if (Math.abs(a.y - b.y) < 0.5) {
-        const lo = Math.min(a.x, b.x);
-        const hi = Math.max(a.x, b.x);
-        if (hi - lo > 1) {
-          this.horiz.push({ coord: (a.y + b.y) / 2, min: lo, max: hi, edgeId, busId });
-        }
-      } else if (Math.abs(a.x - b.x) < 0.5) {
-        const lo = Math.min(a.y, b.y);
-        const hi = Math.max(a.y, b.y);
-        if (hi - lo > 1) {
-          this.vert.push({ coord: (a.x + b.x) / 2, min: lo, max: hi, edgeId, busId });
-        }
-      }
+    for (let i = 1;i < pts.length; i++) {
+      const t = track(pts[i - 1], pts[i]);
+      if (t && t.max - t.min > 1)
+        (t.horizontal ? this.horiz : this.vert).push({ ...t, edgeId, busId });
     }
   }
 }
@@ -1630,31 +1565,10 @@ function rectContainsPoint(r, x, y, pad = 0) {
   return x > r.x - pad && x < r.x + r.w + pad && y > r.y - pad && y < r.y + r.h + pad;
 }
 function segmentIntersectsRect(a, b, r, pad = 0) {
-  const rx1 = r.x - pad;
-  const ry1 = r.y - pad;
-  const rx2 = r.x + r.w + pad;
-  const ry2 = r.y + r.h + pad;
-  if (Math.abs(a.y - b.y) < 0.01) {
-    const y = a.y;
-    if (y <= ry1 || y >= ry2)
-      return false;
-    const minX = Math.min(a.x, b.x);
-    const maxX = Math.max(a.x, b.x);
-    return maxX > rx1 && minX < rx2;
-  }
-  if (Math.abs(a.x - b.x) < 0.01) {
-    const x = a.x;
-    if (x <= rx1 || x >= rx2)
-      return false;
-    const minY = Math.min(a.y, b.y);
-    const maxY = Math.max(a.y, b.y);
-    return maxY > ry1 && minY < ry2;
-  }
-  const minX = Math.min(a.x, b.x);
-  const maxX = Math.max(a.x, b.x);
-  const minY = Math.min(a.y, b.y);
-  const maxY = Math.max(a.y, b.y);
-  return maxX > rx1 && minX < rx2 && maxY > ry1 && minY < ry2;
+  const horizontal = Math.abs(a.y - b.y) < 0.01;
+  const x = !horizontal && Math.abs(a.x - b.x) < 0.01 ? a.x : b.x;
+  const y = horizontal ? a.y : b.y;
+  return Math.max(a.x, x) > r.x - pad && Math.min(a.x, x) < r.x + r.w + pad && Math.max(a.y, y) > r.y - pad && Math.min(a.y, y) < r.y + r.h + pad;
 }
 function segmentBlocked(a, b, obstacles, pad, ignoreIds) {
   for (const obs of obstacles) {
@@ -1719,36 +1633,19 @@ function pointsToRoundedSvgPath(pts, radius = 10) {
   return d;
 }
 function zoneBorderGrazeCount(a, b, visibleZones, minGap = 15, minLen = 14) {
+  const t = track(a, b);
+  if (!t || t.max - t.min < minLen)
+    return 0;
   let grazes = 0;
-  const horiz = Math.abs(a.y - b.y) < 0.5;
-  const vert = Math.abs(a.x - b.x) < 0.5;
   const minOv = Math.min(8, minLen);
-  if (horiz) {
-    const x1 = Math.min(a.x, b.x);
-    const x2 = Math.max(a.x, b.x);
-    if (x2 - x1 < minLen)
-      return 0;
-    for (const z of visibleZones) {
-      const r = z.rect;
-      if (Math.min(x2, r.x + r.w) - Math.max(x1, r.x) <= minOv)
-        continue;
-      if (Math.abs(a.y - r.y) < minGap || Math.abs(a.y - (r.y + r.h)) < minGap) {
-        grazes++;
-      }
-    }
-  } else if (vert) {
-    const y1 = Math.min(a.y, b.y);
-    const y2 = Math.max(a.y, b.y);
-    if (y2 - y1 < minLen)
-      return 0;
-    for (const z of visibleZones) {
-      const r = z.rect;
-      if (Math.min(y2, r.y + r.h) - Math.max(y1, r.y) <= minOv)
-        continue;
-      if (Math.abs(a.x - r.x) < minGap || Math.abs(a.x - (r.x + r.w)) < minGap) {
-        grazes++;
-      }
-    }
+  for (const { rect: r } of visibleZones) {
+    const start = t.horizontal ? r.x : r.y;
+    const end = start + (t.horizontal ? r.w : r.h);
+    if (Math.min(t.max, end) - Math.max(t.min, start) <= minOv)
+      continue;
+    const offset = t.horizontal ? a.y - r.y : a.x - r.x;
+    if (Math.abs(offset) < minGap || Math.abs(offset - (t.horizontal ? r.h : r.w)) < minGap)
+      grazes++;
   }
   return grazes;
 }
@@ -2396,12 +2293,29 @@ function routeSceneEdges(params) {
   const trackIndex = new UsedTrackIndex;
   const busOccupiedSides = new Set;
   const routed = [];
-  for (const bus of view.buses ?? []) {
-    routeBus(bus, endpoints, obstacles, visibleZones, baseXs, baseYs, trackIndex, busOccupiedSides, routed, pickCtx);
+  const route = (bus, schedules) => routeBus(bus, endpoints, obstacles, visibleZones, baseXs, baseYs, trackIndex, busOccupiedSides, routed, pickCtx, schedules);
+  for (const bus of view.buses ?? [])
+    route(bus);
+  const schedules = new Map;
+  const clocks = new Set(nodes.filter((n) => n.node.presentation === "schedule").map((n) => n.id));
+  for (const e of view.edges) {
+    if (!clocks.has(e.from) || e.label || e.bidirectional || e.kind && e.kind !== "flow" || e.port_hint && e.port_hint !== "auto")
+      continue;
+    const group = schedules.get(e.to) ?? [];
+    group.push(e);
+    schedules.set(e.to, group);
   }
+  for (const [id, group] of schedules) {
+    if (group.length > 1 && !endpoints.get(id)?.isZone) {
+      route({ id: `__sched_collector_${id}`, kind: "collector", sources: group.map((e) => e.from), targets: [{ id }] }, group);
+    }
+  }
+  const bundledScheduleEdgeIds = new Set(routed.filter((e) => e.sourceEdge).map((e) => e.id));
   const boundaryZones = zones.filter((z) => z.zone.kind === "boundary");
   const pending = [];
   for (const e of view.edges) {
+    if (bundledScheduleEdgeIds.has(e.id))
+      continue;
     const src = endpoints.get(e.from);
     const dst = endpoints.get(e.to);
     if (!src || !dst)
@@ -2637,12 +2551,60 @@ function routeSceneEdges(params) {
     };
   });
 }
-function routeBus(bus, endpoints, obstacles, visibleZones, baseXs, baseYs, trackIndex, busOccupiedSides, out, pickCtx) {
+function routeBus(bus, endpoints, obstacles, visibleZones, baseXs, baseYs, trackIndex, busOccupiedSides, out, pickCtx, schedules) {
   const srcs = bus.sources.map((id) => endpoints.get(id)).filter((x) => !!x);
   const tgts = bus.targets.map((t) => ({ spec: t, ep: endpoints.get(t.id) })).filter((x) => !!x.ep);
   if (srcs.length === 0 || tgts.length === 0)
     return;
   const busTone = bus.tone ?? (bus.kind === "outcome-bar" || bus.kind === "collector" ? "anchor" : "neutral");
+  const collector = bus.kind === "collector";
+  const toneFor = (t) => t.spec.tone ?? (collector ? busTone : t.ep.tone ?? busTone);
+  const legId = (i) => schedules?.[i].id ?? `${bus.id}-leg-${i}`;
+  function addLeg(src, target, i, points, kind, labelPoints = points, radius = 8) {
+    const sourceEdge = schedules?.[i];
+    const id = legId(i);
+    const tone = sourceEdge ? inferEdgeTone(sourceEdge, target.ep) : toneFor(target);
+    const label = i === 0 && bus.trunk_label ? { text: bus.trunk_label, tone: busTone, pts: points } : target.spec.label && (!collector || kind === "return") ? { text: target.spec.label, tone, pts: labelPoints } : undefined;
+    trackIndex.addPath(points, id, bus.id);
+    out.push({
+      id,
+      from: src.id,
+      to: target.ep.id,
+      kind,
+      tone,
+      style: sourceEdge ? inferEdgeStyle(sourceEdge, tone) : tone === "negative" ? "dashed" : "solid",
+      points,
+      svgPath: pointsToRoundedSvgPath(points, radius),
+      label,
+      busId: bus.id,
+      ...sourceEdge && { sourceEdge }
+    });
+  }
+  const tryRail = (rail, horizontal, start) => {
+    const fromSide = horizontal ? "east" : "south";
+    const toSide = horizontal ? "west" : "north";
+    const legs = [];
+    for (const src of srcs) {
+      const a = start ?? getPortPoint(src, fromSide, 0.5);
+      for (const target of tgts) {
+        const b = getPortPoint(target.ep, toSide, 0.5);
+        const elbow = horizontal ? { x: rail, y: b.y } : { x: b.x, y: rail };
+        const points = simplifyOrthogonal([a, horizontal ? { x: rail, y: a.y } : { x: a.x, y: rail }, elbow, b]);
+        const ignore = new Set([src.id, target.ep.id]);
+        for (let i = 1;i < points.length; i++) {
+          if (segmentBlocked(points[i - 1], points[i], obstacles, 4, ignore))
+            return false;
+        }
+        legs.push({ src, target, points, labelPoints: horizontal ? [elbow, b] : points });
+      }
+    }
+    legs.forEach(({ src, target, points, labelPoints }, i) => {
+      busOccupiedSides.add(`${src.id}:${fromSide}`);
+      busOccupiedSides.add(`${target.ep.id}:${toSide}`);
+      addLeg(src, target, i, points, bus.kind === "manifold" ? "branch" : "flow", labelPoints);
+    });
+    return true;
+  };
   if (bus.kind === "outcome-bar" && srcs.length === 1) {
     const src = srcs[0];
     const srcBottom = src.rect.y + src.rect.h;
@@ -2662,47 +2624,8 @@ function routeBus(bus, endpoints, obstacles, visibleZones, baseXs, baseYs, track
       const trunkStart = { x: src.rect.x + src.rect.w / 2, y: srcBottom };
       const trunkEnd = { x: trunkStart.x, y: railY };
       const trunkClean = !segmentBlocked(trunkStart, trunkEnd, obstacles, 4, new Set([src.id]));
-      let allDropsClean = trunkClean;
-      const dropPaths = [];
-      for (const t of tgts) {
-        const tx = t.ep.rect.x + t.ep.rect.w / 2;
-        const ty = t.ep.rect.y;
-        const pts = simplifyOrthogonal([trunkStart, trunkEnd, { x: tx, y: railY }, { x: tx, y: ty }]);
-        const ignore = new Set([src.id, t.ep.id]);
-        let clean = true;
-        for (let i = 0;i < pts.length - 1; i++) {
-          if (segmentBlocked(pts[i], pts[i + 1], obstacles, 4, ignore)) {
-            clean = false;
-            break;
-          }
-        }
-        if (!clean)
-          allDropsClean = false;
-        dropPaths.push({ pts, target: t });
-      }
-      if (allDropsClean) {
-        busOccupiedSides.add(`${src.id}:south`);
-        dropPaths.forEach(({ pts, target }, idx) => {
-          busOccupiedSides.add(`${target.ep.id}:north`);
-          const legId = `${bus.id}-leg-${idx}`;
-          trackIndex.addPath(pts, legId, bus.id);
-          const legTone = target.spec.tone ?? target.ep.tone ?? busTone;
-          const label = idx === 0 && bus.trunk_label ? { text: bus.trunk_label, tone: busTone, pts } : target.spec.label ? { text: target.spec.label, tone: legTone, pts } : undefined;
-          out.push({
-            id: legId,
-            from: src.id,
-            to: target.ep.id,
-            kind: "flow",
-            tone: legTone,
-            style: legTone === "negative" ? "dashed" : "solid",
-            points: pts,
-            svgPath: pointsToRoundedSvgPath(pts, 8),
-            label,
-            busId: bus.id
-          });
-        });
+      if (trunkClean && tryRail(railY, false, trunkStart))
         return;
-      }
     }
   }
   if ((bus.kind === "splitter" || bus.kind === "manifold") && srcs.length === 1) {
@@ -2719,99 +2642,31 @@ function routeBus(bus, endpoints, obstacles, visibleZones, baseXs, baseYs, track
         return Math.abs(ty - srcMidY) <= 8 && ty >= src.rect.y + 10 && ty <= src.rect.y + src.rect.h - 10;
       });
       const startPt = { x: srcRight, y: alignedTarget ? getPortPoint(alignedTarget.ep, "west", 0.5).y : srcMidY };
-      const dropPaths = [];
-      let allClean = true;
-      for (const t of tgts) {
-        const ty = getPortPoint(t.ep, "west", 0.5).y;
-        const railPt = { x: railX, y: ty };
-        const endPt = { x: t.ep.rect.x, y: ty };
-        const pts = simplifyOrthogonal([startPt, { x: railX, y: startPt.y }, railPt, endPt]);
-        const ignore = new Set([src.id, t.ep.id]);
-        for (let i = 0;i < pts.length - 1; i++) {
-          if (segmentBlocked(pts[i], pts[i + 1], obstacles, 4, ignore)) {
-            allClean = false;
-            break;
-          }
-        }
-        dropPaths.push({ pts, target: t, horizSeg: [railPt, endPt] });
-      }
-      if (allClean) {
-        busOccupiedSides.add(`${src.id}:east`);
-        dropPaths.forEach(({ pts, target, horizSeg }, idx) => {
-          busOccupiedSides.add(`${target.ep.id}:west`);
-          const legId = `${bus.id}-leg-${idx}`;
-          trackIndex.addPath(pts, legId, bus.id);
-          const legTone = target.spec.tone ?? target.ep.tone ?? busTone;
-          const label = idx === 0 && bus.trunk_label ? { text: bus.trunk_label, tone: busTone, pts } : target.spec.label ? { text: target.spec.label, tone: legTone, pts: horizSeg } : undefined;
-          out.push({
-            id: legId,
-            from: src.id,
-            to: target.ep.id,
-            kind: bus.kind === "manifold" ? "branch" : "flow",
-            tone: legTone,
-            style: legTone === "negative" ? "dashed" : "solid",
-            points: pts,
-            svgPath: pointsToRoundedSvgPath(pts, 8),
-            label,
-            busId: bus.id
-          });
-        });
+      if (tryRail(railX, true, startPt))
         return;
-      }
     }
   }
-  if (bus.kind === "collector" && tgts.length === 1 && srcs.length >= 2) {
-    const tgt = tgts[0];
-    const maxSrcRight = Math.max(...srcs.map((s) => s.rect.x + s.rect.w));
-    if (tgt.ep.rect.x > maxSrcRight + 20) {
-      const railX = maxSrcRight + (tgt.ep.rect.x - maxSrcRight) * 0.52;
-      const endPt = { x: tgt.ep.rect.x, y: getPortPoint(tgt.ep, "west", 0.5).y };
-      const legs = [];
-      let allClean = true;
-      for (const s of srcs) {
-        const sy = getPortPoint(s, "east", 0.5).y;
-        const startPt = { x: s.rect.x + s.rect.w, y: sy };
-        const pts = simplifyOrthogonal([startPt, { x: railX, y: sy }, { x: railX, y: endPt.y }, endPt]);
-        const ignore = new Set([s.id, tgt.ep.id]);
-        for (let i = 0;i < pts.length - 1; i++) {
-          if (segmentBlocked(pts[i], pts[i + 1], obstacles, 4, ignore)) {
-            allClean = false;
-            break;
-          }
-        }
-        legs.push({ pts, src: s });
+  if (collector && tgts.length === 1 && srcs.length >= 2) {
+    const dst = tgts[0].ep.rect;
+    const right = Math.max(...srcs.map((s) => s.rect.x + s.rect.w));
+    const horizontal = dst.x > right + 20;
+    const start = horizontal ? right : Math.max(...srcs.map((s) => s.rect.y + s.rect.h));
+    const end = horizontal ? dst.x : dst.y;
+    if (schedules && end > start + 20) {
+      const mid = start + (end - start) * (horizontal ? 0.56 : 0.52);
+      for (const rail of [mid, end - 24, start + 24]) {
+        if (tryRail(Math.round(rail), horizontal))
+          return;
       }
-      if (allClean) {
-        busOccupiedSides.add(`${tgt.ep.id}:west`);
-        legs.forEach(({ pts, src }, idx) => {
-          busOccupiedSides.add(`${src.id}:east`);
-          const legId = `${bus.id}-leg-${idx}`;
-          trackIndex.addPath(pts, legId, bus.id);
-          const legTone = tgt.spec.tone ?? busTone;
-          const label = idx === 0 && bus.trunk_label ? { text: bus.trunk_label, tone: busTone, pts } : undefined;
-          out.push({
-            id: legId,
-            from: src.id,
-            to: tgt.ep.id,
-            kind: "flow",
-            tone: legTone,
-            style: legTone === "negative" ? "dashed" : "solid",
-            points: pts,
-            svgPath: pointsToRoundedSvgPath(pts, 8),
-            label,
-            busId: bus.id
-          });
-        });
-        return;
-      }
-    }
+    } else if (!schedules && horizontal && tryRail(start + (end - start) * 0.52, true))
+      return;
   }
-  let trunkLabelPlaced = false;
+  if (schedules)
+    return;
   let legIdx = 0;
   for (const src of srcs) {
     for (const t of tgts) {
-      const legId = `${bus.id}-leg-${legIdx++}`;
-      const legTone = t.spec.tone ?? (bus.kind === "collector" ? busTone : t.ep.tone ?? busTone);
+      const legTone = toneFor(t);
       const { fromSide, toSide } = bus.kind === "outcome-bar" ? { fromSide: "south", toSide: "north" } : pickSides(src, t.ep, { kind: "flow", tone: legTone }, busOccupiedSides, pickCtx);
       busOccupiedSides.add(`${src.id}:${fromSide}`);
       busOccupiedSides.add(`${t.ep.id}:${toSide}`);
@@ -2819,27 +2674,8 @@ function routeBus(bus, endpoints, obstacles, visibleZones, baseXs, baseYs, track
       const endPort = getPortPoint(t.ep, toSide, 0.5);
       const startStub = safeStub(startPort, fromSide, obstacles, src.isZone ? "__none__" : src.id, src.isZone);
       const endStub = safeStub(endPort, toSide, obstacles, t.ep.isZone ? "__none__" : t.ep.id, t.ep.isZone);
-      const pts = routeOrthogonalAStar(startPort, startStub, endStub, endPort, fromSide, toSide, baseXs, baseYs, obstacles, visibleZones, trackIndex, legId, src.isZone ? "__none__" : src.id, t.ep.isZone ? "__none__" : t.ep.id, bus.id);
-      trackIndex.addPath(pts, legId, bus.id);
-      let label;
-      if (!trunkLabelPlaced && bus.trunk_label) {
-        label = { text: bus.trunk_label, tone: busTone, pts };
-        trunkLabelPlaced = true;
-      } else if (t.spec.label) {
-        label = { text: t.spec.label, tone: legTone, pts };
-      }
-      out.push({
-        id: legId,
-        from: src.id,
-        to: t.ep.id,
-        kind: bus.kind === "collector" ? "return" : "flow",
-        tone: legTone,
-        style: legTone === "negative" ? "dashed" : "solid",
-        points: pts,
-        svgPath: pointsToRoundedSvgPath(pts, 10),
-        label,
-        busId: bus.id
-      });
+      const pts = routeOrthogonalAStar(startPort, startStub, endStub, endPort, fromSide, toSide, baseXs, baseYs, obstacles, visibleZones, trackIndex, legId(legIdx), src.isZone ? "__none__" : src.id, t.ep.isZone ? "__none__" : t.ep.id, bus.id);
+      addLeg(src, t, legIdx++, pts, collector ? "return" : "flow", pts, 10);
     }
   }
 }
@@ -2860,7 +2696,9 @@ function reportScene(scene) {
     for (let i = 0;i < pts.length - 1; i++) {
       const a = pts[i];
       const b = pts[i + 1];
-      segments.push({ edgeId: edge.id, busId: edge.busId, from: edge.from, to: edge.to, a, b });
+      const t = track(a, b);
+      if (t)
+        segments.push({ ...t, coord: t.horizontal ? a.y : a.x, edge });
       zoneBorderGrazes += zoneBorderGrazeCount(a, b, visibleZones, 15);
       for (const n of scene.nodes) {
         const inset = n.id === edge.from || n.id === edge.to ? -1.5 : -0.5;
@@ -2871,48 +2709,18 @@ function reportScene(scene) {
     }
   }
   for (let i = 0;i < segments.length; i++) {
-    const s1 = segments[i];
-    const s1H = Math.abs(s1.a.y - s1.b.y) < 0.5;
-    const s1V = Math.abs(s1.a.x - s1.b.x) < 0.5;
+    const a = segments[i];
     for (let j = i + 1;j < segments.length; j++) {
-      const s2 = segments[j];
-      if (s1.edgeId === s2.edgeId)
+      const b = segments[j];
+      if (a.edge.id === b.edge.id || a.edge.from === b.edge.from && a.edge.to === b.edge.to)
         continue;
-      if (s1.from === s2.from && s1.to === s2.to)
-        continue;
-      const s2H = Math.abs(s2.a.y - s2.b.y) < 0.5;
-      const s2V = Math.abs(s2.a.x - s2.b.x) < 0.5;
-      const sharedBus = !!(s1.busId && s1.busId === s2.busId);
-      if (s1H && s2H && !sharedBus) {
-        if (Math.abs(s1.a.y - s2.a.y) < 4) {
-          const overlap = Math.min(Math.max(s1.a.x, s1.b.x), Math.max(s2.a.x, s2.b.x)) - Math.max(Math.min(s1.a.x, s1.b.x), Math.min(s2.a.x, s2.b.x));
-          if (overlap > 4)
-            overlappingSegments++;
-        }
-      } else if (s1V && s2V && !sharedBus) {
-        if (Math.abs(s1.a.x - s2.a.x) < 4) {
-          const overlap = Math.min(Math.max(s1.a.y, s1.b.y), Math.max(s2.a.y, s2.b.y)) - Math.max(Math.min(s1.a.y, s1.b.y), Math.min(s2.a.y, s2.b.y));
-          if (overlap > 4)
-            overlappingSegments++;
-        }
-      } else if (s1H && s2V) {
-        const y = s1.a.y;
-        const x = s2.a.x;
-        const minX = Math.min(s1.a.x, s1.b.x);
-        const maxX = Math.max(s1.a.x, s1.b.x);
-        const minY = Math.min(s2.a.y, s2.b.y);
-        const maxY = Math.max(s2.a.y, s2.b.y);
-        if (x > minX + 1 && x < maxX - 1 && y > minY + 1 && y < maxY - 1)
+      if (a.horizontal !== b.horizontal) {
+        if (crosses(a, b))
           crossings++;
-      } else if (s1V && s2H) {
-        const x = s1.a.x;
-        const y = s2.a.y;
-        const minY = Math.min(s1.a.y, s1.b.y);
-        const maxY = Math.max(s1.a.y, s1.b.y);
-        const minX = Math.min(s2.a.x, s2.b.x);
-        const maxX = Math.max(s2.a.x, s2.b.x);
-        if (x > minX + 1 && x < maxX - 1 && y > minY + 1 && y < maxY - 1)
-          crossings++;
+      } else if (!a.edge.busId || a.edge.busId !== b.edge.busId) {
+        const overlap = Math.min(a.max, b.max) - Math.max(a.min, b.min);
+        if (Math.abs(a.coord - b.coord) < 4 && overlap > 4)
+          overlappingSegments++;
       }
     }
   }
@@ -3039,45 +2847,27 @@ function layoutView(view, opts) {
   let minY = Infinity;
   let maxX = -Infinity;
   let maxY = -Infinity;
-  const includeRect = (r) => {
-    if (r.x < minX)
-      minX = r.x;
-    if (r.y < minY)
-      minY = r.y;
-    if (r.x + r.w > maxX)
-      maxX = r.x + r.w;
-    if (r.y + r.h > maxY)
-      maxY = r.y + r.h;
-  };
-  const includePt = (p) => {
-    if (p.x < minX)
-      minX = p.x;
-    if (p.y < minY)
-      minY = p.y;
-    if (p.x > maxX)
-      maxX = p.x;
-    if (p.y > maxY)
-      maxY = p.y;
+  const include = ({ x, y, w = 0, h = 0 }) => {
+    minX = Math.min(minX, x);
+    minY = Math.min(minY, y);
+    maxX = Math.max(maxX, x + w);
+    maxY = Math.max(maxY, y + h);
   };
   for (const z of zones) {
-    includeRect(z.rect);
+    include(z.rect);
     if (z.zone.label) {
       const hw = zoneHeaderWidth(z.zone.label);
       const hx = z.zone.surface === "focal" ? z.rect.x + (z.rect.w - hw) / 2 : z.rect.x + 14;
-      includePt({ x: hx + hw + 14, y: z.rect.y });
+      include({ x: hx + hw + 14, y: z.rect.y });
     }
   }
-  for (const n of nodes)
-    includeRect(n.rect);
-  for (const g of guards)
-    includeRect(g.rect);
-  for (const s of strips)
-    includeRect(s.rect);
+  for (const { rect } of [...nodes, ...guards, ...strips])
+    include(rect);
   for (const e of edges) {
     for (const p of e.points)
-      includePt(p);
+      include(p);
     if (e.label) {
-      includeRect({
+      include({
         x: e.label.x - e.label.w / 2,
         y: e.label.y - e.label.h / 2,
         w: e.label.w,
@@ -3091,7 +2881,7 @@ function layoutView(view, opts) {
     maxX = 320;
     maxY = 200;
   }
-  const pad = 24;
+  const pad = SCENE_PADDING;
   minX -= pad;
   minY -= pad;
   maxX += pad;
@@ -3526,12 +3316,9 @@ function paintWorld(params) {
     const href = `#${pathId}`;
     const stroke = WIRE_COLORS[state];
     const glow = state === "active" || state === "highlighted";
-    const wire = svgEl("g", {
-      stroke,
-      "stroke-width": glow ? 2.4 : 1.6,
-      opacity: glow ? 1 : 0.64,
-      "marker-end": arrow
-    });
+    const bus = edge.busId ? buses.get(edge.busId) : undefined;
+    const width = glow ? 2.4 : 1.6;
+    const wire = svgEl("g", { stroke, "stroke-width": width });
     wire.appendChild(svgEl("path", {
       id: pathId,
       d: edge.svgPath,
@@ -3547,17 +3334,32 @@ function paintWorld(params) {
     } else if (edge.style === "dotted") {
       wire.setAttribute("stroke-dasharray", "2.5 3.5");
     }
-    const bus = edge.busId ? buses.get(edge.busId) : undefined;
     const halo = svgEl("use", { class: "wv-wire-halo", href });
     if (bus) {
-      if (!bus.next)
-        edgesGroup.appendChild(bus.halos);
+      if (!bus.next) {
+        edgesGroup.append(bus.halos);
+        if (edge.busId.startsWith("__sched_collector_")) {
+          bus.rail = svgEl("g", { class: "wv-collector", opacity: 0.64 });
+          edgesGroup.append(bus.rail);
+        }
+      }
       bus.halos.appendChild(halo);
     } else {
       g.appendChild(halo);
     }
     g.appendChild(wire);
-    edgesGroup.appendChild(g);
+    if (bus?.rail) {
+      if (!bus.next || glow) {
+        bus.rail.lastElementChild?.remove();
+        bus.rail.append(svgEl("use", { href, "stroke-width": width, "marker-end": arrow }));
+      }
+      bus.rail.prepend(g);
+    } else {
+      wire.setAttribute("marker-end", arrow);
+      if (!glow)
+        wire.setAttribute("opacity", "0.64");
+      edgesGroup.append(g);
+    }
     let phase = (0.17 + idx * 0.382) % 1;
     if (bus) {
       const leg = bus.next++;

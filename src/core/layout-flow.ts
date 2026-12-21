@@ -89,6 +89,28 @@ function layoutZoneContents(
 
   const arrange = zone.arrange ?? 'flow';
 
+  // Guard boxes travel with their card and participate in the same row height.
+  const placeCard = (node: WorkflowNodeV1, x: number, y: number) => {
+    const { w, h } = sizes.get(node.id)!;
+    localNodes.push({ node, x, y, w, h });
+    const guard = guardSizes.get(node.id);
+    if (!guard || !node.guards) return h;
+    localGuards.push({
+      hostNodeId: node.id, label: node.guards.label, items: node.guards.items,
+      x, y: y + h + 12, w: guard.w, h: guard.h,
+    });
+    return h + 12 + guard.h;
+  };
+
+  const finishZone = (width: number, bottom: number) => {
+    for (const strip of zoneStrips) {
+      const h = 56;
+      localStrips.push({ strip, x: padX, y: bottom + 16, w: width - padX * 2, h });
+      bottom += h + 16;
+    }
+    return { zone, width: snap8(width), height: snap8(bottom + padBottom), headerHeight, localNodes, localGuards, localStrips };
+  };
+
   if (arrange === 'row') {
     const maxCols = compact ? 2 : Math.max(1, nodes.length);
     let curY = padTop;
@@ -100,21 +122,7 @@ function layoutZoneContents(
       let rowH = 0;
       for (const n of slice) {
         const sz = sizes.get(n.id)!;
-        const gSz = guardSizes.get(n.id);
-        localNodes.push({ node: n, x: curX, y: curY, w: sz.w, h: sz.h });
-        let slotH = sz.h;
-        if (gSz && n.guards) {
-          localGuards.push({
-            hostNodeId: n.id,
-            label: n.guards.label,
-            items: n.guards.items,
-            x: curX,
-            y: curY + sz.h + 12,
-            w: gSz.w,
-            h: gSz.h,
-          });
-          slotH += 12 + gSz.h;
-        }
+        const slotH = placeCard(n, curX, curY);
         curX += sz.w + (n === slice.at(-1) ? gapX : gapAfter.get(n.id) ?? gapX);
         if (slotH > rowH) rowH = slotH;
       }
@@ -123,14 +131,7 @@ function layoutZoneContents(
       curY += rowH + gapY;
     }
 
-    let contentW = Math.max(280, maxRowW);
-    let contentH = curY - gapY + padBottom;
-    for (const st of zoneStrips) {
-      const stripH = 56;
-      localStrips.push({ strip: st, x: padX, y: contentH - padBottom + 16, w: contentW - padX * 2, h: stripH });
-      contentH += stripH + 16;
-    }
-    return { zone, width: snap8(contentW), height: snap8(contentH), headerHeight, localNodes, localGuards, localStrips };
+    return finishZone(Math.max(280, maxRowW), curY - gapY);
   }
 
   if (arrange === 'column') {
@@ -143,31 +144,9 @@ function layoutZoneContents(
     for (const n of nodes) {
       const sz = sizes.get(n.id)!;
       const x = padX + (maxColW - sz.w) / 2;
-      localNodes.push({ node: n, x, y: curY, w: sz.w, h: sz.h });
-      curY += sz.h;
-      const gSz = guardSizes.get(n.id);
-      if (gSz && n.guards) {
-        localGuards.push({
-          hostNodeId: n.id,
-          label: n.guards.label,
-          items: n.guards.items,
-          x,
-          y: curY + 12,
-          w: gSz.w,
-          h: gSz.h,
-        });
-        curY += 12 + gSz.h;
-      }
-      curY += gapY;
+      curY += placeCard(n, x, curY) + gapY;
     }
-    const contentW = Math.max(260, maxColW + padX * 2);
-    let contentH = curY - gapY + padBottom;
-    for (const st of zoneStrips) {
-      const stripH = 56;
-      localStrips.push({ strip: st, x: padX, y: contentH - padBottom + 16, w: contentW - padX * 2, h: stripH });
-      contentH += stripH + 16;
-    }
-    return { zone, width: snap8(contentW), height: snap8(contentH), headerHeight, localNodes, localGuards, localStrips };
+    return finishZone(Math.max(260, maxColW + padX * 2), curY - gapY);
   }
 
   if (arrange === 'tracks' && !compact && nodes.length >= 3) {
@@ -324,23 +303,7 @@ function layoutZoneContents(
         rightEdgeX = sinkX + sinkSz.w;
       }
 
-      const contentW = Math.max(360, rightEdgeX + padX);
-      let contentH = padTop + totalTracksH + padBottom;
-      for (const st of zoneStrips) {
-        const stripH = 56;
-        localStrips.push({ strip: st, x: padX, y: contentH - padBottom + 16, w: contentW - padX * 2, h: stripH });
-        contentH += stripH + 16;
-      }
-
-      return {
-        zone,
-        width: snap8(contentW),
-        height: snap8(contentH),
-        headerHeight,
-        localNodes,
-        localGuards,
-        localStrips,
-      };
+      return finishZone(Math.max(360, rightEdgeX + padX), padTop + totalTracksH);
     }
   }
 
@@ -470,19 +433,15 @@ function layoutZoneContents(
     const step = forward ? 1 : -1;
     for (let c = start; c !== end; c += step) {
       const col = cols[c];
+      const average = (id: string) => {
+        const neighbors = (forward ? rev : fwd).get(id)!;
+        return neighbors.length
+          ? neighbors.reduce((sum, n) => sum + posInCol.get(n)!, 0) / neighbors.length
+          : posInCol.get(id)!;
+      };
       col.sort((a, b) => {
-        const nbrsA = (forward ? rev.get(a) : fwd.get(a)) ?? [];
-        const nbrsB = (forward ? rev.get(b) : fwd.get(b)) ?? [];
-        const avgA =
-          nbrsA.length > 0
-            ? nbrsA.reduce((sum, x) => sum + (posInCol.get(x) ?? 0), 0) / nbrsA.length
-            : (posInCol.get(a) ?? 0);
-        const avgB =
-          nbrsB.length > 0
-            ? nbrsB.reduce((sum, x) => sum + (posInCol.get(x) ?? 0), 0) / nbrsB.length
-            : (posInCol.get(b) ?? 0);
-        if (Math.abs(avgA - avgB) > 0.01) return avgA - avgB;
-        return (authoredIndex.get(a) ?? 0) - (authoredIndex.get(b) ?? 0);
+        const diff = average(a) - average(b);
+        return Math.abs(diff) > 0.01 ? diff : authoredIndex.get(a)! - authoredIndex.get(b)!;
       });
       syncPositions();
     }
@@ -491,27 +450,93 @@ function layoutZoneContents(
   // Linked flows align sources, triggers and handoffs by their visible centers.
   // Turn ranks into rows on narrow screens without rotating the artwork or text.
   if (linked && !guardSizes.size && !zoneStrips.length) {
-    const pitches = cols.map(col =>
-      Math.max(...col.map(id => compact ? sizes.get(id)!.w : sizes.get(id)!.h)) + (compact ? 16 : gapY)
-    );
-    const tracks = Math.max(...cols.map(col => col.length));
-    const cell = compact
-      ? Math.max(...cols.map((col, i) => col.length * pitches[i])) / tracks
-      : Math.max(...pitches);
-    const span = cell * tracks;
+    // Preserve source order within each group of clocks feeding a common target.
+    const groups = new Map<string, string[]>();
+    if (!compact) {
+      for (const id of cols[0]) {
+        const targets = fwd.get(id)!;
+        const key = nodeMap.get(id)!.presentation === 'schedule' && targets.length === 1 ? targets[0] : `__self_${id}`;
+        const group = groups.get(key) ?? [];
+        group.push(id);
+        groups.set(key, group);
+      }
+    }
+    const clustered = !compact && groups.size < cols[0].length;
+    const centers = new Map<string, number>();
+    const port = (id: string) => (artworkSize(nodeMap.get(id)!) || sizes.get(id)!.h) / 2;
+    if (clustered) {
+      cols[0] = [...groups.values()].flat();
+      let y = 0;
+      let previousHeight = 0;
+      let previousMid = 0;
+      for (const [key, group] of groups) {
+        const height = sizes.get(key)?.h ?? 0;
+        if (previousHeight && height) {
+          // Separate adjacent groups enough to fit their receiving cards.
+          y = Math.max(y, Math.round(previousMid + (height + previousHeight) / 2 + gapY - port(group[0])));
+        }
+        for (const id of group) {
+          centers.set(id, y + port(id));
+          y += sizes.get(id)!.h + 12;
+        }
+        previousHeight = height;
+        previousMid = (centers.get(group[0])! + centers.get(group.at(-1)!)!) / 2;
+        y += 24; // 36px between groups, 12px within a group.
+      }
+
+      // Align to upstream ports. Merge colliding runs symmetrically about their mean.
+      for (const col of cols.slice(1)) {
+        const items = col.map((id, i) => {
+          const parents = rev.get(id)!.filter(p => centers.has(p));
+          const ideal = parents.length
+            ? parents.reduce((sum, p) => sum + centers.get(p)!, 0) / parents.length
+            : i * (64 + gapY);
+          return { id, ideal, h: sizes.get(id)!.h };
+        }).sort((a, b) => Math.abs(a.ideal - b.ideal) > 0.5 ? a.ideal - b.ideal : 0);
+        const blocks: { items: typeof items; center: number; height: number }[] = [];
+        for (const item of items) {
+          const block = { items: [item], center: item.ideal, height: item.h };
+          while (blocks.length) {
+            const prev = blocks.at(-1)!;
+            if (prev.center + (prev.height + block.height) / 2 + gapY <= block.center + 0.5) break;
+            blocks.pop();
+            block.items.unshift(...prev.items);
+            block.height += gapY + prev.height;
+            block.center = block.items.reduce((sum, it) => sum + it.ideal, 0) / block.items.length;
+          }
+          blocks.push(block);
+        }
+        col.length = 0;
+        for (const block of blocks) {
+          let top = block.center - block.height / 2;
+          for (const { id, h } of block.items) {
+            col.push(id);
+            centers.set(id, top + port(id));
+            top += h + gapY;
+          }
+        }
+      }
+    }
+
+    const cell = Math.max(...nodes.map(n => compact ? sizes.get(n.id)!.w + 16 : sizes.get(n.id)!.h + gapY));
+    const span = cell * Math.max(...cols.map(col => col.length));
     let offset = 0;
-    for (const [index, col] of cols.entries()) {
+    for (const col of cols) {
       const depth = Math.max(...col.map(id => compact ? sizes.get(id)!.h : sizes.get(id)!.w));
       col.forEach((id, i) => {
         const node = nodeMap.get(id)!;
         const { w, h } = sizes.get(id)!;
-        const across = span / 2 + (i - (col.length - 1) / 2) * Math.max(cell, pitches[index]);
+        const across = centers.get(id) ?? span / 2 + (i - (col.length - 1) / 2) * cell;
         const along = offset + depth / 2;
         const x = padX + (compact ? across : along) - w / 2;
-        const y = padTop + (compact ? along - h / 2 : across - (artworkSize(node) || h) / 2);
+        const y = padTop + (compact ? along - h / 2 : across - port(id));
         localNodes.push({ node, x, y, w, h });
       });
       offset += depth + Math.max(56, ...col.map(id => gapAfter.get(id) ?? 0));
+    }
+    if (clustered) {
+      const shift = padTop - Math.min(...localNodes.map(n => n.y));
+      for (const n of localNodes) n.y = Math.round(n.y + shift);
     }
     const width = Math.max(...localNodes.map(n => n.x + n.w)) + padX;
     const height = Math.max(...localNodes.map(n => n.y + n.h)) + padBottom;
@@ -544,43 +569,12 @@ function layoutZoneContents(
       const n = nodeMap.get(id)!;
       const sz = sizes.get(id)!;
       const x = curX + (cw - sz.w) / 2;
-      localNodes.push({ node: n, x, y: curY, w: sz.w, h: sz.h });
-      curY += sz.h;
-      const gSz = guardSizes.get(id);
-      if (gSz && n.guards) {
-        localGuards.push({
-          hostNodeId: id,
-          label: n.guards.label,
-          items: n.guards.items,
-          x,
-          y: curY + 12,
-          w: gSz.w,
-          h: gSz.h,
-        });
-        curY += 12 + gSz.h;
-      }
-      curY += gapY;
+      curY += placeCard(n, x, curY) + gapY;
     }
     curX += cw + (cIdx === cols.length - 1 ? gapX : Math.max(gapX, ...col.map((id) => gapAfter.get(id) ?? 0)));
   });
 
-  const contentW = Math.max(300, curX - gapX + padX);
-  let contentH = padTop + maxColH + padBottom;
-  for (const st of zoneStrips) {
-    const stripH = 56;
-    localStrips.push({ strip: st, x: padX, y: contentH - padBottom + 16, w: contentW - padX * 2, h: stripH });
-    contentH += stripH + 16;
-  }
-
-  return {
-    zone,
-    width: snap8(contentW),
-    height: snap8(contentH),
-    headerHeight,
-    localNodes,
-    localGuards,
-    localStrips,
-  };
+  return finishZone(Math.max(300, curX - gapX + padX), padTop + maxColH);
 }
 
 export function buildFlowLayout(

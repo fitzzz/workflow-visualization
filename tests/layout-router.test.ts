@@ -637,8 +637,24 @@ test('camera opens at exact 100% with scrollable overflow and discrete zoom stop
   const cicdScene = layoutView(cicd.views[cicd.root_view], { sizeClass: 'regular', containerWidth: 650 });
   const flowCam = computeCameraAtScale(cicdScene, { width: 650, height: 480 }, 'regular', 1);
   assert.equal(flowCam.scale, 1);
-  // Overflowing flow aligns left edge to padding (32px) so Stage 1 is immediately readable
-  assert.equal(Math.round(flowCam.tx + cicdScene.bounds.minX), 32);
+  // Overflowing flow aligns leftmost visual edge to compact 16px margin (no double padding wasting left space)
+  const cicdVisualMinX = Math.min(
+    ...cicdScene.zones.map((z) => z.rect.x),
+    ...cicdScene.nodes.map((n) => n.rect.x),
+    ...cicdScene.edges.flatMap((e) => e.points.map((p) => p.x))
+  );
+  assert.equal(Math.round(flowCam.tx + cicdVisualMinX), 16);
+
+  // A flow whose visual width fits inside the viewport centers cleanly with zero right-edge clipping
+  const obs = catalog.find((d) => d.id === 'observation-window')!;
+  const obsScene = layoutView(obs.views[obs.root_view], { sizeClass: 'regular', containerWidth: 1440 });
+  const obsMinX = Math.min(...obsScene.nodes.map((n) => n.rect.x));
+  const obsMaxX = Math.max(...obsScene.nodes.map((n) => n.rect.x + n.rect.w));
+  const tightWidth = Math.ceil(obsMaxX - obsMinX + 24);
+  const tightCam = computeCameraAtScale(obsScene, { width: tightWidth, height: 520 }, 'regular', 1);
+  assert.equal(tightCam.scale, 1);
+  assert.ok(tightCam.tx + obsMinX >= 0, 'Left edge must not clip when diagram fits');
+  assert.ok(tightCam.tx + obsMaxX <= tightWidth, 'Right edge must not clip when diagram fits');
 
   const navHub = catalog.find((d) => d.id === 'robotics-navigation-hub')!;
   const hubScene = layoutView(navHub.views[navHub.root_view], { sizeClass: 'regular', containerWidth: 960 });
@@ -648,4 +664,62 @@ test('camera opens at exact 100% with scrollable overflow and discrete zoom stop
   const centerScreenY = hubScene.centerOrigin!.y * hubCam.scale + hubCam.ty;
   assert.ok(Math.abs(centerScreenX - 480) <= 1.0);
   assert.ok(Math.abs(centerScreenY - 270) <= 1.0);
+});
+
+test('many-to-one schedule fan-in merges onto one shared collector rail with zero crossings', () => {
+  const view: WorkflowViewV1 = {
+    id: 'schedule-fan-in',
+    title: 'Scheduled Pipelines',
+    layout: 'flow',
+    direction: 'LR',
+    nodes: [
+      { id: 't-alert', kind: 'trigger', presentation: 'schedule', label: '9:00 AM ET' },
+      { id: 't-a', kind: 'trigger', presentation: 'schedule', label: 'Weekdays 10:00 AM ET' },
+      { id: 't-b', kind: 'trigger', presentation: 'schedule', label: 'Weekdays 10:15 AM ET' },
+      { id: 't-c', kind: 'trigger', presentation: 'schedule', label: 'Weekdays 10:30 AM ET' },
+      { id: 't-d', kind: 'trigger', presentation: 'schedule', label: 'Weekdays 11:00 AM ET' },
+      { id: 't-e', kind: 'trigger', presentation: 'schedule', label: 'Weekdays 11:15 AM ET' },
+      { id: 't-f', kind: 'trigger', presentation: 'schedule', label: 'Tue 10:45 AM ET' },
+      { id: 't-g', kind: 'trigger', presentation: 'schedule', label: 'Day 3 10:45 AM ET' },
+      { id: 's-alert', kind: 'step', label: 'Match Region Alerts' },
+      { id: 'o-alert', kind: 'outcome', label: 'Send Alert Digest', tone: 'positive' },
+      { id: 's-scan', kind: 'step', label: 'Scan Batch Filings' },
+      { id: 's-filter', kind: 'step', label: 'Filter Active Records' },
+      { id: 'o-stage', kind: 'outcome', label: 'Stage Clean Batch', tone: 'positive' },
+    ],
+    edges: [
+      { id: 'e-a1', from: 't-alert', to: 's-alert' },
+      { id: 'e-a2', from: 's-alert', to: 'o-alert' },
+      { id: 'e-s1', from: 't-a', to: 's-scan' },
+      { id: 'e-s2', from: 't-b', to: 's-scan' },
+      { id: 'e-s3', from: 't-c', to: 's-scan' },
+      { id: 'e-s4', from: 't-d', to: 's-scan' },
+      { id: 'e-s5', from: 't-e', to: 's-scan' },
+      { id: 'e-s6', from: 't-f', to: 's-scan' },
+      { id: 'e-s7', from: 't-g', to: 's-scan' },
+      { id: 'e-f1', from: 's-scan', to: 's-filter' },
+      { id: 'e-f2', from: 's-filter', to: 'o-stage' },
+    ],
+  };
+
+  for (const sizeClass of ['regular', 'compact'] as const) {
+    const scene = layoutView(view, { sizeClass, containerWidth: sizeClass === 'regular' ? 1440 : 390 });
+    const rep = reportScene(scene);
+    assert.equal(rep.wiresThroughNodes, 0, sizeClass);
+    assert.equal(rep.overlappingSegments, 0, sizeClass);
+    assert.equal(rep.microJogs, 0, sizeClass);
+    if (sizeClass === 'regular') {
+      assert.equal(rep.crossings, 0, 'Desktop schedule fan-in must route with zero crossings');
+      const alertEdge = scene.edges.find((e) => e.id === 'e-a1')!;
+      assert.equal(alertEdge.points.length, 2, 'Single 9:00 AM ET lane must stay a straight 2-point horizontal wire');
+    }
+    const scanLegs = scene.edges.filter((e) => e.to === 's-scan');
+    assert.equal(scanLegs.length, 7);
+    const busIds = new Set(scanLegs.map((e) => e.busId));
+    assert.equal(busIds.size, 1, 'All 7 schedule edges into s-scan must share one collector busId');
+    assert.ok(scanLegs[0].busId, 'Collector busId must be defined');
+    // Every leg must converge onto the exact same single entry point on s-scan
+    const endPoints = new Set(scanLegs.map((e) => `${Math.round(e.points.at(-1)!.x)},${Math.round(e.points.at(-1)!.y)}`));
+    assert.equal(endPoints.size, 1, 'All 7 schedule legs must enter s-scan at one single centered port');
+  }
 });

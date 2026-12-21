@@ -40,12 +40,24 @@ interface EndpointTarget {
   tone?: WorkflowTone;
 }
 
-interface TrackSeg {
-  coord: number;
-  min: number;
-  max: number;
-  edgeId: string;
-  busId?: string;
+// Use the same axis projection for obstacle search and scene reporting.
+function track(a: Point, b: Point) {
+  const horizontal = Math.abs(a.y - b.y) < 0.5;
+  if (!horizontal && Math.abs(a.x - b.x) >= 0.5) return;
+  const axis = horizontal ? 'x' : 'y';
+  return {
+    horizontal,
+    coord: horizontal ? (a.y + b.y) / 2 : (a.x + b.x) / 2,
+    min: Math.min(a[axis], b[axis]),
+    max: Math.max(a[axis], b[axis]),
+  };
+}
+
+type Track = NonNullable<ReturnType<typeof track>>;
+type TrackSeg = Track & { edgeId: string; busId?: string };
+
+function crosses(a: Track, b: Track) {
+  return b.coord > a.min + 1 && b.coord < a.max - 1 && a.coord > b.min + 1 && a.coord < b.max - 1;
 }
 
 class UsedTrackIndex {
@@ -53,80 +65,31 @@ class UsedTrackIndex {
   private vert: TrackSeg[] = [];
 
   overlapCount(a: Point, b: Point, edgeId: string, busId?: string, minSep = 6): number {
+    const t = track(a, b);
+    if (!t || t.max - t.min < 1) return 0;
     let count = 0;
-    if (Math.abs(a.y - b.y) < 0.5) {
-      const y = (a.y + b.y) / 2;
-      const lo = Math.min(a.x, b.x);
-      const hi = Math.max(a.x, b.x);
-      if (hi - lo < 1) return 0;
-      for (const s of this.horiz) {
-        if (s.edgeId === edgeId) continue;
-        if (busId && s.busId === busId) continue;
-        if (Math.abs(s.coord - y) < minSep && Math.min(hi, s.max) - Math.max(lo, s.min) >= -2) {
-          count++;
-        }
-      }
-    } else if (Math.abs(a.x - b.x) < 0.5) {
-      const x = (a.x + b.x) / 2;
-      const lo = Math.min(a.y, b.y);
-      const hi = Math.max(a.y, b.y);
-      if (hi - lo < 1) return 0;
-      for (const s of this.vert) {
-        if (s.edgeId === edgeId) continue;
-        if (busId && s.busId === busId) continue;
-        if (Math.abs(s.coord - x) < minSep && Math.min(hi, s.max) - Math.max(lo, s.min) >= -2) {
-          count++;
-        }
-      }
+    for (const s of t.horizontal ? this.horiz : this.vert) {
+      if (s.edgeId === edgeId || (busId && s.busId === busId)) continue;
+      if (Math.abs(s.coord - t.coord) < minSep && Math.min(t.max, s.max) - Math.max(t.min, s.min) >= -2) count++;
     }
     return count;
   }
 
   crossingCount(a: Point, b: Point, edgeId: string, busId?: string): number {
+    const t = track(a, b);
+    if (!t) return 0;
     let count = 0;
-    if (Math.abs(a.y - b.y) < 0.5) {
-      const y = (a.y + b.y) / 2;
-      const lo = Math.min(a.x, b.x);
-      const hi = Math.max(a.x, b.x);
-      for (const s of this.vert) {
-        if (s.edgeId === edgeId) continue;
-        if (busId && s.busId === busId) continue;
-        if (s.coord > lo + 1 && s.coord < hi - 1 && y > s.min + 1 && y < s.max - 1) {
-          count++;
-        }
-      }
-    } else if (Math.abs(a.x - b.x) < 0.5) {
-      const x = (a.x + b.x) / 2;
-      const lo = Math.min(a.y, b.y);
-      const hi = Math.max(a.y, b.y);
-      for (const s of this.horiz) {
-        if (s.edgeId === edgeId) continue;
-        if (busId && s.busId === busId) continue;
-        if (x > s.min + 1 && x < s.max - 1 && s.coord > lo + 1 && s.coord < hi - 1) {
-          count++;
-        }
-      }
+    for (const s of t.horizontal ? this.vert : this.horiz) {
+      if (s.edgeId === edgeId || (busId && s.busId === busId)) continue;
+      if (crosses(t, s)) count++;
     }
     return count;
   }
 
   addPath(pts: Point[], edgeId: string, busId?: string): void {
-    for (let i = 0; i < pts.length - 1; i++) {
-      const a = pts[i];
-      const b = pts[i + 1];
-      if (Math.abs(a.y - b.y) < 0.5) {
-        const lo = Math.min(a.x, b.x);
-        const hi = Math.max(a.x, b.x);
-        if (hi - lo > 1) {
-          this.horiz.push({ coord: (a.y + b.y) / 2, min: lo, max: hi, edgeId, busId });
-        }
-      } else if (Math.abs(a.x - b.x) < 0.5) {
-        const lo = Math.min(a.y, b.y);
-        const hi = Math.max(a.y, b.y);
-        if (hi - lo > 1) {
-          this.vert.push({ coord: (a.x + b.x) / 2, min: lo, max: hi, edgeId, busId });
-        }
-      }
+    for (let i = 1; i < pts.length; i++) {
+      const t = track(pts[i - 1], pts[i]);
+      if (t && t.max - t.min > 1) (t.horizontal ? this.horiz : this.vert).push({ ...t, edgeId, busId });
     }
   }
 }
@@ -166,33 +129,12 @@ function rectContainsPoint(r: Rect, x: number, y: number, pad = 0): boolean {
 }
 
 function segmentIntersectsRect(a: Point, b: Point, r: Rect, pad = 0): boolean {
-  const rx1 = r.x - pad;
-  const ry1 = r.y - pad;
-  const rx2 = r.x + r.w + pad;
-  const ry2 = r.y + r.h + pad;
-
-  if (Math.abs(a.y - b.y) < 0.01) {
-    // Horizontal segment
-    const y = a.y;
-    if (y <= ry1 || y >= ry2) return false;
-    const minX = Math.min(a.x, b.x);
-    const maxX = Math.max(a.x, b.x);
-    return maxX > rx1 && minX < rx2;
-  }
-  if (Math.abs(a.x - b.x) < 0.01) {
-    // Vertical segment
-    const x = a.x;
-    if (x <= rx1 || x >= rx2) return false;
-    const minY = Math.min(a.y, b.y);
-    const maxY = Math.max(a.y, b.y);
-    return maxY > ry1 && minY < ry2;
-  }
-  // General AABB fallback
-  const minX = Math.min(a.x, b.x);
-  const maxX = Math.max(a.x, b.x);
-  const minY = Math.min(a.y, b.y);
-  const maxY = Math.max(a.y, b.y);
-  return maxX > rx1 && minX < rx2 && maxY > ry1 && minY < ry2;
+  // Collapse a nearly aligned segment onto its starting coordinate.
+  const horizontal = Math.abs(a.y - b.y) < 0.01;
+  const x = !horizontal && Math.abs(a.x - b.x) < 0.01 ? a.x : b.x;
+  const y = horizontal ? a.y : b.y;
+  return Math.max(a.x, x) > r.x - pad && Math.min(a.x, x) < r.x + r.w + pad &&
+    Math.max(a.y, y) > r.y - pad && Math.min(a.y, y) < r.y + r.h + pad;
 }
 
 function segmentBlocked(
@@ -267,32 +209,16 @@ function zoneBorderGrazeCount(
   minGap = 15,
   minLen = 14
 ): number {
+  const t = track(a, b);
+  if (!t || t.max - t.min < minLen) return 0;
   let grazes = 0;
-  const horiz = Math.abs(a.y - b.y) < 0.5;
-  const vert = Math.abs(a.x - b.x) < 0.5;
   const minOv = Math.min(8, minLen);
-  if (horiz) {
-    const x1 = Math.min(a.x, b.x);
-    const x2 = Math.max(a.x, b.x);
-    if (x2 - x1 < minLen) return 0;
-    for (const z of visibleZones) {
-      const r = z.rect;
-      if (Math.min(x2, r.x + r.w) - Math.max(x1, r.x) <= minOv) continue;
-      if (Math.abs(a.y - r.y) < minGap || Math.abs(a.y - (r.y + r.h)) < minGap) {
-        grazes++;
-      }
-    }
-  } else if (vert) {
-    const y1 = Math.min(a.y, b.y);
-    const y2 = Math.max(a.y, b.y);
-    if (y2 - y1 < minLen) return 0;
-    for (const z of visibleZones) {
-      const r = z.rect;
-      if (Math.min(y2, r.y + r.h) - Math.max(y1, r.y) <= minOv) continue;
-      if (Math.abs(a.x - r.x) < minGap || Math.abs(a.x - (r.x + r.w)) < minGap) {
-        grazes++;
-      }
-    }
+  for (const { rect: r } of visibleZones) {
+    const start = t.horizontal ? r.x : r.y;
+    const end = start + (t.horizontal ? r.w : r.h);
+    if (Math.min(t.max, end) - Math.max(t.min, start) <= minOv) continue;
+    const offset = t.horizontal ? a.y - r.y : a.x - r.x;
+    if (Math.abs(offset) < minGap || Math.abs(offset - (t.horizontal ? r.h : r.w)) < minGap) grazes++;
   }
   return grazes;
 }
@@ -1109,9 +1035,27 @@ export function routeSceneEdges(params: {
   const routed: Route[] = [];
 
   // Route structured buses first so their geometric rails claim clean spines before wrap-around edges.
-  for (const bus of view.buses ?? []) {
-    routeBus(bus, endpoints, obstacles, visibleZones, baseXs, baseYs, trackIndex, busOccupiedSides, routed, pickCtx);
+  const route = (bus: WorkflowBusV1, schedules?: WorkflowEdgeV1[]) =>
+    routeBus(bus, endpoints, obstacles, visibleZones, baseXs, baseYs, trackIndex, busOccupiedSides, routed, pickCtx, schedules);
+  for (const bus of view.buses ?? []) route(bus);
+
+  // Only automatic, unlabeled clock leads are eligible. Keep the original edge
+  // identities for motion, live state, selection and the individual-route fallback.
+  const schedules = new Map<string, WorkflowEdgeV1[]>();
+  const clocks = new Set(nodes.filter(n => n.node.presentation === 'schedule').map(n => n.id));
+  for (const e of view.edges) {
+    if (!clocks.has(e.from) || e.label || e.bidirectional ||
+        (e.kind && e.kind !== 'flow') || (e.port_hint && e.port_hint !== 'auto')) continue;
+    const group = schedules.get(e.to) ?? [];
+    group.push(e);
+    schedules.set(e.to, group);
   }
+  for (const [id, group] of schedules) {
+    if (group.length > 1 && !endpoints.get(id)?.isZone) {
+      route({ id: `__sched_collector_${id}`, kind: 'collector', sources: group.map(e => e.from), targets: [{ id }] }, group);
+    }
+  }
+  const bundledScheduleEdgeIds = new Set(routed.filter(e => e.sourceEdge).map(e => e.id));
 
   // Boundary zones lookup to mark boundary crossings
   const boundaryZones = zones.filter((z) => z.zone.kind === 'boundary');
@@ -1137,6 +1081,7 @@ export function routeSceneEdges(params: {
 
   // Regular edges
   for (const e of view.edges) {
+    if (bundledScheduleEdgeIds.has(e.id)) continue;
     const src = endpoints.get(e.from);
     const dst = endpoints.get(e.to);
     if (!src || !dst) continue;
@@ -1445,7 +1390,8 @@ function routeBus(
   trackIndex: UsedTrackIndex,
   busOccupiedSides: Set<string>,
   out: Route[],
-  pickCtx?: PickSidesContext
+  pickCtx: PickSidesContext,
+  schedules?: WorkflowEdgeV1[]
 ) {
   const srcs = bus.sources.map((id) => endpoints.get(id)).filter((x): x is EndpointTarget => !!x);
   const tgts = bus.targets
@@ -1454,6 +1400,57 @@ function routeBus(
   if (srcs.length === 0 || tgts.length === 0) return;
 
   const busTone: WorkflowTone = bus.tone ?? (bus.kind === 'outcome-bar' || bus.kind === 'collector' ? 'anchor' : 'neutral');
+
+  type Target = typeof tgts[number];
+  const collector = bus.kind === 'collector';
+  const toneFor = (t: Target) => t.spec.tone ?? (collector ? busTone : t.ep.tone ?? busTone);
+  const legId = (i: number) => schedules?.[i].id ?? `${bus.id}-leg-${i}`;
+
+  function addLeg(src: EndpointTarget, target: Target, i: number, points: Point[], kind: EdgeKind,
+                  labelPoints: Point[] = points, radius = 8) {
+    const sourceEdge = schedules?.[i];
+    const id = legId(i);
+    const tone = sourceEdge ? inferEdgeTone(sourceEdge, target.ep) : toneFor(target);
+    const label = i === 0 && bus.trunk_label
+      ? { text: bus.trunk_label, tone: busTone, pts: points }
+      : target.spec.label && (!collector || kind === 'return')
+        ? { text: target.spec.label, tone, pts: labelPoints }
+        : undefined;
+    trackIndex.addPath(points, id, bus.id);
+    out.push({
+      id, from: src.id, to: target.ep.id, kind, tone,
+      style: sourceEdge ? inferEdgeStyle(sourceEdge, tone) : tone === 'negative' ? 'dashed' : 'solid',
+      points, svgPath: pointsToRoundedSvgPath(points, radius), label, busId: bus.id,
+      ...(sourceEdge && { sourceEdge }),
+    });
+  }
+
+  // Commit a rail only after every leg clears the obstacles. Fan-in and
+  // fan-out use the same pair of elbows, transposed for vertical layouts.
+  const tryRail = (rail: number, horizontal: boolean, start?: Point) => {
+    const fromSide = horizontal ? 'east' : 'south';
+    const toSide = horizontal ? 'west' : 'north';
+    const legs = [];
+    for (const src of srcs) {
+      const a = start ?? getPortPoint(src, fromSide, 0.5);
+      for (const target of tgts) {
+        const b = getPortPoint(target.ep, toSide, 0.5);
+        const elbow = horizontal ? { x: rail, y: b.y } : { x: b.x, y: rail };
+        const points = simplifyOrthogonal([a, horizontal ? { x: rail, y: a.y } : { x: a.x, y: rail }, elbow, b]);
+        const ignore = new Set([src.id, target.ep.id]);
+        for (let i = 1; i < points.length; i++) {
+          if (segmentBlocked(points[i - 1], points[i], obstacles, 4, ignore)) return false;
+        }
+        legs.push({ src, target, points, labelPoints: horizontal ? [elbow, b] : points });
+      }
+    }
+    legs.forEach(({ src, target, points, labelPoints }, i) => {
+      busOccupiedSides.add(`${src.id}:${fromSide}`);
+      busOccupiedSides.add(`${target.ep.id}:${toSide}`);
+      addLeg(src, target, i, points, bus.kind === 'manifold' ? 'branch' : 'flow', labelPoints);
+    });
+    return true;
+  };
 
   // Special crisp horizontal manifold bar for outcome-bar (1 source above -> N targets below)
   if (bus.kind === 'outcome-bar' && srcs.length === 1) {
@@ -1483,52 +1480,7 @@ function routeBus(
       const trunkEnd = { x: trunkStart.x, y: railY };
       const trunkClean = !segmentBlocked(trunkStart, trunkEnd, obstacles, 4, new Set([src.id]));
 
-      let allDropsClean = trunkClean;
-      const dropPaths: Array<{ pts: Point[]; target: typeof tgts[number] }> = [];
-      for (const t of tgts) {
-        const tx = t.ep.rect.x + t.ep.rect.w / 2;
-        const ty = t.ep.rect.y;
-        const pts = simplifyOrthogonal([trunkStart, trunkEnd, { x: tx, y: railY }, { x: tx, y: ty }]);
-        const ignore = new Set([src.id, t.ep.id]);
-        let clean = true;
-        for (let i = 0; i < pts.length - 1; i++) {
-          if (segmentBlocked(pts[i], pts[i + 1], obstacles, 4, ignore)) {
-            clean = false;
-            break;
-          }
-        }
-        if (!clean) allDropsClean = false;
-        dropPaths.push({ pts, target: t });
-      }
-
-      if (allDropsClean) {
-        busOccupiedSides.add(`${src.id}:south`);
-        dropPaths.forEach(({ pts, target }, idx) => {
-          busOccupiedSides.add(`${target.ep.id}:north`);
-          const legId = `${bus.id}-leg-${idx}`;
-          trackIndex.addPath(pts, legId, bus.id);
-          const legTone = target.spec.tone ?? target.ep.tone ?? busTone;
-          const label =
-            idx === 0 && bus.trunk_label
-              ? { text: bus.trunk_label, tone: busTone, pts }
-              : target.spec.label
-                ? { text: target.spec.label, tone: legTone, pts }
-                : undefined;
-          out.push({
-            id: legId,
-            from: src.id,
-            to: target.ep.id,
-            kind: 'flow',
-            tone: legTone,
-            style: legTone === 'negative' ? 'dashed' : 'solid',
-            points: pts,
-            svgPath: pointsToRoundedSvgPath(pts, 8),
-            label,
-            busId: bus.id,
-          });
-        });
-        return;
-      }
+      if (trunkClean && tryRail(railY, false, trunkStart)) return;
     }
   }
 
@@ -1550,111 +1502,31 @@ function routeBus(
         return Math.abs(ty - srcMidY) <= 8 && ty >= src.rect.y + 10 && ty <= src.rect.y + src.rect.h - 10;
       });
       const startPt = { x: srcRight, y: alignedTarget ? getPortPoint(alignedTarget.ep, 'west', 0.5).y : srcMidY };
-      const dropPaths: Array<{ pts: Point[]; target: typeof tgts[number]; horizSeg: [Point, Point] }> = [];
-      let allClean = true;
-      for (const t of tgts) {
-        const ty = getPortPoint(t.ep, 'west', 0.5).y;
-        const railPt = { x: railX, y: ty };
-        const endPt = { x: t.ep.rect.x, y: ty };
-        const pts = simplifyOrthogonal([startPt, { x: railX, y: startPt.y }, railPt, endPt]);
-        const ignore = new Set([src.id, t.ep.id]);
-        for (let i = 0; i < pts.length - 1; i++) {
-          if (segmentBlocked(pts[i], pts[i + 1], obstacles, 4, ignore)) {
-            allClean = false;
-            break;
-          }
-        }
-        dropPaths.push({ pts, target: t, horizSeg: [railPt, endPt] });
-      }
-      if (allClean) {
-        busOccupiedSides.add(`${src.id}:east`);
-        dropPaths.forEach(({ pts, target, horizSeg }, idx) => {
-          busOccupiedSides.add(`${target.ep.id}:west`);
-          const legId = `${bus.id}-leg-${idx}`;
-          trackIndex.addPath(pts, legId, bus.id);
-          const legTone = target.spec.tone ?? target.ep.tone ?? busTone;
-          const label =
-            idx === 0 && bus.trunk_label
-              ? { text: bus.trunk_label, tone: busTone, pts }
-              : target.spec.label
-                ? { text: target.spec.label, tone: legTone, pts: horizSeg }
-                : undefined;
-          out.push({
-            id: legId,
-            from: src.id,
-            to: target.ep.id,
-            kind: bus.kind === 'manifold' ? 'branch' : 'flow',
-            tone: legTone,
-            style: legTone === 'negative' ? 'dashed' : 'solid',
-            points: pts,
-            svgPath: pointsToRoundedSvgPath(pts, 8),
-            label,
-            busId: bus.id,
-          });
-        });
-        return;
-      }
+      if (tryRail(railX, true, startPt)) return;
     }
   }
 
-  // Special crisp vertical collector rail (N tracks left -> 1 terminal sink right)
-  if (bus.kind === 'collector' && tgts.length === 1 && srcs.length >= 2) {
-    const tgt = tgts[0];
-    const maxSrcRight = Math.max(...srcs.map((s) => s.rect.x + s.rect.w));
-    if (tgt.ep.rect.x > maxSrcRight + 20) {
-      const railX = maxSrcRight + (tgt.ep.rect.x - maxSrcRight) * 0.52;
-      const endPt = { x: tgt.ep.rect.x, y: getPortPoint(tgt.ep, 'west', 0.5).y };
-      const legs: Array<{ pts: Point[]; src: EndpointTarget }> = [];
-      let allClean = true;
-      for (const s of srcs) {
-        const sy = getPortPoint(s, 'east', 0.5).y;
-        const startPt = { x: s.rect.x + s.rect.w, y: sy };
-        const pts = simplifyOrthogonal([startPt, { x: railX, y: sy }, { x: railX, y: endPt.y }, endPt]);
-        const ignore = new Set([s.id, tgt.ep.id]);
-        for (let i = 0; i < pts.length - 1; i++) {
-          if (segmentBlocked(pts[i], pts[i + 1], obstacles, 4, ignore)) {
-            allClean = false;
-            break;
-          }
-        }
-        legs.push({ pts, src: s });
+  if (collector && tgts.length === 1 && srcs.length >= 2) {
+    const dst = tgts[0].ep.rect;
+    const right = Math.max(...srcs.map(s => s.rect.x + s.rect.w));
+    const horizontal = dst.x > right + 20;
+    const start = horizontal ? right : Math.max(...srcs.map(s => s.rect.y + s.rect.h));
+    const end = horizontal ? dst.x : dst.y;
+    if (schedules && end > start + 20) {
+      const mid = start + (end - start) * (horizontal ? 0.56 : 0.52);
+      for (const rail of [mid, end - 24, start + 24]) {
+        if (tryRail(Math.round(rail), horizontal)) return;
       }
-      if (allClean) {
-        busOccupiedSides.add(`${tgt.ep.id}:west`);
-        legs.forEach(({ pts, src }, idx) => {
-          busOccupiedSides.add(`${src.id}:east`);
-          const legId = `${bus.id}-leg-${idx}`;
-          trackIndex.addPath(pts, legId, bus.id);
-          const legTone = tgt.spec.tone ?? busTone;
-          const label =
-            idx === 0 && bus.trunk_label
-              ? { text: bus.trunk_label, tone: busTone, pts }
-              : undefined;
-          out.push({
-            id: legId,
-            from: src.id,
-            to: tgt.ep.id,
-            kind: 'flow',
-            tone: legTone,
-            style: legTone === 'negative' ? 'dashed' : 'solid',
-            points: pts,
-            svgPath: pointsToRoundedSvgPath(pts, 8),
-            label,
-            busId: bus.id,
-          });
-        });
-        return;
-      }
-    }
+    } else if (!schedules && horizontal && tryRail(start + (end - start) * 0.52, true)) return;
   }
+  // If a shared rail isn't viable, leave these edges to the regular router.
+  if (schedules) return;
 
   // General obstacle-free A* fallback for collectors & compact-wrapped buses
-  let trunkLabelPlaced = false;
   let legIdx = 0;
   for (const src of srcs) {
     for (const t of tgts) {
-      const legId = `${bus.id}-leg-${legIdx++}`;
-      const legTone = t.spec.tone ?? (bus.kind === 'collector' ? busTone : t.ep.tone ?? busTone);
+      const legTone = toneFor(t);
       const { fromSide, toSide } =
         bus.kind === 'outcome-bar'
           ? { fromSide: 'south' as Side, toSide: 'north' as Side }
@@ -1678,33 +1550,12 @@ function routeBus(
         obstacles,
         visibleZones,
         trackIndex,
-        legId,
+        legId(legIdx),
         src.isZone ? '__none__' : src.id,
         t.ep.isZone ? '__none__' : t.ep.id,
         bus.id
       );
-      trackIndex.addPath(pts, legId, bus.id);
-
-      let label: LabelRequest | undefined;
-      if (!trunkLabelPlaced && bus.trunk_label) {
-        label = { text: bus.trunk_label, tone: busTone, pts };
-        trunkLabelPlaced = true;
-      } else if (t.spec.label) {
-        label = { text: t.spec.label, tone: legTone, pts };
-      }
-
-      out.push({
-        id: legId,
-        from: src.id,
-        to: t.ep.id,
-        kind: bus.kind === 'collector' ? 'return' : 'flow',
-        tone: legTone,
-        style: legTone === 'negative' ? 'dashed' : 'solid',
-        points: pts,
-        svgPath: pointsToRoundedSvgPath(pts, 10),
-        label,
-        busId: bus.id,
-      });
+      addLeg(src, t, legIdx++, pts, collector ? 'return' : 'flow', pts, 10);
     }
   }
 }
@@ -1719,7 +1570,7 @@ export function reportScene(scene: LayoutScene): LayoutReport {
   const visibleZones = scene.zones.filter((z) => z.zone.border !== 'none');
 
   // Check every edge segment against every non-endpoint node interior (inset by 1px)
-  const segments: Array<{ edgeId: string; busId?: string; from: string; to: string; a: Point; b: Point }> = [];
+  const segments: Array<Track & { edge: RoutedEdge }> = [];
 
   for (const edge of scene.edges) {
     const pts = edge.points;
@@ -1729,7 +1580,8 @@ export function reportScene(scene: LayoutScene): LayoutReport {
     for (let i = 0; i < pts.length - 1; i++) {
       const a = pts[i];
       const b = pts[i + 1];
-      segments.push({ edgeId: edge.id, busId: edge.busId, from: edge.from, to: edge.to, a, b });
+      const t = track(a, b);
+      if (t) segments.push({ ...t, coord: t.horizontal ? a.y : a.x, edge });
       zoneBorderGrazes += zoneBorderGrazeCount(a, b, visibleZones, 15);
 
       for (const n of scene.nodes) {
@@ -1744,45 +1596,15 @@ export function reportScene(scene: LayoutScene): LayoutReport {
 
   // Count proper perpendicular H/V crossings and collinear overlaps between distinct non-bus-sibling edges
   for (let i = 0; i < segments.length; i++) {
-    const s1 = segments[i];
-    const s1H = Math.abs(s1.a.y - s1.b.y) < 0.5;
-    const s1V = Math.abs(s1.a.x - s1.b.x) < 0.5;
+    const a = segments[i];
     for (let j = i + 1; j < segments.length; j++) {
-      const s2 = segments[j];
-      if (s1.edgeId === s2.edgeId) continue;
-      if (s1.from === s2.from && s1.to === s2.to) continue;
-      const s2H = Math.abs(s2.a.y - s2.b.y) < 0.5;
-      const s2V = Math.abs(s2.a.x - s2.b.x) < 0.5;
-      const sharedBus = !!(s1.busId && s1.busId === s2.busId);
-
-      if (s1H && s2H && !sharedBus) {
-        if (Math.abs(s1.a.y - s2.a.y) < 4) {
-          const overlap = Math.min(Math.max(s1.a.x, s1.b.x), Math.max(s2.a.x, s2.b.x)) -
-            Math.max(Math.min(s1.a.x, s1.b.x), Math.min(s2.a.x, s2.b.x));
-          if (overlap > 4) overlappingSegments++;
-        }
-      } else if (s1V && s2V && !sharedBus) {
-        if (Math.abs(s1.a.x - s2.a.x) < 4) {
-          const overlap = Math.min(Math.max(s1.a.y, s1.b.y), Math.max(s2.a.y, s2.b.y)) -
-            Math.max(Math.min(s1.a.y, s1.b.y), Math.min(s2.a.y, s2.b.y));
-          if (overlap > 4) overlappingSegments++;
-        }
-      } else if (s1H && s2V) {
-        const y = s1.a.y;
-        const x = s2.a.x;
-        const minX = Math.min(s1.a.x, s1.b.x);
-        const maxX = Math.max(s1.a.x, s1.b.x);
-        const minY = Math.min(s2.a.y, s2.b.y);
-        const maxY = Math.max(s2.a.y, s2.b.y);
-        if (x > minX + 1 && x < maxX - 1 && y > minY + 1 && y < maxY - 1) crossings++;
-      } else if (s1V && s2H) {
-        const x = s1.a.x;
-        const y = s2.a.y;
-        const minY = Math.min(s1.a.y, s1.b.y);
-        const maxY = Math.max(s1.a.y, s1.b.y);
-        const minX = Math.min(s2.a.x, s2.b.x);
-        const maxX = Math.max(s2.a.x, s2.b.x);
-        if (x > minX + 1 && x < maxX - 1 && y > minY + 1 && y < maxY - 1) crossings++;
+      const b = segments[j];
+      if (a.edge.id === b.edge.id || (a.edge.from === b.edge.from && a.edge.to === b.edge.to)) continue;
+      if (a.horizontal !== b.horizontal) {
+        if (crosses(a, b)) crossings++;
+      } else if (!a.edge.busId || a.edge.busId !== b.edge.busId) {
+        const overlap = Math.min(a.max, b.max) - Math.max(a.min, b.min);
+        if (Math.abs(a.coord - b.coord) < 4 && overlap > 4) overlappingSegments++;
       }
     }
   }

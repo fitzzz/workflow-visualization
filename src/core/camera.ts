@@ -1,3 +1,4 @@
+import { SCENE_PADDING } from './metrics.ts';
 import type { CameraState, LayoutScene, SizeClass } from '../schema/types.ts';
 
 export function getFitScaleCap(_sizeClass: SizeClass): number {
@@ -28,46 +29,12 @@ export function computeCameraFit(
 
   const usableW = Math.max(120, viewport.width - padX * 2);
   const usableH = Math.max(120, viewport.height - topInset - bottomInset - padY * 2);
-  const centerScreenX = viewport.width / 2;
-  const centerScreenY = topInset + (viewport.height - topInset - bottomInset) / 2;
-
-  const fitCap = getFitScaleCap(sizeClass);
-
-  // Symmetric center invariant for hub layouts around world (0, 0)
-  if (scene.centerOrigin) {
-    const ox = scene.centerOrigin.x;
-    const oy = scene.centerOrigin.y;
-    const halfW = Math.max(
-      Math.abs(scene.bounds.minX - ox),
-      Math.abs(scene.bounds.maxX - ox),
-      80
-    );
-    const halfH = Math.max(
-      Math.abs(scene.bounds.minY - oy),
-      Math.abs(scene.bounds.maxY - oy),
-      60
-    );
-    const rawScale = Math.min(usableW / (halfW * 2), usableH / (halfH * 2));
-    const scale = Math.max(0.2, Math.min(fitCap, rawScale));
-    return {
-      tx: centerScreenX - ox * scale,
-      ty: centerScreenY - oy * scale,
-      scale,
-    };
-  }
-
-  const sceneW = Math.max(160, scene.bounds.width);
-  const sceneH = Math.max(120, scene.bounds.height);
-  const rawScale = Math.min(usableW / sceneW, usableH / sceneH);
-  const scale = Math.max(0.2, Math.min(fitCap, rawScale));
-  const worldCenterX = scene.bounds.minX + sceneW / 2;
-  const worldCenterY = scene.bounds.minY + sceneH / 2;
-
-  return {
-    tx: centerScreenX - worldCenterX * scale,
-    ty: centerScreenY - worldCenterY * scale,
-    scale,
-  };
+  // Hubs fit symmetrically around the focal point, including asymmetric insets.
+  const { bounds: b, centerOrigin: hub } = scene;
+  const width = hub ? 2 * Math.max(Math.abs(b.minX - hub.x), Math.abs(b.maxX - hub.x), 80) : Math.max(160, b.width);
+  const height = hub ? 2 * Math.max(Math.abs(b.minY - hub.y), Math.abs(b.maxY - hub.y), 60) : Math.max(120, b.height);
+  const scale = Math.max(0.2, Math.min(getFitScaleCap(sizeClass), usableW / width, usableH / height));
+  return centerCameraOnPoint(hub ?? { x: b.minX + width / 2, y: b.minY + height / 2 }, scale, viewport);
 }
 
 export const ZOOM_STOPS = [0.25, 0.35, 0.5, 0.65, 0.75, 0.85, 1, 1.15, 1.25, 1.5, 1.75, 2, 2.5, 3];
@@ -108,35 +75,21 @@ export function computeCameraAtScale(
   sizeClass: SizeClass,
   scale = 1
 ): CameraState {
-  const topInset = viewport.topInset ?? 0;
-  const bottomInset = viewport.bottomInset ?? 0;
-  const padX = sizeClass === 'compact' ? 16 : 32;
-  const padY = sizeClass === 'compact' ? 16 : 28;
-  const usableW = Math.max(120, viewport.width - padX * 2);
-  const usableH = Math.max(120, viewport.height - topInset - bottomInset - padY * 2);
-  const centerScreenX = viewport.width / 2;
-  const centerScreenY = topInset + (viewport.height - topInset - bottomInset) / 2;
+  const { bounds, centerOrigin } = scene;
+  if (centerOrigin) return centerCameraOnPoint(centerOrigin, scale, viewport);
 
-  if (scene.centerOrigin) {
-    return {
-      tx: centerScreenX - scene.centerOrigin.x * scale,
-      ty: centerScreenY - scene.centerOrigin.y * scale,
-      scale,
-    };
-  }
-
-  const sceneW = Math.max(160, scene.bounds.width) * scale;
-  const sceneH = Math.max(120, scene.bounds.height) * scale;
-  const tx =
-    sceneW <= usableW
-      ? centerScreenX - (scene.bounds.minX + scene.bounds.width / 2) * scale
-      : padX - scene.bounds.minX * scale;
-  const ty =
-    sceneH <= usableH
-      ? centerScreenY - (scene.bounds.minY + scene.bounds.height / 2) * scale
-      : topInset + padY - scene.bounds.minY * scale;
-
-  return { tx, ty, scale };
+  // The layout already includes all cards, headers, wires and labels.
+  const margin = sizeClass === 'compact' ? 12 : 16;
+  const frame = (min: number, span: number, available: number) =>
+    (span - 2 * SCENE_PADDING) * scale <= available
+      ? (available - span * scale) / 2 - min * scale
+      : margin - (min + SCENE_PADDING) * scale;
+  const top = viewport.topInset ?? 0;
+  return {
+    tx: frame(bounds.minX, bounds.width, viewport.width),
+    ty: top + frame(bounds.minY, bounds.height, viewport.height - top - (viewport.bottomInset ?? 0)),
+    scale,
+  };
 }
 
 export function clampCameraPan(

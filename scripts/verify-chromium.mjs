@@ -596,6 +596,95 @@ async function assertZoom(page, scale) {
   assert.deepEqual(actual, [scale, Math.round(scale * 100) + '%'], 'Camera and zoom readout');
 }
 
+async function checkScheduleCollector(page, compact) {
+  await page.mouse.move(1, 1);
+  const result = await page.evaluate(compact => {
+    const host = document.querySelector('#viewer-mount');
+    window.__WV_CONTROLLER.destroy();
+    host.style.flex = '0 0 500px';
+    host.style.width = compact ? '100%' : '1392px';
+    const clocks = Array.from({ length: 7 }, (_, i) => ({
+      id: 'clock-' + i, kind: 'trigger', presentation: 'schedule',
+      label: `Weekdays ${i + 1}:00 PM`, summary: 'Start the hourly observation.',
+    }));
+    const steps = ['Gather Observations', 'Check Readings', 'Store Results', 'Send Report'].map((label, i) =>
+      ({ id: 'step-' + i, kind: 'step', label }));
+    const view = {
+      id: 'timers', title: 'Observations', layout: 'flow', direction: 'LR', nodes: [...clocks, ...steps],
+      edges: [
+        ...clocks.map(({ id }, i) => ({ id: 'lead-' + i, from: id, to: steps[0].id })),
+        ...steps.slice(1).map(({ id }, i) => ({ id: 'next-' + i, from: steps[i].id, to: id })),
+      ],
+    };
+    const doc = { schema_version: 'workflow.v1', id: view.id, title: view.title, root_view: view.id, views: { timers: view } };
+    const mount = () => window.WorkflowViewer.mountWorkflowViewer(host, { document: doc, showToolbar: false });
+    let viewer = mount();
+    const cards = () => [...host.querySelectorAll('.wv-node')].map(el => el.getBoundingClientRect());
+    if (!compact) {
+      // Leave room for the content but less than the layout's outer padding.
+      const rects = cards();
+      host.style.width = Math.ceil(Math.max(...rects.map(r => r.right)) - Math.min(...rects.map(r => r.left)) + 22) + 'px';
+      viewer.destroy();
+      viewer = mount();
+    }
+    window.__WV_CONTROLLER = viewer;
+    const { camera, report } = viewer.getState();
+    const v = host.querySelector('.wv-viewport').getBoundingClientRect();
+    const rects = cards();
+    const rail = host.querySelector('.wv-collector');
+    const paths = [...rail.querySelectorAll('[data-wv-edge] path')];
+    const target = host.querySelector('[data-wv-node="step-0"]').getBoundingClientRect();
+    const tip = rail.querySelector('[marker-end]');
+    const marker = host.querySelector(tip.getAttribute('marker-end').slice(4, -1) + ' path');
+    const portErrors = paths.map(path => {
+      const p = path.getPointAtLength(path.getTotalLength()).matrixTransform(path.getScreenCTM());
+      const x = compact ? target.left + target.width / 2 : target.left;
+      const y = compact ? target.top : target.top + target.height / 2;
+      return Math.hypot(p.x - x, p.y - y);
+    });
+    return {
+      scale: camera.scale, crossings: report.crossings,
+      left: Math.min(...rects.map(r => r.left)) - v.left, right: v.right - Math.max(...rects.map(r => r.right)),
+      weights: [...host.querySelectorAll('[data-presentation="schedule"] .wv-node-label')].map(el => getComputedStyle(el).fontWeight),
+      arrows: rail.querySelectorAll('[marker-end]').length, opacity: getComputedStyle(rail).opacity,
+      tipOnLeg: paths.includes(host.querySelector(tip.getAttribute('href'))),
+      legs: paths.length, maxError: Math.max(...portErrors),
+      clean: paths.every(path => getComputedStyle(path.parentElement).opacity === '1' &&
+        getComputedStyle(path).stroke === getComputedStyle(marker).fill),
+      balls: host.querySelectorAll('[data-wv-ball^="lead-"] mpath').length,
+    };
+  }, compact);
+  assert.equal(result.scale, 1);
+  assert.equal(result.crossings, 0);
+  if (compact) assert.equal(result.left, 12);
+  else assert.deepEqual([result.left, result.right], [10, 10], 'Native scale must use both edges without clipping');
+  assert.deepEqual(result.weights, Array(7).fill('400'));
+  assert.deepEqual([result.legs, result.balls, result.arrows, result.opacity], [7, 7, 1, '0.64']);
+  assert.ok(result.clean && result.tipOnLeg && result.maxError < 1, 'The rail needs one centered, color-matched tip');
+
+  const clock = page.locator('[data-wv-node="clock-1"]');
+  await clock.hover();
+  await page.locator('.wv-preview').waitFor({ timeout: 2000 });
+  assert.match(await page.locator('.wv-preview').innerText(), /Start the hourly observation/);
+  const clockStyle = () => clock.evaluate(el => {
+    const title = getComputedStyle(el.querySelector('.wv-node-label'));
+    const head = getComputedStyle(el.querySelector('.wv-node-head'));
+    return [title.fontWeight, head.textDecorationLine, title.color];
+  });
+  const accent = ['400', 'underline', 'rgb(129, 74, 8)'];
+  assert.deepEqual(await clockStyle(), accent);
+  const highlighted = page.locator('.wv-collector .wv-neighbor');
+  assert.equal(await highlighted.count(), 1);
+  assert.equal(await highlighted.getAttribute('data-wv-edge'), 'lead-1');
+  assert.equal(await page.locator('.wv-collector [marker-end]').evaluate(el => getComputedStyle(el).opacity), '1');
+  await page.mouse.move(1, 1);
+  await page.locator('[data-wv-node="clock-0"]').focus();
+  await page.keyboard.press('Tab');
+  assert.equal(await clock.evaluate(el => el.matches(':focus-visible')), true);
+  assert.deepEqual(await clockStyle(), accent);
+  console.log(`[chromium ${compact ? 'compact' : 'regular'}] PASSED (100% framing, 7 clock leads, one centered arrow, hover)`);
+}
+
 async function checkCanvas(page, viewport, embedded = false) {
   const doc = JSON.parse(readFileSync(join(pkgRoot, 'examples/04-support-inbox-manifold.json'), 'utf8'));
   const label = embedded ? '650px guarded embed' : `${viewport.width}x${viewport.height}`;
@@ -617,9 +706,13 @@ async function checkCanvas(page, viewport, embedded = false) {
     const { scene } = window.__WV_CONTROLLER.getState();
     const box = host.querySelector('.wv-viewport').getBoundingClientRect();
     const stage = getComputedStyle(host.querySelector('.wv-stage'));
+    const content = host.querySelectorAll(
+      '[data-wv-zone] rect, .wv-node, [data-wv-edge] path, .wv-edge-pill, .wv-guard-box, .wv-world-strip'
+    );
     return {
       width: host.clientWidth,
       overflow: scene.bounds.width > box.width && scene.bounds.height > box.height,
+      left: Math.min(...Array.from(content, el => el.getBoundingClientRect().left)) - box.left,
       motion: [stage.opacity, stage.animationName],
       selection: ['.wv-viewport', '.wv-node', '.wv-zone-header', '.wv-preview', '.wv-inspector']
         .map(selector => getComputedStyle(host.querySelector(selector)).userSelect),
@@ -627,6 +720,7 @@ async function checkCanvas(page, viewport, embedded = false) {
   }, { doc, embedded });
   if (embedded) assert.equal(initial.width, 650);
   assert.ok(initial.overflow, `[${label}] Fixture must overflow on both axes`);
+  assert.equal(initial.left, viewport.width < 640 ? 12 : 16);
   assert.deepEqual(initial.motion, ['1', 'none']);
   assert.deepEqual(initial.selection, ['none', 'none', 'none', 'text', 'text']);
   assert.equal(await page.locator('.wv-guard-badge, .wv-viewport[data-guarded]').count(), 0);
@@ -796,7 +890,7 @@ async function runViewportChecks(browser, url, viewport, label) {
         if (kind === 'decision' || card.hasAttribute('data-art') ? eyebrow : !eyebrow || getComputedStyle(eyebrow).fontSize !== '10px') {
           unexpectedTitles.push([id, 'Unexpected eyebrow']);
         }
-        const weight = kind === 'hub' ? '600' : kind === 'decision' ? '520' : '575';
+        const weight = card.dataset.presentation === 'schedule' ? '400' : kind === 'hub' ? '600' : kind === 'decision' ? '520' : '575';
         if (title.fontSize !== size || title.fontWeight !== weight) {
           unexpectedTitles.push([id, title.fontSize, title.fontWeight]);
         }
@@ -1143,6 +1237,7 @@ async function runViewportChecks(browser, url, viewport, label) {
   await checkToolbarlessNavigation(page);
   await checkCanvas(page, viewport);
   if (viewport.width === 1440) await checkCanvas(page, viewport, true);
+  await checkScheduleCollector(page, viewport.width < 640);
 
   assert.deepEqual(consoleErrors, [], `[${label}] Console errors detected: ${consoleErrors.join('; ')}`);
   assert.deepEqual(pageErrors, [], `[${label}] Page errors detected: ${pageErrors.join('; ')}`);
