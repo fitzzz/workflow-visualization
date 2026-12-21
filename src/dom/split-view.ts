@@ -1,3 +1,4 @@
+import { button, element, span } from './painter.ts';
 import type {
   LiveState,
   PanelSlotContext,
@@ -39,13 +40,7 @@ function formatKpiValue(
 }
 
 export function createFallbackPanelSlot(ctx: PanelSlotContext): PanelSlotHandle {
-  let state: Parameters<PanelSlotHandle['update']>[0] = {
-    doc: ctx.doc,
-    view: ctx.view,
-    panel: ctx.panel,
-    live: ctx.live,
-    selectedNodeId: ctx.selectedNodeId,
-  };
+  let state: Parameters<PanelSlotHandle['update']>[0] = ctx;
   let activeConfirmId: string | null = null;
   let activeKpiId: string | null = null;
   let activeTabId: string | null = ctx.panel.tabs?.[0]?.id ?? null;
@@ -57,44 +52,32 @@ export function createFallbackPanelSlot(ctx: PanelSlotContext): PanelSlotHandle 
     const { panel, live, selectedNodeId } = state;
 
     // Header
-    const head = document.createElement('div');
-    head.className = 'wv-panel-header';
+    const head = element('wv-panel-header');
 
-    const titleWrap = document.createElement('div');
-    titleWrap.className = 'wv-panel-title-wrap';
+    const titleWrap = element('wv-panel-title-wrap');
 
-    const eyebrow = document.createElement('span');
-    eyebrow.className = 'wv-panel-eyebrow';
-    eyebrow.textContent = `Panel · ${panel.entity_ref}`;
+    const eyebrow = span('wv-panel-eyebrow', `Panel · ${panel.entity_ref}`);
     titleWrap.appendChild(eyebrow);
 
     if (panel.rule_scope) {
-      const scopeBadge = document.createElement('span');
-      scopeBadge.className = 'wv-badge';
-      scopeBadge.textContent = `Rules: ${panel.rule_scope}`;
+      const scopeBadge = span('wv-badge', `Rules: ${panel.rule_scope}`);
       titleWrap.appendChild(scopeBadge);
     }
 
     if (live?.trust) {
-      const trust = document.createElement('span');
-      trust.className = 'wv-badge';
-      trust.textContent = `Sync: ${live.trust.state}`;
+      const trust = span('wv-badge', `Sync: ${live.trust.state}`);
       titleWrap.appendChild(trust);
     }
 
     head.appendChild(titleWrap);
 
     if (panel.tabs && panel.tabs.length > 0) {
-      const tabs = document.createElement('div');
-      tabs.className = 'wv-tabs';
+      const tabs = element('wv-tabs');
       tabs.setAttribute('role', 'tablist');
       for (const tab of panel.tabs) {
-        const btn = document.createElement('button');
-        btn.type = 'button';
-        btn.className = 'wv-tab-btn';
+        const btn = button('wv-tab-btn', tab.label);
         btn.setAttribute('role', 'tab');
         btn.setAttribute('aria-selected', tab.id === activeTabId ? 'true' : 'false');
-        btn.textContent = tab.label;
         btn.addEventListener('click', () => {
           activeTabId = tab.id;
           render();
@@ -107,14 +90,11 @@ export function createFallbackPanelSlot(ctx: PanelSlotContext): PanelSlotHandle 
     container.appendChild(head);
 
     // KPI Grid
-    const grid = document.createElement('div');
-    grid.className = 'wv-kpi-grid';
+    const grid = element('wv-kpi-grid');
     grid.setAttribute('data-wv-kpi-grid', '');
 
     for (const kpi of panel.kpis) {
-      const card = document.createElement('button');
-      card.type = 'button';
-      card.className = 'wv-kpi-card';
+      const card = button('wv-kpi-card');
       card.setAttribute('data-wv-kpi', kpi.id);
 
       const isLinked =
@@ -123,30 +103,17 @@ export function createFallbackPanelSlot(ctx: PanelSlotContext): PanelSlotHandle 
       card.setAttribute('aria-pressed', String(kpi.id === activeKpiId));
       if (isLinked) card.setAttribute('data-linked', 'true');
 
-      const lbl = document.createElement('div');
-      lbl.className = 'wv-kpi-label';
-      lbl.textContent = kpi.label;
-      card.appendChild(lbl);
-
       const formatted = formatKpiValue(kpi, live);
-      const val = document.createElement('div');
-      val.className = 'wv-kpi-value';
-      val.textContent = formatted.text;
-      card.appendChild(val);
+      card.append(element('wv-kpi-label', kpi.label), element('wv-kpi-value', formatted.text));
 
-      const meta = document.createElement('div');
-      meta.className = 'wv-kpi-meta';
+      const meta = element('wv-kpi-meta');
       const leftMeta = document.createElement('span');
       const rangeParts: string[] = [];
       if (kpi.window) rangeParts.push(kpi.window);
       if (kpi.floor !== undefined) rangeParts.push(`min ${kpi.floor}`);
       if (kpi.ceiling !== undefined) rangeParts.push(`max ${kpi.ceiling}`);
       leftMeta.textContent = rangeParts.join(' · ') || kpi.unit;
-      const rightMeta = document.createElement('span');
-      rightMeta.className = formatted.statusClass;
-      rightMeta.textContent = formatted.tag;
-      meta.appendChild(leftMeta);
-      meta.appendChild(rightMeta);
+      meta.append(leftMeta, span(formatted.statusClass, formatted.tag));
       card.appendChild(meta);
 
       const targets = kpi.targets ?? [];
@@ -176,29 +143,20 @@ export function createFallbackPanelSlot(ctx: PanelSlotContext): PanelSlotHandle 
     const hasLimits = panel.limits && panel.limits.length > 0;
 
     if (hasControls || hasLimits) {
-      const sectionRow = document.createElement('div');
-      sectionRow.className = 'wv-panel-section-row';
+      const sectionRow = element('wv-panel-section-row');
 
       if (hasControls && panel.controls) {
-        const block = document.createElement('div');
-        block.className = 'wv-panel-block';
-        const title = document.createElement('div');
-        title.className = 'wv-panel-block-title';
-        title.textContent = 'Localized Controls';
+        const block = element('wv-panel-block');
+        const title = element('wv-panel-block-title', 'Localized Controls');
         block.appendChild(title);
 
-        const list = document.createElement('div');
-        list.className = 'wv-controls-list';
+        const list = element('wv-controls-list');
 
         for (const ctrl of panel.controls) {
-          const row = document.createElement('div');
-          row.className = 'wv-control-row';
+          const row = element('wv-control-row');
           row.setAttribute('data-wv-control', ctrl.id);
 
-          const btn = document.createElement('button');
-          btn.type = 'button';
-          btn.className = ctrl.kind === 'stop-resume' ? 'wv-btn wv-btn-danger' : 'wv-btn';
-          btn.textContent = ctrl.label;
+          const btn = button(ctrl.kind === 'stop-resume' ? 'wv-btn wv-btn-danger' : 'wv-btn', ctrl.label);
           btn.setAttribute('aria-expanded', String(activeConfirmId === ctrl.id));
           btn.addEventListener('mouseenter', () => {
             if (ctrl.targets?.length) ctx.onHighlight(ctrl.targets);
@@ -213,19 +171,12 @@ export function createFallbackPanelSlot(ctx: PanelSlotContext): PanelSlotHandle 
           row.appendChild(btn);
 
           if (activeConfirmId === ctrl.id) {
-            const confirmBox = document.createElement('div');
-            confirmBox.className = 'wv-confirm-box';
-            const promptEl = document.createElement('div');
-            promptEl.textContent = ctrl.confirm_prompt;
-            confirmBox.appendChild(promptEl);
+            const confirmBox = element('wv-confirm-box');
+            confirmBox.append(element('', ctrl.confirm_prompt));
 
-            const actions = document.createElement('div');
-            actions.className = 'wv-confirm-actions';
+            const actions = element('wv-confirm-actions');
 
-            const yesBtn = document.createElement('button');
-            yesBtn.type = 'button';
-            yesBtn.className = ctrl.kind === 'stop-resume' ? 'wv-btn wv-btn-danger' : 'wv-btn wv-btn-primary';
-            yesBtn.textContent = 'Confirm';
+            const yesBtn = button(ctrl.kind === 'stop-resume' ? 'wv-btn wv-btn-danger' : 'wv-btn wv-btn-primary', 'Confirm');
             yesBtn.addEventListener('click', () => {
               activeConfirmId = null;
               ctx.onAction({
@@ -237,17 +188,13 @@ export function createFallbackPanelSlot(ctx: PanelSlotContext): PanelSlotHandle 
               render();
             });
 
-            const cancelBtn = document.createElement('button');
-            cancelBtn.type = 'button';
-            cancelBtn.className = 'wv-btn';
-            cancelBtn.textContent = 'Cancel';
+            const cancelBtn = button('wv-btn', 'Cancel');
             cancelBtn.addEventListener('click', () => {
               activeConfirmId = null;
               render();
             });
 
-            actions.appendChild(yesBtn);
-            actions.appendChild(cancelBtn);
+            actions.append(yesBtn, cancelBtn);
             confirmBox.appendChild(actions);
             row.appendChild(confirmBox);
           }
@@ -259,11 +206,8 @@ export function createFallbackPanelSlot(ctx: PanelSlotContext): PanelSlotHandle 
       }
 
       if (hasLimits && panel.limits) {
-        const block = document.createElement('div');
-        block.className = 'wv-panel-block';
-        const title = document.createElement('div');
-        title.className = 'wv-panel-block-title';
-        title.textContent = 'Guardrail Limits';
+        const block = element('wv-panel-block');
+        const title = element('wv-panel-block-title', 'Guardrail Limits');
         block.appendChild(title);
 
         const table = document.createElement('table');
@@ -328,8 +272,7 @@ export function createSplitDivider(
   initialRatio: number,
   onResize: () => void
 ): SplitDividerHandle {
-  const divider = document.createElement('div');
-  divider.className = 'wv-split-divider';
+  const divider = element('wv-split-divider');
   divider.setAttribute('role', 'separator');
   divider.setAttribute('aria-orientation', 'horizontal');
   divider.setAttribute('aria-label', 'Resize workflow and panel split');

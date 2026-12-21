@@ -49,14 +49,64 @@ function computeCameraFit(scene, viewport, sizeClass) {
     scale
   };
 }
-function zoomAboutPoint(camera, screenPoint, wheelDeltaPx, bounds) {
-  const nextScale = clampScale(camera.scale * Math.exp(-0.0015 * wheelDeltaPx), bounds);
+var ZOOM_STOPS = [0.25, 0.35, 0.5, 0.65, 0.75, 0.85, 1, 1.15, 1.25, 1.5, 1.75, 2, 2.5, 3];
+function stepZoomScale(currentScale, direction, bounds) {
+  if (direction > 0) {
+    const next = ZOOM_STOPS.find((s) => s > currentScale);
+    return clampScale(next ?? bounds.maxScale, bounds);
+  }
+  for (let i = ZOOM_STOPS.length - 1;i >= 0; i--) {
+    if (ZOOM_STOPS[i] < currentScale)
+      return clampScale(ZOOM_STOPS[i], bounds);
+  }
+  return clampScale(bounds.minScale, bounds);
+}
+function zoomToScaleAboutPoint(camera, screenPoint, targetScale, bounds) {
+  const nextScale = clampScale(targetScale, bounds);
   const ratio = nextScale / camera.scale;
   return {
     tx: screenPoint.x - (screenPoint.x - camera.tx) * ratio,
     ty: screenPoint.y - (screenPoint.y - camera.ty) * ratio,
     scale: nextScale
   };
+}
+function computeCameraAtScale(scene, viewport, sizeClass, scale = 1) {
+  const topInset = viewport.topInset ?? 0;
+  const bottomInset = viewport.bottomInset ?? 0;
+  const padX = sizeClass === "compact" ? 16 : 32;
+  const padY = sizeClass === "compact" ? 16 : 28;
+  const usableW = Math.max(120, viewport.width - padX * 2);
+  const usableH = Math.max(120, viewport.height - topInset - bottomInset - padY * 2);
+  const centerScreenX = viewport.width / 2;
+  const centerScreenY = topInset + (viewport.height - topInset - bottomInset) / 2;
+  if (scene.centerOrigin) {
+    return {
+      tx: centerScreenX - scene.centerOrigin.x * scale,
+      ty: centerScreenY - scene.centerOrigin.y * scale,
+      scale
+    };
+  }
+  const sceneW = Math.max(160, scene.bounds.width) * scale;
+  const sceneH = Math.max(120, scene.bounds.height) * scale;
+  const tx = sceneW <= usableW ? centerScreenX - (scene.bounds.minX + scene.bounds.width / 2) * scale : padX - scene.bounds.minX * scale;
+  const ty = sceneH <= usableH ? centerScreenY - (scene.bounds.minY + scene.bounds.height / 2) * scale : topInset + padY - scene.bounds.minY * scale;
+  return { tx, ty, scale };
+}
+function clampCameraPan(camera, scene, viewport) {
+  const marginX = Math.min(80, viewport.width * 0.25);
+  const marginY = Math.min(80, viewport.height * 0.25);
+  const minTx = marginX - scene.bounds.maxX * camera.scale;
+  const maxTx = viewport.width - marginX - scene.bounds.minX * camera.scale;
+  const minTy = marginY - scene.bounds.maxY * camera.scale;
+  const maxTy = viewport.height - marginY - scene.bounds.minY * camera.scale;
+  return {
+    tx: minTx <= maxTx ? Math.max(minTx, Math.min(maxTx, camera.tx)) : camera.tx,
+    ty: minTy <= maxTy ? Math.max(minTy, Math.min(maxTy, camera.ty)) : camera.ty,
+    scale: camera.scale
+  };
+}
+function zoomAboutPoint(camera, screenPoint, wheelDeltaPx, bounds) {
+  return zoomToScaleAboutPoint(camera, screenPoint, camera.scale * Math.exp(-0.0015 * wheelDeltaPx), bounds);
 }
 function centerCameraOnPoint(worldPoint, scale, viewport) {
   const topInset = viewport.topInset ?? 0;
@@ -3200,6 +3250,35 @@ function element(className, text = "") {
   el.textContent = text;
   return el;
 }
+function span(className, text = "") {
+  const el = document.createElement("span");
+  el.className = className;
+  el.textContent = text;
+  return el;
+}
+function button(className, text = "") {
+  const el = document.createElement("button");
+  el.type = "button";
+  el.className = className;
+  el.textContent = text;
+  return el;
+}
+function textList(className, items) {
+  const list = document.createElement("ul");
+  list.className = className;
+  for (const text of items) {
+    const li = document.createElement("li");
+    li.textContent = text;
+    list.append(li);
+  }
+  return list;
+}
+function place(el, rect, height) {
+  el.style.left = `${rect.x}px`;
+  el.style.top = `${rect.y}px`;
+  el.style.width = `${rect.w}px`;
+  el.style[height] = `${rect.h}px`;
+}
 function eyebrow(node) {
   if (node.standby)
     return "STANDBY";
@@ -3528,9 +3607,7 @@ function paintWorld(params) {
     svgLayer.setCurrentTime(svgLayer.getCurrentTime());
   for (const pn of scene.nodes) {
     const n = pn.node;
-    const btn = document.createElement("button");
-    btn.type = "button";
-    btn.className = "wv-node";
+    const btn = button("wv-node");
     btn.setAttribute("data-wv-node", n.id);
     btn.setAttribute("data-diagram-node", n.id);
     btn.setAttribute("data-kind", n.kind);
@@ -3571,10 +3648,7 @@ function paintWorld(params) {
         btn.setAttribute(k, v);
       }
     }
-    btn.style.left = `${pn.rect.x}px`;
-    btn.style.top = `${pn.rect.y}px`;
-    btn.style.width = `${pn.rect.w}px`;
-    btn.style.height = `${pn.rect.h}px`;
+    place(btn, pn.rect, "height");
     const liveNode = live?.nodes?.[n.id];
     const art = artworkSize(n);
     if (n.presentation)
@@ -3643,8 +3717,7 @@ function paintWorld(params) {
     }
     btn.append(head);
     if (liveNode?.status) {
-      const dot = document.createElement("span");
-      dot.className = "wv-live-dot";
+      const dot = span("wv-live-dot");
       dot.setAttribute("data-live-status", liveNode.status);
       dot.setAttribute("aria-label", `Status: ${liveNode.status}`);
       btn.appendChild(dot);
@@ -3659,20 +3732,8 @@ function paintWorld(params) {
     const box = element("wv-guard-box");
     box.setAttribute("role", "button");
     box.setAttribute("tabindex", "0");
-    box.style.left = `${g.rect.x}px`;
-    box.style.top = `${g.rect.y}px`;
-    box.style.width = `${g.rect.w}px`;
-    box.style.minHeight = `${g.rect.h}px`;
-    const title = element("wv-guard-title", `${g.label} (${g.items.length})`);
-    box.appendChild(title);
-    const ul = document.createElement("ul");
-    ul.className = "wv-guard-list";
-    for (const item of g.items) {
-      const li = document.createElement("li");
-      li.textContent = item;
-      ul.appendChild(li);
-    }
-    box.appendChild(ul);
+    place(box, g.rect, "minHeight");
+    box.append(element("wv-guard-title", `${g.label} (${g.items.length})`), textList("wv-guard-list", g.items));
     const hostPlaced = scene.nodes.find((n) => n.id === g.hostNodeId);
     if (hostPlaced) {
       box.addEventListener("click", (e) => {
@@ -3683,15 +3744,10 @@ function paintWorld(params) {
     nodesLayer.appendChild(box);
   }
   for (const ps of scene.strips) {
-    const el = document.createElement("button");
-    el.type = "button";
-    el.className = "wv-world-strip";
+    const el = button("wv-world-strip");
     el.setAttribute("data-kind", ps.strip.kind);
     el.setAttribute("data-wv-strip", ps.id);
-    el.style.left = `${ps.rect.x}px`;
-    el.style.top = `${ps.rect.y}px`;
-    el.style.width = `${ps.rect.w}px`;
-    el.style.minHeight = `${ps.rect.h}px`;
+    place(el, ps.rect, "minHeight");
     el.append(element("wv-node-eyebrow", ps.strip.cadence || ps.strip.kind), element("wv-world-strip-label", ps.strip.label));
     el.addEventListener("click", (e) => {
       e.stopPropagation();
@@ -3710,24 +3766,14 @@ function renderToolbar(p) {
     nav.setAttribute("aria-label", "Workflow navigation");
     nav.appendChild(icon("M5 3.5h6a2.25 2.25 0 0 1 0 4.5H4.5a2.25 2.25 0 0 0 0 4.5H13m-2-2 2 2-2 2M5 3.5a1.5 1.5 0 1 1-3 0 1.5 1.5 0 1 1 3 0"));
     stack.forEach((crumb, idx) => {
-      if (idx > 0) {
-        const sep = document.createElement("span");
-        sep.className = "wv-crumb-sep";
-        sep.textContent = "/";
-        nav.appendChild(sep);
-      }
+      if (idx > 0)
+        nav.append(span("wv-crumb-sep", "/"));
       if (idx < stack.length - 1) {
-        const btn = document.createElement("button");
-        btn.type = "button";
-        btn.className = "wv-crumb-btn";
-        btn.textContent = crumb.label;
+        const btn = button("wv-crumb-btn", crumb.label);
         btn.addEventListener("click", () => p.onCrumbClick(idx));
         nav.appendChild(btn);
       } else {
-        const cur = document.createElement("span");
-        cur.className = "wv-crumb-current";
-        cur.textContent = crumb.label;
-        nav.appendChild(cur);
+        nav.append(span("wv-crumb-current", crumb.label));
       }
     });
     left.appendChild(nav);
@@ -3735,33 +3781,22 @@ function renderToolbar(p) {
   if (doc.status || doc.cadence) {
     const meta = element("wv-doc-meta");
     if (doc.status) {
-      const pill = document.createElement("span");
-      pill.className = "wv-status-pill";
+      const pill = span("wv-status-pill");
       pill.setAttribute("data-state", doc.status.state);
-      const dot = document.createElement("span");
-      dot.className = "wv-status-dot";
-      pill.appendChild(dot);
-      pill.appendChild(document.createTextNode(doc.status.label));
+      pill.append(span("wv-status-dot"), doc.status.label);
       meta.appendChild(pill);
     }
-    if (doc.cadence) {
-      const cad = document.createElement("span");
-      cad.className = "wv-cadence-text";
-      cad.textContent = doc.cadence;
-      meta.appendChild(cad);
-    }
+    if (doc.cadence)
+      meta.append(span("wv-cadence-text", doc.cadence));
     left.appendChild(meta);
   }
   if (doc.tabs && doc.tabs.length > 1) {
     const tabs = element("wv-tabs");
     tabs.setAttribute("role", "tablist");
     for (const tab of doc.tabs) {
-      const btn = document.createElement("button");
-      btn.type = "button";
-      btn.className = "wv-tab-btn";
+      const btn = button("wv-tab-btn", tab.label);
       btn.setAttribute("role", "tab");
       btn.setAttribute("aria-selected", tab.view_id === scene.view.id ? "true" : "false");
-      btn.textContent = tab.label;
       btn.addEventListener("click", () => p.onTabClick(tab.view_id));
       tabs.appendChild(btn);
     }
@@ -3769,9 +3804,7 @@ function renderToolbar(p) {
   }
   const right = element("wv-toolbar-right");
   const tool = (label, action, path, alwaysIcon = false) => {
-    const btn = document.createElement("button");
-    btn.type = "button";
-    btn.className = "wv-btn";
+    const btn = button("wv-btn");
     btn.addEventListener("click", action);
     if (path && (alwaysIcon || scene.sizeClass === "compact")) {
       btn.setAttribute("aria-label", label);
@@ -3782,13 +3815,13 @@ function renderToolbar(p) {
     return btn;
   };
   const zoomGroup = element("wv-btn-group");
-  const zRead = tool(`${Math.round(p.camera.scale * 100)}%`, p.onFit);
+  const zRead = tool(`${Math.round(p.camera.scale * 100)}%`, p.onResetZoom);
   zRead.classList.add("wv-zoom-readout");
   zRead.setAttribute("data-wv-zoom-readout", "");
-  zRead.setAttribute("aria-label", "Reset zoom to fit");
+  zRead.title = "Reset zoom to 100%";
+  zRead.setAttribute("aria-label", zRead.title);
   zoomGroup.append(tool("Zoom out", p.onZoomOut, "M2.5 8h11", true), zRead, tool("Zoom in", p.onZoomIn, "M2.5 8h11M8 2.5v11", true));
-  const fit = tool("Fit", p.onFit, "M2.5 6V2.5H6m4 0h3.5V6m0 4v3.5H10m-4 0H2.5V10", true);
-  fit.title = "Fit to canvas";
+  const fit = tool("Fit to canvas", p.onFit, "M2.5 6V2.5H6m4 0h3.5V6m0 4v3.5H10m-4 0H2.5V10", true);
   right.append(zoomGroup, fit);
   const toggle = (button, pressed) => {
     button.setAttribute("aria-pressed", String(pressed));
@@ -3821,28 +3854,20 @@ function renderBottomRail(params) {
     const lbl = document.createElement("strong");
     lbl.textContent = st.label;
     bar.appendChild(lbl);
-    if (st.cadence) {
-      const cad = document.createElement("span");
-      cad.className = "wv-cadence-text";
-      cad.textContent = st.cadence;
-      bar.appendChild(cad);
-    }
+    if (st.cadence)
+      bar.append(span("wv-cadence-text", st.cadence));
     container.appendChild(bar);
   }
   for (const st of safetyStrips) {
     const rail = element("wv-safety-rail");
     rail.setAttribute("data-wv-safety-rail", st.id);
-    const title = document.createElement("span");
-    title.className = "wv-safety-title";
+    const title = span("wv-safety-title");
     title.append(icon("M8 1.5 13.5 4v4c0 3-2.5 5-5.5 6.5C5 13 2.5 11 2.5 8V4L8 1.5ZM5.5 8l1.75 1.75L10.5 6.5"), st.label);
     rail.appendChild(title);
     for (const item of st.items ?? []) {
-      const chip = document.createElement("button");
-      chip.type = "button";
-      chip.className = "wv-safety-chip";
+      const chip = button("wv-safety-chip", item.label);
       chip.setAttribute("data-wv-safety-item", item.id);
       chip.setAttribute("aria-pressed", activeSafetyItemId === item.id ? "true" : "false");
-      chip.textContent = item.label;
       chip.addEventListener("click", () => onSafetyItemClick(st, item));
       rail.appendChild(chip);
     }
@@ -3861,13 +3886,10 @@ function renderBottomRail(params) {
     if (showLegend) {
       const leg = element("wv-legend");
       const addItem = (kind, label) => {
-        const it = document.createElement("span");
-        it.className = "wv-legend-item";
-        const sw = document.createElement("span");
-        sw.className = "wv-legend-swatch";
+        const it = span("wv-legend-item");
+        const sw = span("wv-legend-swatch");
         sw.setAttribute("data-kind", kind);
-        it.appendChild(sw);
-        it.appendChild(document.createTextNode(label));
+        it.append(sw, label);
         leg.appendChild(it);
       };
       if (hasTrigger)
@@ -3907,9 +3929,7 @@ function renderInspector(container, payload, options, onClose) {
     meta.append(element("wv-badge", badge));
   if (meta.childElementCount)
     headLeft.append(meta);
-  const closeBtn = document.createElement("button");
-  closeBtn.type = "button";
-  closeBtn.className = "wv-inspector-close";
+  const closeBtn = button("wv-inspector-close");
   closeBtn.setAttribute("aria-label", "Close details");
   closeBtn.appendChild(icon("M4 4l8 8M12 4l-8 8"));
   closeBtn.addEventListener("click", onClose);
@@ -3959,16 +3979,8 @@ function renderDetails(container, summary, detail, options, node, safetyItem) {
     }
   }
   const list = (heading, items) => {
-    if (!items?.length)
-      return;
-    const ul = document.createElement("ul");
-    ul.className = "wv-inspector-list";
-    for (const text of items) {
-      const li = document.createElement("li");
-      li.textContent = text;
-      ul.append(li);
-    }
-    section(heading).append(ul);
+    if (items?.length)
+      section(heading).append(textList("wv-inspector-list", items));
   };
   list("How It Runs", detail?.bullets);
   list("Rules Evaluated", detail?.rules?.map((r) => r.binds ? `${r.label} (${r.binds})` : r.label));
@@ -3985,10 +3997,7 @@ function renderDetails(container, summary, detail, options, node, safetyItem) {
         group.append(element("wv-preview-source", text));
         continue;
       }
-      const btn = document.createElement("button");
-      btn.type = "button";
-      btn.className = "wv-preview-ref";
-      btn.textContent = text;
+      const btn = button("wv-preview-ref", text);
       btn.onclick = () => options.onOpenRef({ ref, nodeId: node?.id });
       group.append(btn);
     }
@@ -4196,7 +4205,6 @@ function attachPreview(viewport, scene, navigate, id, options, getLive, prepare,
 // src/dom/gestures.ts
 function attachGestures(opts) {
   const { viewport, stage } = opts;
-  let guardedActive = opts.mode === "full";
   let settleTimer = null;
   const markGesturing = () => {
     stage.setAttribute("data-gesturing", "true");
@@ -4207,34 +4215,53 @@ function attachGestures(opts) {
       settleTimer = null;
     }, 120);
   };
-  const syncGuardedAttr = () => {
-    if (opts.mode === "guarded") {
-      viewport.setAttribute("data-guarded", "true");
-      viewport.setAttribute("data-active", guardedActive ? "true" : "false");
-    } else {
-      viewport.removeAttribute("data-guarded");
-      viewport.removeAttribute("data-active");
-    }
-  };
-  syncGuardedAttr();
-  const isInteractive = () => opts.mode === "full" || opts.mode === "guarded" && guardedActive;
+  const normDelta = (v, mode) => mode === 1 ? v * 16 : mode === 2 ? v * 400 : v;
   const onWheel = (e) => {
     if (opts.mode === "static")
       return;
-    if (opts.mode === "guarded" && !guardedActive && !e.ctrlKey && !e.metaKey) {
+    const rect = viewport.getBoundingClientRect();
+    const dx = normDelta(e.deltaX, e.deltaMode);
+    const dy = normDelta(e.deltaY, e.deltaMode);
+    if (e.ctrlKey || e.metaKey) {
+      e.preventDefault();
+      const pt = { x: e.clientX - rect.left, y: e.clientY - rect.top };
+      markGesturing();
+      opts.onCameraChange(zoomAboutPoint(opts.getCamera(), pt, dy, opts.getBounds()));
       return;
     }
-    e.preventDefault();
-    const rect = viewport.getBoundingClientRect();
-    const pt = { x: e.clientX - rect.left, y: e.clientY - rect.top };
-    let dy = e.deltaY;
-    if (e.deltaMode === 1)
-      dy *= 16;
-    else if (e.deltaMode === 2)
-      dy *= 400;
-    const next = zoomAboutPoint(opts.getCamera(), pt, dy, opts.getBounds());
-    markGesturing();
-    opts.onCameraChange(next);
+    const scene = opts.getScene();
+    const horizontalIntent = e.shiftKey || Math.abs(dx) > 0 && Math.abs(dx) >= Math.abs(dy) * 0.5;
+    if (horizontalIntent && scene) {
+      const panX = e.shiftKey && dx === 0 ? dy : dx;
+      const panY = e.shiftKey ? 0 : dy;
+      const cur = opts.getCamera();
+      const next = clampCameraPan({ tx: cur.tx - panX, ty: cur.ty - panY, scale: cur.scale }, scene, rect);
+      if (Math.abs(next.tx - cur.tx) > 0.25 || Math.abs(next.ty - cur.ty) > 0.25) {
+        e.preventDefault();
+        markGesturing();
+        opts.onCameraChange(next);
+      }
+      return;
+    }
+    if (opts.mode === "full" && opts.wheelMode === "zoom") {
+      e.preventDefault();
+      const pt = { x: e.clientX - rect.left, y: e.clientY - rect.top };
+      markGesturing();
+      opts.onCameraChange(zoomAboutPoint(opts.getCamera(), pt, dy, opts.getBounds()));
+      return;
+    }
+    if (scene && scene.bounds.height * opts.getCamera().scale > rect.height - 24) {
+      const cur = opts.getCamera();
+      const pad = 24;
+      const minTy = rect.height - pad - scene.bounds.maxY * cur.scale;
+      const maxTy = pad - scene.bounds.minY * cur.scale;
+      const nextTy = Math.max(minTy, Math.min(maxTy, cur.ty - dy));
+      if (Math.abs(nextTy - cur.ty) > 0.25) {
+        e.preventDefault();
+        markGesturing();
+        opts.onCameraChange({ tx: cur.tx, ty: nextTy, scale: cur.scale });
+      }
+    }
   };
   const activePointers = new Map;
   let dragStart = null;
@@ -4248,14 +4275,42 @@ function attachGestures(opts) {
     }
     longPressNodeId = null;
   };
+  const resetPointers = () => {
+    clearLongPress();
+    activePointers.clear();
+    dragStart = null;
+    pinchStart = null;
+    viewport.removeAttribute("data-dragging");
+  };
+  const clearSelection = () => {
+    const sel = typeof window !== "undefined" ? window.getSelection?.() : null;
+    if (sel && !sel.isCollapsed)
+      sel.removeAllRanges();
+  };
+  const onSelectStart = (e) => {
+    const target = e.target;
+    const el = target instanceof Element ? target : target.parentElement;
+    if (!el?.closest(".wv-preview, .wv-inspector"))
+      e.preventDefault();
+  };
+  const onDragStart = (e) => {
+    e.preventDefault();
+  };
   const onPointerDown = (e) => {
     if (opts.mode === "static")
       return;
     if (e.pointerType === "mouse" && e.button !== 0)
       return;
     const target = e.target;
-    if (target?.closest(".wv-preview, .wv-inspector, .wv-example-bar, .wv-guard-badge"))
+    if (target?.closest(".wv-preview, .wv-inspector, .wv-example-bar"))
       return;
+    if (e.pointerType === "mouse") {
+      e.preventDefault();
+      for (const [id, p] of activePointers) {
+        if (p.type === "mouse")
+          activePointers.delete(id);
+      }
+    }
     const nodeEl = target?.closest("[data-wv-node]");
     if (nodeEl && opts.onLongPress) {
       const nId = nodeEl.getAttribute("data-wv-node");
@@ -4268,20 +4323,9 @@ function attachGestures(opts) {
         }, 520);
       }
     }
-    if (opts.mode === "guarded" && !guardedActive) {
-      if (e.pointerType === "mouse") {
-        guardedActive = true;
-        syncGuardedAttr();
-      } else if (activePointers.size === 0) {
-        activePointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
-        return;
-      }
-    }
-    activePointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+    activePointers.set(e.pointerId, { x: e.clientX, y: e.clientY, type: e.pointerType });
     if (activePointers.size === 2) {
       clearLongPress();
-      guardedActive = true;
-      syncGuardedAttr();
       const [p1, p2] = Array.from(activePointers.values());
       const rect = viewport.getBoundingClientRect();
       pinchStart = {
@@ -4293,15 +4337,19 @@ function attachGestures(opts) {
       dragStart = null;
       return;
     }
-    if (activePointers.size === 1 && isInteractive()) {
+    if (activePointers.size === 1) {
       const cam = opts.getCamera();
-      dragStart = { x: e.clientX, y: e.clientY, tx: cam.tx, ty: cam.ty, moved: false };
+      dragStart = { id: e.pointerId, x: e.clientX, y: e.clientY, tx: cam.tx, ty: cam.ty, moved: false };
     }
   };
   const onPointerMove = (e) => {
     if (!activePointers.has(e.pointerId))
       return;
-    activePointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+    if (e.pointerType === "mouse" && (e.buttons & 1) === 0) {
+      resetPointers();
+      return;
+    }
+    activePointers.set(e.pointerId, { x: e.clientX, y: e.clientY, type: e.pointerType });
     if (activePointers.size === 2 && pinchStart) {
       e.preventDefault();
       const [p1, p2] = Array.from(activePointers.values());
@@ -4309,16 +4357,17 @@ function attachGestures(opts) {
       const dist = Math.max(10, Math.hypot(p2.x - p1.x, p2.y - p1.y));
       const midX = (p1.x + p2.x) / 2 - rect.left;
       const midY = (p1.y + p2.y) / 2 - rect.top;
-      const scaleFactor = dist / pinchStart.dist;
-      const nextScale = clampScale(pinchStart.cam.scale * scaleFactor, opts.getBounds());
+      const nextScale = clampScale(pinchStart.cam.scale * (dist / pinchStart.dist), opts.getBounds());
       const ratio = nextScale / pinchStart.cam.scale;
-      const tx = midX - (pinchStart.midX - pinchStart.cam.tx) * ratio;
-      const ty = midY - (pinchStart.midY - pinchStart.cam.ty) * ratio;
       markGesturing();
-      opts.onCameraChange({ tx, ty, scale: nextScale });
+      opts.onCameraChange({
+        tx: midX - (pinchStart.midX - pinchStart.cam.tx) * ratio,
+        ty: midY - (pinchStart.midY - pinchStart.cam.ty) * ratio,
+        scale: nextScale
+      });
       return;
     }
-    if (dragStart && activePointers.size === 1 && isInteractive()) {
+    if (dragStart && dragStart.id === e.pointerId && activePointers.size === 1) {
       const dx = e.clientX - dragStart.x;
       const dy = e.clientY - dragStart.y;
       if (!dragStart.moved && Math.hypot(dx, dy) < 4)
@@ -4326,6 +4375,8 @@ function attachGestures(opts) {
       if (!dragStart.moved) {
         dragStart.moved = true;
         clearLongPress();
+        clearSelection();
+        opts.onDragStart?.();
         viewport.setAttribute("data-dragging", "true");
         try {
           viewport.setPointerCapture(e.pointerId);
@@ -4333,11 +4384,9 @@ function attachGestures(opts) {
       }
       e.preventDefault();
       markGesturing();
-      opts.onCameraChange({
-        tx: dragStart.tx + dx,
-        ty: dragStart.ty + dy,
-        scale: opts.getCamera().scale
-      });
+      const next = { tx: dragStart.tx + dx, ty: dragStart.ty + dy, scale: opts.getCamera().scale };
+      const scene = opts.getScene();
+      opts.onCameraChange(scene ? clampCameraPan(next, scene, viewport.getBoundingClientRect()) : next);
     }
   };
   const onPointerUp = (e) => {
@@ -4345,11 +4394,12 @@ function attachGestures(opts) {
     activePointers.delete(e.pointerId);
     if (activePointers.size < 2)
       pinchStart = null;
-    if (dragStart) {
+    if (dragStart && dragStart.id === e.pointerId) {
       const wasDrag = dragStart.moved;
       dragStart = null;
       viewport.removeAttribute("data-dragging");
       if (wasDrag) {
+        clearSelection();
         const suppress = (ce) => {
           ce.stopPropagation();
           ce.preventDefault();
@@ -4365,19 +4415,11 @@ function attachGestures(opts) {
     const target = e.target;
     if (target?.closest("[data-wv-node], .wv-preview, .wv-inspector, .wv-example-bar, button"))
       return;
-    opts.onFit();
+    opts.onResetZoom();
   };
   const onGestureStart = (e) => {
     if (opts.mode !== "static")
       e.preventDefault();
-  };
-  const onDocPointerDown = (e) => {
-    if (opts.mode === "guarded" && guardedActive) {
-      if (!viewport.contains(e.target)) {
-        guardedActive = false;
-        syncGuardedAttr();
-      }
-    }
   };
   const onKeyDown = (e) => {
     if (opts.mode === "static")
@@ -4388,31 +4430,21 @@ function attachGestures(opts) {
     if (active && (active.tagName === "INPUT" || active.tagName === "TEXTAREA"))
       return;
     if (e.key === "Escape") {
-      if (opts.mode === "guarded" && guardedActive && !opts.getSelectedId()) {
-        guardedActive = false;
-        syncGuardedAttr();
-        return;
-      }
       opts.onEscape();
       return;
     }
-    if (e.key === "+" || e.key === "=") {
+    if (e.key === "+" || e.key === "=" || e.key === "-") {
       e.preventDefault();
       const rect = viewport.getBoundingClientRect();
-      const next = zoomAboutPoint(opts.getCamera(), { x: rect.width / 2, y: rect.height / 2 }, -120, opts.getBounds());
-      opts.onCameraChange(next);
-      return;
-    }
-    if (e.key === "-") {
-      e.preventDefault();
-      const rect = viewport.getBoundingClientRect();
-      const next = zoomAboutPoint(opts.getCamera(), { x: rect.width / 2, y: rect.height / 2 }, 120, opts.getBounds());
-      opts.onCameraChange(next);
+      const bounds = opts.getBounds();
+      const cam = opts.getCamera();
+      const nextScale = stepZoomScale(cam.scale, e.key === "-" ? -1 : 1, bounds);
+      opts.onCameraChange(zoomToScaleAboutPoint(cam, { x: rect.width / 2, y: rect.height / 2 }, nextScale, bounds));
       return;
     }
     if (e.key === "0") {
       e.preventDefault();
-      opts.onFit();
+      opts.onResetZoom();
       return;
     }
     if (e.key === "i" || e.key === "I") {
@@ -4464,8 +4496,7 @@ function attachGestures(opts) {
           const dot = dx * dirX + dy * dirY;
           if (dot <= 8)
             continue;
-          const perp = Math.abs(dx * dirY - dy * dirX);
-          const score = dot + perp * 2.2;
+          const score = dot + Math.abs(dx * dirY - dy * dirX) * 2.2;
           if (score < bestScore) {
             bestScore = score;
             bestId = cand.id;
@@ -4473,42 +4504,40 @@ function attachGestures(opts) {
         }
         return bestId;
       };
-      const connectedNodes = scene.nodes.filter((n) => connectedIds.has(n.id));
-      const nextId = pickBest(connectedNodes) ?? pickBest(scene.nodes);
+      const nextId = pickBest(scene.nodes.filter((n) => connectedIds.has(n.id))) ?? pickBest(scene.nodes);
       if (nextId)
         opts.onSelect(nextId);
     }
   };
   viewport.addEventListener("wheel", onWheel, { passive: false });
   viewport.addEventListener("pointerdown", onPointerDown);
+  viewport.addEventListener("selectstart", onSelectStart);
+  viewport.addEventListener("dragstart", onDragStart);
+  viewport.addEventListener("lostpointercapture", resetPointers);
   window.addEventListener("pointermove", onPointerMove, { passive: false });
   window.addEventListener("pointerup", onPointerUp);
-  window.addEventListener("pointercancel", onPointerUp);
+  window.addEventListener("pointercancel", resetPointers);
+  window.addEventListener("blur", resetPointers);
   viewport.addEventListener("dblclick", onDoubleClick);
   viewport.addEventListener("gesturestart", onGestureStart);
   viewport.addEventListener("keydown", onKeyDown);
-  document.addEventListener("pointerdown", onDocPointerDown);
   return {
-    setGuardedActive(active) {
-      guardedActive = active;
-      syncGuardedAttr();
-    },
-    isGuardedActive() {
-      return guardedActive;
-    },
     destroy() {
-      clearLongPress();
+      resetPointers();
       if (settleTimer !== null)
         window.clearTimeout(settleTimer);
       viewport.removeEventListener("wheel", onWheel);
       viewport.removeEventListener("pointerdown", onPointerDown);
+      viewport.removeEventListener("selectstart", onSelectStart);
+      viewport.removeEventListener("dragstart", onDragStart);
+      viewport.removeEventListener("lostpointercapture", resetPointers);
       window.removeEventListener("pointermove", onPointerMove);
       window.removeEventListener("pointerup", onPointerUp);
-      window.removeEventListener("pointercancel", onPointerUp);
+      window.removeEventListener("pointercancel", resetPointers);
+      window.removeEventListener("blur", resetPointers);
       viewport.removeEventListener("dblclick", onDoubleClick);
       viewport.removeEventListener("gesturestart", onGestureStart);
       viewport.removeEventListener("keydown", onKeyDown);
-      document.removeEventListener("pointerdown", onDocPointerDown);
     }
   };
 }
@@ -4538,13 +4567,7 @@ function formatKpiValue(kpi, live) {
   return { text: "Unavailable", tag: "No live feed", statusClass: "" };
 }
 function createFallbackPanelSlot(ctx) {
-  let state = {
-    doc: ctx.doc,
-    view: ctx.view,
-    panel: ctx.panel,
-    live: ctx.live,
-    selectedNodeId: ctx.selectedNodeId
-  };
+  let state = ctx;
   let activeConfirmId = null;
   let activeKpiId = null;
   let activeTabId = ctx.panel.tabs?.[0]?.id ?? null;
@@ -4552,38 +4575,26 @@ function createFallbackPanelSlot(ctx) {
     const { container } = ctx;
     container.textContent = "";
     const { panel, live, selectedNodeId } = state;
-    const head = document.createElement("div");
-    head.className = "wv-panel-header";
-    const titleWrap = document.createElement("div");
-    titleWrap.className = "wv-panel-title-wrap";
-    const eyebrow = document.createElement("span");
-    eyebrow.className = "wv-panel-eyebrow";
-    eyebrow.textContent = `Panel · ${panel.entity_ref}`;
+    const head = element("wv-panel-header");
+    const titleWrap = element("wv-panel-title-wrap");
+    const eyebrow = span("wv-panel-eyebrow", `Panel · ${panel.entity_ref}`);
     titleWrap.appendChild(eyebrow);
     if (panel.rule_scope) {
-      const scopeBadge = document.createElement("span");
-      scopeBadge.className = "wv-badge";
-      scopeBadge.textContent = `Rules: ${panel.rule_scope}`;
+      const scopeBadge = span("wv-badge", `Rules: ${panel.rule_scope}`);
       titleWrap.appendChild(scopeBadge);
     }
     if (live?.trust) {
-      const trust = document.createElement("span");
-      trust.className = "wv-badge";
-      trust.textContent = `Sync: ${live.trust.state}`;
+      const trust = span("wv-badge", `Sync: ${live.trust.state}`);
       titleWrap.appendChild(trust);
     }
     head.appendChild(titleWrap);
     if (panel.tabs && panel.tabs.length > 0) {
-      const tabs = document.createElement("div");
-      tabs.className = "wv-tabs";
+      const tabs = element("wv-tabs");
       tabs.setAttribute("role", "tablist");
       for (const tab of panel.tabs) {
-        const btn = document.createElement("button");
-        btn.type = "button";
-        btn.className = "wv-tab-btn";
+        const btn = button("wv-tab-btn", tab.label);
         btn.setAttribute("role", "tab");
         btn.setAttribute("aria-selected", tab.id === activeTabId ? "true" : "false");
-        btn.textContent = tab.label;
         btn.addEventListener("click", () => {
           activeTabId = tab.id;
           render();
@@ -4593,29 +4604,18 @@ function createFallbackPanelSlot(ctx) {
       head.appendChild(tabs);
     }
     container.appendChild(head);
-    const grid = document.createElement("div");
-    grid.className = "wv-kpi-grid";
+    const grid = element("wv-kpi-grid");
     grid.setAttribute("data-wv-kpi-grid", "");
     for (const kpi of panel.kpis) {
-      const card = document.createElement("button");
-      card.type = "button";
-      card.className = "wv-kpi-card";
+      const card = button("wv-kpi-card");
       card.setAttribute("data-wv-kpi", kpi.id);
       const isLinked = activeKpiId === kpi.id || !!selectedNodeId && !!kpi.targets && kpi.targets.includes(selectedNodeId);
       card.setAttribute("aria-pressed", String(kpi.id === activeKpiId));
       if (isLinked)
         card.setAttribute("data-linked", "true");
-      const lbl = document.createElement("div");
-      lbl.className = "wv-kpi-label";
-      lbl.textContent = kpi.label;
-      card.appendChild(lbl);
       const formatted = formatKpiValue(kpi, live);
-      const val = document.createElement("div");
-      val.className = "wv-kpi-value";
-      val.textContent = formatted.text;
-      card.appendChild(val);
-      const meta = document.createElement("div");
-      meta.className = "wv-kpi-meta";
+      card.append(element("wv-kpi-label", kpi.label), element("wv-kpi-value", formatted.text));
+      const meta = element("wv-kpi-meta");
       const leftMeta = document.createElement("span");
       const rangeParts = [];
       if (kpi.window)
@@ -4625,11 +4625,7 @@ function createFallbackPanelSlot(ctx) {
       if (kpi.ceiling !== undefined)
         rangeParts.push(`max ${kpi.ceiling}`);
       leftMeta.textContent = rangeParts.join(" · ") || kpi.unit;
-      const rightMeta = document.createElement("span");
-      rightMeta.className = formatted.statusClass;
-      rightMeta.textContent = formatted.tag;
-      meta.appendChild(leftMeta);
-      meta.appendChild(rightMeta);
+      meta.append(leftMeta, span(formatted.statusClass, formatted.tag));
       card.appendChild(meta);
       const targets = kpi.targets ?? [];
       card.addEventListener("mouseenter", () => {
@@ -4656,25 +4652,16 @@ function createFallbackPanelSlot(ctx) {
     const hasControls = panel.controls && panel.controls.length > 0;
     const hasLimits = panel.limits && panel.limits.length > 0;
     if (hasControls || hasLimits) {
-      const sectionRow = document.createElement("div");
-      sectionRow.className = "wv-panel-section-row";
+      const sectionRow = element("wv-panel-section-row");
       if (hasControls && panel.controls) {
-        const block = document.createElement("div");
-        block.className = "wv-panel-block";
-        const title = document.createElement("div");
-        title.className = "wv-panel-block-title";
-        title.textContent = "Localized Controls";
+        const block = element("wv-panel-block");
+        const title = element("wv-panel-block-title", "Localized Controls");
         block.appendChild(title);
-        const list = document.createElement("div");
-        list.className = "wv-controls-list";
+        const list = element("wv-controls-list");
         for (const ctrl of panel.controls) {
-          const row = document.createElement("div");
-          row.className = "wv-control-row";
+          const row = element("wv-control-row");
           row.setAttribute("data-wv-control", ctrl.id);
-          const btn = document.createElement("button");
-          btn.type = "button";
-          btn.className = ctrl.kind === "stop-resume" ? "wv-btn wv-btn-danger" : "wv-btn";
-          btn.textContent = ctrl.label;
+          const btn = button(ctrl.kind === "stop-resume" ? "wv-btn wv-btn-danger" : "wv-btn", ctrl.label);
           btn.setAttribute("aria-expanded", String(activeConfirmId === ctrl.id));
           btn.addEventListener("mouseenter", () => {
             if (ctrl.targets?.length)
@@ -4690,17 +4677,10 @@ function createFallbackPanelSlot(ctx) {
           });
           row.appendChild(btn);
           if (activeConfirmId === ctrl.id) {
-            const confirmBox = document.createElement("div");
-            confirmBox.className = "wv-confirm-box";
-            const promptEl = document.createElement("div");
-            promptEl.textContent = ctrl.confirm_prompt;
-            confirmBox.appendChild(promptEl);
-            const actions = document.createElement("div");
-            actions.className = "wv-confirm-actions";
-            const yesBtn = document.createElement("button");
-            yesBtn.type = "button";
-            yesBtn.className = ctrl.kind === "stop-resume" ? "wv-btn wv-btn-danger" : "wv-btn wv-btn-primary";
-            yesBtn.textContent = "Confirm";
+            const confirmBox = element("wv-confirm-box");
+            confirmBox.append(element("", ctrl.confirm_prompt));
+            const actions = element("wv-confirm-actions");
+            const yesBtn = button(ctrl.kind === "stop-resume" ? "wv-btn wv-btn-danger" : "wv-btn wv-btn-primary", "Confirm");
             yesBtn.addEventListener("click", () => {
               activeConfirmId = null;
               ctx.onAction({
@@ -4711,16 +4691,12 @@ function createFallbackPanelSlot(ctx) {
               });
               render();
             });
-            const cancelBtn = document.createElement("button");
-            cancelBtn.type = "button";
-            cancelBtn.className = "wv-btn";
-            cancelBtn.textContent = "Cancel";
+            const cancelBtn = button("wv-btn", "Cancel");
             cancelBtn.addEventListener("click", () => {
               activeConfirmId = null;
               render();
             });
-            actions.appendChild(yesBtn);
-            actions.appendChild(cancelBtn);
+            actions.append(yesBtn, cancelBtn);
             confirmBox.appendChild(actions);
             row.appendChild(confirmBox);
           }
@@ -4730,11 +4706,8 @@ function createFallbackPanelSlot(ctx) {
         sectionRow.appendChild(block);
       }
       if (hasLimits && panel.limits) {
-        const block = document.createElement("div");
-        block.className = "wv-panel-block";
-        const title = document.createElement("div");
-        title.className = "wv-panel-block-title";
-        title.textContent = "Guardrail Limits";
+        const block = element("wv-panel-block");
+        const title = element("wv-panel-block-title", "Guardrail Limits");
         block.appendChild(title);
         const table = document.createElement("table");
         table.className = "wv-limits-table";
@@ -4777,8 +4750,7 @@ function createFallbackPanelSlot(ctx) {
   };
 }
 function createSplitDivider(splitContainer, canvasPane, initialRatio, onResize) {
-  const divider = document.createElement("div");
-  divider.className = "wv-split-divider";
+  const divider = element("wv-split-divider");
   divider.setAttribute("role", "separator");
   divider.setAttribute("aria-orientation", "horizontal");
   divider.setAttribute("aria-label", "Resize workflow and panel split");
@@ -4910,14 +4882,6 @@ function mountWorkflowViewer(container, options) {
   inspectorEl.style.display = "none";
   inspectorEl.addEventListener("wheel", (e) => e.stopPropagation(), { passive: true });
   viewportEl.appendChild(inspectorEl);
-  let guardBadgeEl = null;
-  if (interaction === "guarded") {
-    guardBadgeEl = document.createElement("button");
-    guardBadgeEl.type = "button";
-    guardBadgeEl.className = "wv-guard-badge";
-    guardBadgeEl.textContent = "Explore canvas";
-    viewportEl.appendChild(guardBadgeEl);
-  }
   canvasPane.appendChild(viewportEl);
   const bottomRailEl = element("wv-bottom-rail");
   canvasPane.appendChild(bottomRailEl);
@@ -4959,13 +4923,31 @@ function mountWorkflowViewer(container, options) {
       readout.textContent = `${Math.round(camera.scale * 100)}%`;
     options.onCameraChange?.({ ...camera });
   };
+  const viewportBox = () => {
+    const rect = viewportEl.getBoundingClientRect();
+    return { width: rect.width || container.clientWidth || 960, height: rect.height || container.clientHeight || 520 };
+  };
+  const resizeCamera = () => {
+    if (!scene)
+      return;
+    const box = viewportBox();
+    fitScale = computeCameraFit(scene, box, sizeClass).scale;
+    camera = scene.centerOrigin ? computeCameraAtScale(scene, box, sizeClass, camera.scale) : clampCameraPan(camera, scene, box);
+    applyCameraTransform();
+  };
+  const resetCamera100 = () => {
+    if (!scene)
+      return;
+    const box = viewportBox();
+    fitScale = computeCameraFit(scene, { ...box, topInset: 0, bottomInset: 0 }, sizeClass).scale;
+    camera = computeCameraAtScale(scene, { ...box, topInset: 0, bottomInset: 0 }, sizeClass, 1);
+    applyCameraTransform();
+  };
   const fitCamera = () => {
     if (!scene)
       return;
-    const rect = viewportEl.getBoundingClientRect();
-    const w = rect.width || container.clientWidth || 960;
-    const h = rect.height || container.clientHeight || 520;
-    const fitted = computeCameraFit(scene, { width: w, height: h, topInset: 0, bottomInset: 0 }, sizeClass);
+    const box = viewportBox();
+    const fitted = computeCameraFit(scene, { ...box, topInset: 0, bottomInset: 0 }, sizeClass);
     fitScale = fitted.scale;
     camera = fitted;
     applyCameraTransform();
@@ -5031,9 +5013,7 @@ function mountWorkflowViewer(container, options) {
     panelPane.style.display = "flex";
     if (!splitDivider) {
       const ratio = panel.default_canvas_ratio ?? (sizeClass === "compact" ? 0.58 : 0.56);
-      splitDivider = createSplitDivider(splitEl, canvasPane, ratio, () => {
-        fitCamera();
-      });
+      splitDivider = createSplitDivider(splitEl, canvasPane, ratio, resizeCamera);
       splitEl.appendChild(splitDivider.el);
       splitEl.appendChild(panelPane);
     }
@@ -5187,6 +5167,7 @@ function mountWorkflowViewer(container, options) {
         onZoomIn: () => controller.zoomBy(1.22),
         onZoomOut: () => controller.zoomBy(1 / 1.22),
         onFit: () => controller.fit(false),
+        onResetZoom: () => resetCamera100(),
         onToggleIntersections: () => {
           showIntersections = !showIntersections;
           rebuildScene(true);
@@ -5222,7 +5203,7 @@ function mountWorkflowViewer(container, options) {
       preview.restore(pinned);
     updateExampleBar();
   };
-  const rebuildScene = (shouldFit, focusNodeId) => {
+  const rebuildScene = (resetToDefault, focusNodeId, animateNav = false) => {
     const view = getActiveView();
     if (!activeDoc || !view)
       return;
@@ -5230,13 +5211,12 @@ function mountWorkflowViewer(container, options) {
     const width = container.clientWidth || 1024;
     sizeClass = computeSizeClass(width);
     root.setAttribute("data-size", sizeClass);
-    if (scene && scene.view !== view) {
-      for (const animation of stageEl.getAnimations?.() ?? []) {
-        if (animation instanceof CSSAnimation && animation.animationName === "wv-arrive") {
-          animation.currentTime = 0;
-          animation.play();
-        }
-      }
+    if (animateNav && scene && scene.view !== view) {
+      stageEl.classList.remove("wv-navigating");
+      stageEl.offsetWidth;
+      stageEl.classList.add("wv-navigating");
+    } else {
+      stageEl.classList.remove("wv-navigating");
     }
     scene = layoutView(view, {
       sizeClass,
@@ -5255,17 +5235,17 @@ function mountWorkflowViewer(container, options) {
     syncPanelSlot();
     repaintOverlays();
     if (focusNodeId) {
-      fitCamera();
+      resetCamera100();
       controller.centerOn(focusNodeId, false);
-    } else if (shouldFit) {
-      fitCamera();
+    } else if (resetToDefault) {
+      resetCamera100();
     } else {
-      applyCameraTransform();
+      resizeCamera();
     }
   };
   viewportEl.addEventListener("click", (e) => {
     const target = e.target;
-    if (target?.closest("[data-wv-node], .wv-guard-box, .wv-world-strip, .wv-inspector, .wv-example-bar, .wv-guard-badge")) {
+    if (target?.closest("[data-wv-node], .wv-guard-box, .wv-world-strip, .wv-inspector, .wv-example-bar")) {
       return;
     }
     if (inspectorPayload || selectedNodeId || tracedNodeId) {
@@ -5292,7 +5272,12 @@ function mountWorkflowViewer(container, options) {
       camera = next;
       applyCameraTransform();
     },
+    onDragStart: () => {
+      if (!preview.pinnedId())
+        preview.close();
+    },
     onFit: () => fitCamera(),
+    onResetZoom: () => resetCamera100(),
     onSelect: (nodeId) => controller.select(nodeId),
     onActivateNode: (nodeId) => {
       const pn = scene?.nodes.find((n) => n.id === nodeId);
@@ -5339,14 +5324,7 @@ function mountWorkflowViewer(container, options) {
       });
     } : undefined
   });
-  if (guardBadgeEl) {
-    guardBadgeEl.addEventListener("click", () => {
-      const next = !gestures.isGuardedActive();
-      gestures.setGuardedActive(next);
-      guardBadgeEl.textContent = next ? "Interactive (Esc to release)" : "Explore canvas";
-    });
-  }
-  let resizeTimer = null;
+  let resizeRaf = null;
   let lastWidth = container.clientWidth || 0;
   let lastHeight = container.clientHeight || 0;
   const resizeObserver = typeof ResizeObserver !== "undefined" ? new ResizeObserver(() => {
@@ -5357,15 +5335,17 @@ function mountWorkflowViewer(container, options) {
     const nextClass = computeSizeClass(w || 1024);
     lastWidth = w;
     lastHeight = h;
-    if (resizeTimer !== null)
-      window.clearTimeout(resizeTimer);
-    resizeTimer = window.setTimeout(() => {
-      if (nextClass !== sizeClass) {
-        rebuildScene(true);
-      } else {
-        fitCamera();
-      }
-    }, 40);
+    if (resizeRaf !== null)
+      window.cancelAnimationFrame(resizeRaf);
+    resizeRaf = window.requestAnimationFrame(() => {
+      resizeRaf = null;
+      if (!scene)
+        return;
+      if (nextClass !== sizeClass)
+        rebuildScene(false);
+      else
+        resizeCamera();
+    });
   }) : null;
   resizeObserver?.observe(container);
   const controller = {
@@ -5421,7 +5401,7 @@ function mountWorkflowViewer(container, options) {
           label: nextView.title
         };
       }
-      rebuildScene(true, opts?.focusNodeId);
+      rebuildScene(true, opts?.focusNodeId, true);
       options.onNavigate?.({
         docId: nextDoc.id,
         viewId: nextViewId,
@@ -5470,9 +5450,10 @@ function mountWorkflowViewer(container, options) {
       fitCamera();
     },
     zoomBy(factor) {
-      const rect = viewportEl.getBoundingClientRect();
-      const delta = -Math.log(Math.max(0.1, factor)) / 0.0015;
-      camera = zoomAboutPoint(camera, { x: (rect.width || 960) / 2, y: (rect.height || 520) / 2 }, delta, getZoomBounds(fitScale));
+      const box = viewportBox();
+      const bounds = getZoomBounds(fitScale);
+      const nextScale = stepZoomScale(camera.scale, factor >= 1 ? 1 : -1, bounds);
+      camera = zoomToScaleAboutPoint(camera, { x: box.width / 2, y: box.height / 2 }, nextScale, bounds);
       applyCameraTransform();
     },
     highlight(ids) {
@@ -5504,8 +5485,8 @@ function mountWorkflowViewer(container, options) {
       };
     },
     destroy() {
-      if (resizeTimer !== null)
-        window.clearTimeout(resizeTimer);
+      if (resizeRaf !== null)
+        window.cancelAnimationFrame(resizeRaf);
       resizeObserver?.disconnect();
       gestures.destroy();
       preview.destroy();

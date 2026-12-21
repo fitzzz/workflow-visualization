@@ -9,6 +9,7 @@ import type {
   MountOptions,
   NavCrumb,
   PlacedNode,
+  Rect,
   WorkflowDocumentV1,
   WorkflowNodeV1,
   WorkflowStripItemV1,
@@ -30,6 +31,39 @@ export function element(className: string, text = '') {
   el.className = className;
   el.textContent = text;
   return el;
+}
+
+export function span(className: string, text = '') {
+  const el = document.createElement('span');
+  el.className = className;
+  el.textContent = text;
+  return el;
+}
+
+export function button(className: string, text = '') {
+  const el = document.createElement('button');
+  el.type = 'button';
+  el.className = className;
+  el.textContent = text;
+  return el;
+}
+
+function textList(className: string, items: string[]) {
+  const list = document.createElement('ul');
+  list.className = className;
+  for (const text of items) {
+    const li = document.createElement('li');
+    li.textContent = text;
+    list.append(li);
+  }
+  return list;
+}
+
+function place(el: HTMLElement, rect: Rect, height: 'height' | 'minHeight') {
+  el.style.left = `${rect.x}px`;
+  el.style.top = `${rect.y}px`;
+  el.style.width = `${rect.w}px`;
+  el.style[height] = `${rect.h}px`;
 }
 
 function eyebrow(node: WorkflowNodeV1): string {
@@ -371,9 +405,7 @@ export function paintWorld(params: PaintWorldParams): void {
   // Decision paths belong to their buttons so hover, focus and selection share one shape.
   for (const pn of scene.nodes) {
     const n = pn.node;
-    const btn = document.createElement('button');
-    btn.type = 'button';
-    btn.className = 'wv-node';
+    const btn = button('wv-node');
     btn.setAttribute('data-wv-node', n.id);
     btn.setAttribute('data-diagram-node', n.id);
     btn.setAttribute('data-kind', n.kind);
@@ -406,10 +438,7 @@ export function paintWorld(params: PaintWorldParams): void {
       }
     }
 
-    btn.style.left = `${pn.rect.x}px`;
-    btn.style.top = `${pn.rect.y}px`;
-    btn.style.width = `${pn.rect.w}px`;
-    btn.style.height = `${pn.rect.h}px`;
+    place(btn, pn.rect, 'height');
 
     const liveNode = live?.nodes?.[n.id];
     const art = artworkSize(n);
@@ -473,8 +502,7 @@ export function paintWorld(params: PaintWorldParams): void {
 
     // Live status dot
     if (liveNode?.status) {
-      const dot = document.createElement('span');
-      dot.className = 'wv-live-dot';
+      const dot = span('wv-live-dot');
       dot.setAttribute('data-live-status', liveNode.status);
       dot.setAttribute('aria-label', `Status: ${liveNode.status}`);
       btn.appendChild(dot);
@@ -493,22 +521,12 @@ export function paintWorld(params: PaintWorldParams): void {
     const box = element('wv-guard-box');
     box.setAttribute('role', 'button');
     box.setAttribute('tabindex', '0');
-    box.style.left = `${g.rect.x}px`;
-    box.style.top = `${g.rect.y}px`;
-    box.style.width = `${g.rect.w}px`;
-    box.style.minHeight = `${g.rect.h}px`;
+    place(box, g.rect, 'minHeight');
 
-    const title = element('wv-guard-title', `${g.label} (${g.items.length})`);
-    box.appendChild(title);
-
-    const ul = document.createElement('ul');
-    ul.className = 'wv-guard-list';
-    for (const item of g.items) {
-      const li = document.createElement('li');
-      li.textContent = item;
-      ul.appendChild(li);
-    }
-    box.appendChild(ul);
+    box.append(
+      element('wv-guard-title', `${g.label} (${g.items.length})`),
+      textList('wv-guard-list', g.items)
+    );
 
     const hostPlaced = scene.nodes.find((n) => n.id === g.hostNodeId);
     if (hostPlaced) {
@@ -522,15 +540,10 @@ export function paintWorld(params: PaintWorldParams): void {
 
   // 6. Zone-scoped strips (e.g., continuous human control strip)
   for (const ps of scene.strips) {
-    const el = document.createElement('button');
-    el.type = 'button';
-    el.className = 'wv-world-strip';
+    const el = button('wv-world-strip');
     el.setAttribute('data-kind', ps.strip.kind);
     el.setAttribute('data-wv-strip', ps.id);
-    el.style.left = `${ps.rect.x}px`;
-    el.style.top = `${ps.rect.y}px`;
-    el.style.width = `${ps.rect.w}px`;
-    el.style.minHeight = `${ps.rect.h}px`;
+    place(el, ps.rect, 'minHeight');
 
     el.append(
       element('wv-node-eyebrow', ps.strip.cadence || ps.strip.kind),
@@ -561,6 +574,7 @@ export interface ToolbarRenderParams {
   onTabClick: (viewId: string) => void;
   onZoomIn: () => void;
   onZoomOut: () => void;
+  onResetZoom: () => void;
   onFit: () => void;
   onToggleIntersections: () => void;
   onToggleTrace: () => void;
@@ -582,24 +596,13 @@ export function renderToolbar(p: ToolbarRenderParams): void {
 
     nav.appendChild(icon('M5 3.5h6a2.25 2.25 0 0 1 0 4.5H4.5a2.25 2.25 0 0 0 0 4.5H13m-2-2 2 2-2 2M5 3.5a1.5 1.5 0 1 1-3 0 1.5 1.5 0 1 1 3 0'));
     stack.forEach((crumb, idx) => {
-      if (idx > 0) {
-        const sep = document.createElement('span');
-        sep.className = 'wv-crumb-sep';
-        sep.textContent = '/';
-        nav.appendChild(sep);
-      }
+      if (idx > 0) nav.append(span('wv-crumb-sep', '/'));
       if (idx < stack.length - 1) {
-        const btn = document.createElement('button');
-        btn.type = 'button';
-        btn.className = 'wv-crumb-btn';
-        btn.textContent = crumb.label;
+        const btn = button('wv-crumb-btn', crumb.label);
         btn.addEventListener('click', () => p.onCrumbClick(idx));
         nav.appendChild(btn);
       } else {
-        const cur = document.createElement('span');
-        cur.className = 'wv-crumb-current';
-        cur.textContent = crumb.label;
-        nav.appendChild(cur);
+        nav.append(span('wv-crumb-current', crumb.label));
       }
     });
     left.appendChild(nav);
@@ -608,21 +611,12 @@ export function renderToolbar(p: ToolbarRenderParams): void {
   if (doc.status || doc.cadence) {
     const meta = element('wv-doc-meta');
     if (doc.status) {
-      const pill = document.createElement('span');
-      pill.className = 'wv-status-pill';
+      const pill = span('wv-status-pill');
       pill.setAttribute('data-state', doc.status.state);
-      const dot = document.createElement('span');
-      dot.className = 'wv-status-dot';
-      pill.appendChild(dot);
-      pill.appendChild(document.createTextNode(doc.status.label));
+      pill.append(span('wv-status-dot'), doc.status.label);
       meta.appendChild(pill);
     }
-    if (doc.cadence) {
-      const cad = document.createElement('span');
-      cad.className = 'wv-cadence-text';
-      cad.textContent = doc.cadence;
-      meta.appendChild(cad);
-    }
+    if (doc.cadence) meta.append(span('wv-cadence-text', doc.cadence));
     left.appendChild(meta);
   }
 
@@ -630,12 +624,9 @@ export function renderToolbar(p: ToolbarRenderParams): void {
     const tabs = element('wv-tabs');
     tabs.setAttribute('role', 'tablist');
     for (const tab of doc.tabs) {
-      const btn = document.createElement('button');
-      btn.type = 'button';
-      btn.className = 'wv-tab-btn';
+      const btn = button('wv-tab-btn', tab.label);
       btn.setAttribute('role', 'tab');
       btn.setAttribute('aria-selected', tab.view_id === scene.view.id ? 'true' : 'false');
-      btn.textContent = tab.label;
       btn.addEventListener('click', () => p.onTabClick(tab.view_id));
       tabs.appendChild(btn);
     }
@@ -645,9 +636,7 @@ export function renderToolbar(p: ToolbarRenderParams): void {
   const right = element('wv-toolbar-right');
 
   const tool = (label: string, action: () => void, path?: string, alwaysIcon = false) => {
-    const btn = document.createElement('button');
-    btn.type = 'button';
-    btn.className = 'wv-btn';
+    const btn = button('wv-btn');
     btn.addEventListener('click', action);
     if (path && (alwaysIcon || scene.sizeClass === 'compact')) {
       btn.setAttribute('aria-label', label);
@@ -658,17 +647,17 @@ export function renderToolbar(p: ToolbarRenderParams): void {
   };
 
   const zoomGroup = element('wv-btn-group');
-  const zRead = tool(`${Math.round(p.camera.scale * 100)}%`, p.onFit);
+  const zRead = tool(`${Math.round(p.camera.scale * 100)}%`, p.onResetZoom);
   zRead.classList.add('wv-zoom-readout');
   zRead.setAttribute('data-wv-zoom-readout', '');
-  zRead.setAttribute('aria-label', 'Reset zoom to fit');
+  zRead.title = 'Reset zoom to 100%';
+  zRead.setAttribute('aria-label', zRead.title);
   zoomGroup.append(
     tool('Zoom out', p.onZoomOut, 'M2.5 8h11', true),
     zRead,
     tool('Zoom in', p.onZoomIn, 'M2.5 8h11M8 2.5v11', true)
   );
-  const fit = tool('Fit', p.onFit, 'M2.5 6V2.5H6m4 0h3.5V6m0 4v3.5H10m-4 0H2.5V10', true);
-  fit.title = 'Fit to canvas';
+  const fit = tool('Fit to canvas', p.onFit, 'M2.5 6V2.5H6m4 0h3.5V6m0 4v3.5H10m-4 0H2.5V10', true);
   right.append(zoomGroup, fit);
 
   const toggle = (button: HTMLButtonElement, pressed: boolean) => {
@@ -715,12 +704,7 @@ export function renderBottomRail(params: {
     const lbl = document.createElement('strong');
     lbl.textContent = st.label;
     bar.appendChild(lbl);
-    if (st.cadence) {
-      const cad = document.createElement('span');
-      cad.className = 'wv-cadence-text';
-      cad.textContent = st.cadence;
-      bar.appendChild(cad);
-    }
+    if (st.cadence) bar.append(span('wv-cadence-text', st.cadence));
     container.appendChild(bar);
   }
 
@@ -728,18 +712,14 @@ export function renderBottomRail(params: {
     const rail = element('wv-safety-rail');
     rail.setAttribute('data-wv-safety-rail', st.id);
 
-    const title = document.createElement('span');
-    title.className = 'wv-safety-title';
+    const title = span('wv-safety-title');
     title.append(icon('M8 1.5 13.5 4v4c0 3-2.5 5-5.5 6.5C5 13 2.5 11 2.5 8V4L8 1.5ZM5.5 8l1.75 1.75L10.5 6.5'), st.label);
     rail.appendChild(title);
 
     for (const item of st.items ?? []) {
-      const chip = document.createElement('button');
-      chip.type = 'button';
-      chip.className = 'wv-safety-chip';
+      const chip = button('wv-safety-chip', item.label);
       chip.setAttribute('data-wv-safety-item', item.id);
       chip.setAttribute('aria-pressed', activeSafetyItemId === item.id ? 'true' : 'false');
-      chip.textContent = item.label;
       chip.addEventListener('click', () => onSafetyItemClick(st, item));
       rail.appendChild(chip);
     }
@@ -761,13 +741,10 @@ export function renderBottomRail(params: {
     if (showLegend) {
       const leg = element('wv-legend');
       const addItem = (kind: string, label: string) => {
-        const it = document.createElement('span');
-        it.className = 'wv-legend-item';
-        const sw = document.createElement('span');
-        sw.className = 'wv-legend-swatch';
+        const it = span('wv-legend-item');
+        const sw = span('wv-legend-swatch');
         sw.setAttribute('data-kind', kind);
-        it.appendChild(sw);
-        it.appendChild(document.createTextNode(label));
+        it.append(sw, label);
         leg.appendChild(it);
       };
       if (hasTrigger) addItem('trigger', 'Trigger');
@@ -810,9 +787,7 @@ export function renderInspector(
   const meta = element('wv-inspector-meta');
   for (const badge of payload.badges ?? []) meta.append(element('wv-badge', badge));
   if (meta.childElementCount) headLeft.append(meta);
-  const closeBtn = document.createElement('button');
-  closeBtn.type = 'button';
-  closeBtn.className = 'wv-inspector-close';
+  const closeBtn = button('wv-inspector-close');
   closeBtn.setAttribute('aria-label', 'Close details');
   closeBtn.appendChild(icon('M4 4l8 8M12 4l-8 8'));
   closeBtn.addEventListener('click', onClose);
@@ -867,15 +842,7 @@ export function renderDetails(
   }
 
   const list = (heading: string, items?: string[]) => {
-    if (!items?.length) return;
-    const ul = document.createElement('ul');
-    ul.className = 'wv-inspector-list';
-    for (const text of items) {
-      const li = document.createElement('li');
-      li.textContent = text;
-      ul.append(li);
-    }
-    section(heading).append(ul);
+    if (items?.length) section(heading).append(textList('wv-inspector-list', items));
   };
   list('How It Runs', detail?.bullets);
   list('Rules Evaluated', detail?.rules?.map(r => r.binds ? `${r.label} (${r.binds})` : r.label));
@@ -890,10 +857,7 @@ export function renderDetails(
         group.append(element('wv-preview-source', text));
         continue;
       }
-      const btn = document.createElement('button');
-      btn.type = 'button';
-      btn.className = 'wv-preview-ref';
-      btn.textContent = text;
+      const btn = button('wv-preview-ref', text);
       btn.onclick = () => options.onOpenRef!({ ref, nodeId: node?.id });
       group.append(btn);
     }

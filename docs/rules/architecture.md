@@ -37,7 +37,8 @@ schemas/workflow-graph.v1.schema.json
 4. **Routing and Centering Guarantees:**
    - `reportScene(scene)` enforces `wiresThroughNodes === 0`, `overlappingSegments === 0`, `microJogs === 0`, and `zoneBorderGrazes === 0` (`>= 15px` parallel clearance from visible zone borders) across all supported layouts (`hub`, `flow`, `tiers`, `topology`) at both `1440px` (`regular`) and `390px` (`compact`).
    - `src/core/router.ts` routes cross-stage downward transitions onto `north` faces, avoids header-blocked `north` exits on sidecar cards, keeps direct collinear neighbors straight at `0.5` port slots while offsetting outer wrap-arounds, and keeps edge labels clear of visible zone borders.
-   - `hub` layouts place `center_node_id` at `(0, 0)`, snap satellites and perimeter portals onto uniform column/row rails, and `computeCameraFit` centers the hub within `<= 1.0px` even with asymmetric viewport insets.
+   - `hub` layouts place `center_node_id` at `(0, 0)`, snap satellites and perimeter portals onto uniform column/row rails, and `computeCameraAtScale` / `computeCameraFit` center the hub within `<= 1.0px` even with asymmetric viewport insets.
+   - Viewers mount at exact `1.0` (`100%`) scale via `computeCameraAtScale` (left/top-aligned for overflowing flows and tiers, centered for hubs), step zoom along `ZOOM_STOPS` so `100%` is always directly reachable, pan directly on drag without text selection or an `"Explore canvas"` lock, and preserve scale cleanly across container resizes via `requestAnimationFrame` without re-triggering entrance animations.
    - `zoomAboutPoint` preserves the world point directly under the pointer cursor.
 5. **Rendering and measurements**
    - `src/core/text.ts` and `src/core/metrics.ts` measure visible card rows using the same type scale as `styles/tokens.css`. Summary, badge and member changes leave every box unchanged, including the centered four-layer tier presentation. Only the title and short eyebrow, including routine timing, determine text height. The CSS dot grid stays fixed while the stage transforms.
@@ -47,9 +48,9 @@ schemas/workflow-graph.v1.schema.json
    - Default framed zones share a viewer-scoped SVG gradient over translucent fills. A separate top highlight keeps the outline and external dashes visible. CSS tokens update both layers when the theme changes. Focal and explicitly hued zones retain their own palettes.
    - `src/dom/painter.ts` emits one path per wire with a viewer-scoped ID. SVG `use` references it for the crossing halo. A separate layer above the wires uses `animateMotion` and `mpath` to move one outlined circle along each unblocked path. Bus legs have distinct start offsets on a shared SVG clock. The camera compensates for zoom to keep dots readable.
    - `renderStandaloneHtml` escapes closing script tags inside the bundled viewer before embedding it. Chromium exercises the exported HTML with the built IIFE and samples the SVG clock.
-   - `scripts/render-examples.mjs` checks exact 100% camera scale and frame bounds, finishes the stage entrance and freezes the SVG clock for repeatable uniform-width PNGs.
+   - Only view navigation adds `.wv-stage.wv-navigating`. Initial rendering and resizing leave the stage fully opaque. `scripts/render-examples.mjs` checks exact 100% camera scale and frame bounds and freezes the SVG clock for repeatable uniform-width PNGs.
 6. **Bundle and Packaging Contract:**
    - `scripts/build.mjs` compiles ESM subpaths (`dist/index.js`, `schema.js`, `core.js`, `dom.js`, `adapters-plan-v1.js`, `react.js`), a minified zero-CDN IIFE (`dist/embed.iife.js`), a self-contained offline `dist/viewer.html`, and copies `styles/fonts/` to `dist/fonts/`.
-   - `dist/embed.iife.js` must remain `<= 45 KB` gzipped.
+   - The IIFE entry imports `src/embed/index.ts` for its registration of `window.WorkflowViewer` and the custom element. This avoids bundling a second module export table. Keep `dist/embed.iife.js` at `<= 45 KB` gzipped.
    - `react` is an optional `peerDependency` (`>=18`) and stays externalized in `dist/react.js`.
    - Every subpath in `package.json` `exports` must match a built file or shipped asset and stay documented in `README.md`.

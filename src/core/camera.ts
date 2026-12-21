@@ -70,19 +70,100 @@ export function computeCameraFit(
   };
 }
 
-export function zoomAboutPoint(
+export const ZOOM_STOPS = [0.25, 0.35, 0.5, 0.65, 0.75, 0.85, 1, 1.15, 1.25, 1.5, 1.75, 2, 2.5, 3];
+
+export function stepZoomScale(
+  currentScale: number,
+  direction: 1 | -1,
+  bounds: { minScale: number; maxScale: number }
+): number {
+  if (direction > 0) {
+    const next = ZOOM_STOPS.find((s) => s > currentScale);
+    return clampScale(next ?? bounds.maxScale, bounds);
+  }
+  for (let i = ZOOM_STOPS.length - 1; i >= 0; i--) {
+    if (ZOOM_STOPS[i] < currentScale) return clampScale(ZOOM_STOPS[i], bounds);
+  }
+  return clampScale(bounds.minScale, bounds);
+}
+
+export function zoomToScaleAboutPoint(
   camera: CameraState,
   screenPoint: { x: number; y: number },
-  wheelDeltaPx: number,
+  targetScale: number,
   bounds: { minScale: number; maxScale: number }
 ): CameraState {
-  const nextScale = clampScale(camera.scale * Math.exp(-0.0015 * wheelDeltaPx), bounds);
+  const nextScale = clampScale(targetScale, bounds);
   const ratio = nextScale / camera.scale;
   return {
     tx: screenPoint.x - (screenPoint.x - camera.tx) * ratio,
     ty: screenPoint.y - (screenPoint.y - camera.ty) * ratio,
     scale: nextScale,
   };
+}
+
+export function computeCameraAtScale(
+  scene: LayoutScene,
+  viewport: { width: number; height: number; topInset?: number; bottomInset?: number },
+  sizeClass: SizeClass,
+  scale = 1
+): CameraState {
+  const topInset = viewport.topInset ?? 0;
+  const bottomInset = viewport.bottomInset ?? 0;
+  const padX = sizeClass === 'compact' ? 16 : 32;
+  const padY = sizeClass === 'compact' ? 16 : 28;
+  const usableW = Math.max(120, viewport.width - padX * 2);
+  const usableH = Math.max(120, viewport.height - topInset - bottomInset - padY * 2);
+  const centerScreenX = viewport.width / 2;
+  const centerScreenY = topInset + (viewport.height - topInset - bottomInset) / 2;
+
+  if (scene.centerOrigin) {
+    return {
+      tx: centerScreenX - scene.centerOrigin.x * scale,
+      ty: centerScreenY - scene.centerOrigin.y * scale,
+      scale,
+    };
+  }
+
+  const sceneW = Math.max(160, scene.bounds.width) * scale;
+  const sceneH = Math.max(120, scene.bounds.height) * scale;
+  const tx =
+    sceneW <= usableW
+      ? centerScreenX - (scene.bounds.minX + scene.bounds.width / 2) * scale
+      : padX - scene.bounds.minX * scale;
+  const ty =
+    sceneH <= usableH
+      ? centerScreenY - (scene.bounds.minY + scene.bounds.height / 2) * scale
+      : topInset + padY - scene.bounds.minY * scale;
+
+  return { tx, ty, scale };
+}
+
+export function clampCameraPan(
+  camera: CameraState,
+  scene: LayoutScene,
+  viewport: { width: number; height: number }
+): CameraState {
+  const marginX = Math.min(80, viewport.width * 0.25);
+  const marginY = Math.min(80, viewport.height * 0.25);
+  const minTx = marginX - scene.bounds.maxX * camera.scale;
+  const maxTx = viewport.width - marginX - scene.bounds.minX * camera.scale;
+  const minTy = marginY - scene.bounds.maxY * camera.scale;
+  const maxTy = viewport.height - marginY - scene.bounds.minY * camera.scale;
+  return {
+    tx: minTx <= maxTx ? Math.max(minTx, Math.min(maxTx, camera.tx)) : camera.tx,
+    ty: minTy <= maxTy ? Math.max(minTy, Math.min(maxTy, camera.ty)) : camera.ty,
+    scale: camera.scale,
+  };
+}
+
+export function zoomAboutPoint(
+  camera: CameraState,
+  screenPoint: { x: number; y: number },
+  wheelDeltaPx: number,
+  bounds: { minScale: number; maxScale: number }
+): CameraState {
+  return zoomToScaleAboutPoint(camera, screenPoint, camera.scale * Math.exp(-0.0015 * wheelDeltaPx), bounds);
 }
 
 export function centerCameraOnPoint(

@@ -1,8 +1,11 @@
 import {
   centerCameraOnPoint,
+  clampCameraPan,
+  computeCameraAtScale,
   computeCameraFit,
   getZoomBounds,
-  zoomAboutPoint,
+  stepZoomScale,
+  zoomToScaleAboutPoint,
 } from '../core/camera.ts';
 import { composeCatalog, computeTraceHighlight, layoutView } from '../core/layout.ts';
 import { reportScene } from '../core/router.ts';
@@ -141,15 +144,6 @@ export function mountWorkflowViewer(
   inspectorEl.addEventListener('wheel', (e) => e.stopPropagation(), { passive: true });
   viewportEl.appendChild(inspectorEl);
 
-  let guardBadgeEl: HTMLButtonElement | null = null;
-  if (interaction === 'guarded') {
-    guardBadgeEl = document.createElement('button');
-    guardBadgeEl.type = 'button';
-    guardBadgeEl.className = 'wv-guard-badge';
-    guardBadgeEl.textContent = 'Explore canvas';
-    viewportEl.appendChild(guardBadgeEl);
-  }
-
   canvasPane.appendChild(viewportEl);
 
   const bottomRailEl = element('wv-bottom-rail');
@@ -199,12 +193,33 @@ export function mountWorkflowViewer(
     options.onCameraChange?.({ ...camera });
   };
 
+  const viewportBox = () => {
+    const rect = viewportEl.getBoundingClientRect();
+    return { width: rect.width || container.clientWidth || 960, height: rect.height || container.clientHeight || 520 };
+  };
+
+  const resizeCamera = () => {
+    if (!scene) return;
+    const box = viewportBox();
+    fitScale = computeCameraFit(scene, box, sizeClass).scale;
+    camera = scene.centerOrigin
+      ? computeCameraAtScale(scene, box, sizeClass, camera.scale)
+      : clampCameraPan(camera, scene, box);
+    applyCameraTransform();
+  };
+
+  const resetCamera100 = () => {
+    if (!scene) return;
+    const box = viewportBox();
+    fitScale = computeCameraFit(scene, { ...box, topInset: 0, bottomInset: 0 }, sizeClass).scale;
+    camera = computeCameraAtScale(scene, { ...box, topInset: 0, bottomInset: 0 }, sizeClass, 1);
+    applyCameraTransform();
+  };
+
   const fitCamera = () => {
     if (!scene) return;
-    const rect = viewportEl.getBoundingClientRect();
-    const w = rect.width || container.clientWidth || 960;
-    const h = rect.height || container.clientHeight || 520;
-    const fitted = computeCameraFit(scene, { width: w, height: h, topInset: 0, bottomInset: 0 }, sizeClass);
+    const box = viewportBox();
+    const fitted = computeCameraFit(scene, { ...box, topInset: 0, bottomInset: 0 }, sizeClass);
     fitScale = fitted.scale;
     camera = fitted;
     applyCameraTransform();
@@ -273,9 +288,7 @@ export function mountWorkflowViewer(
     panelPane.style.display = 'flex';
     if (!splitDivider) {
       const ratio = panel.default_canvas_ratio ?? (sizeClass === 'compact' ? 0.58 : 0.56);
-      splitDivider = createSplitDivider(splitEl, canvasPane, ratio, () => {
-        fitCamera();
-      });
+      splitDivider = createSplitDivider(splitEl, canvasPane, ratio, resizeCamera);
       splitEl.appendChild(splitDivider.el);
       splitEl.appendChild(panelPane);
     }
@@ -438,6 +451,7 @@ export function mountWorkflowViewer(
         onZoomIn: () => controller.zoomBy(1.22),
         onZoomOut: () => controller.zoomBy(1 / 1.22),
         onFit: () => controller.fit(false),
+        onResetZoom: () => resetCamera100(),
         onToggleIntersections: () => {
           showIntersections = !showIntersections;
           rebuildScene(true);
@@ -473,7 +487,7 @@ export function mountWorkflowViewer(
     updateExampleBar();
   };
 
-  const rebuildScene = (shouldFit: boolean, focusNodeId?: string) => {
+  const rebuildScene = (resetToDefault: boolean, focusNodeId?: string, animateNav = false) => {
     const view = getActiveView();
     if (!activeDoc || !view) return;
 
@@ -482,14 +496,13 @@ export function mountWorkflowViewer(
     sizeClass = computeSizeClass(width);
     root.setAttribute('data-size', sizeClass);
 
-    // Replay the entrance on navigation only. Pan, resize and live updates stay still.
-    if (scene && scene.view !== view) {
-      for (const animation of stageEl.getAnimations?.() ?? []) {
-        if (animation instanceof CSSAnimation && animation.animationName === 'wv-arrive') {
-          animation.currentTime = 0;
-          animation.play();
-        }
-      }
+    // Animate stage only on explicit view-to-view navigation, never on initial mount or resize.
+    if (animateNav && scene && scene.view !== view) {
+      stageEl.classList.remove('wv-navigating');
+      void stageEl.offsetWidth;
+      stageEl.classList.add('wv-navigating');
+    } else {
+      stageEl.classList.remove('wv-navigating');
     }
 
     scene = layoutView(view, {
@@ -513,19 +526,19 @@ export function mountWorkflowViewer(
     repaintOverlays();
 
     if (focusNodeId) {
-      fitCamera();
+      resetCamera100();
       controller.centerOn(focusNodeId, false);
-    } else if (shouldFit) {
-      fitCamera();
+    } else if (resetToDefault) {
+      resetCamera100();
     } else {
-      applyCameraTransform();
+      resizeCamera();
     }
   };
 
   // A background click also clears independent strip and trace state.
   viewportEl.addEventListener('click', (e) => {
     const target = e.target as HTMLElement | null;
-    if (target?.closest('[data-wv-node], .wv-guard-box, .wv-world-strip, .wv-inspector, .wv-example-bar, .wv-guard-badge')) {
+    if (target?.closest('[data-wv-node], .wv-guard-box, .wv-world-strip, .wv-inspector, .wv-example-bar')) {
       return;
     }
     if (inspectorPayload || selectedNodeId || tracedNodeId) {
@@ -553,7 +566,11 @@ export function mountWorkflowViewer(
       camera = next;
       applyCameraTransform();
     },
+    onDragStart: () => {
+      if (!preview.pinnedId()) preview.close();
+    },
     onFit: () => fitCamera(),
+    onResetZoom: () => resetCamera100(),
     onSelect: (nodeId) => controller.select(nodeId),
     onActivateNode: (nodeId) => {
       const pn = scene?.nodes.find((n) => n.id === nodeId);
@@ -600,15 +617,7 @@ export function mountWorkflowViewer(
       : undefined,
   });
 
-  if (guardBadgeEl) {
-    guardBadgeEl.addEventListener('click', () => {
-      const next = !gestures.isGuardedActive();
-      gestures.setGuardedActive(next);
-      guardBadgeEl!.textContent = next ? 'Interactive (Esc to release)' : 'Explore canvas';
-    });
-  }
-
-  let resizeTimer: number | null = null;
+  let resizeRaf: number | null = null;
   let lastWidth = container.clientWidth || 0;
   let lastHeight = container.clientHeight || 0;
   const resizeObserver =
@@ -620,14 +629,13 @@ export function mountWorkflowViewer(
           const nextClass = computeSizeClass(w || 1024);
           lastWidth = w;
           lastHeight = h;
-          if (resizeTimer !== null) window.clearTimeout(resizeTimer);
-          resizeTimer = window.setTimeout(() => {
-            if (nextClass !== sizeClass) {
-              rebuildScene(true);
-            } else {
-              fitCamera();
-            }
-          }, 40);
+          if (resizeRaf !== null) window.cancelAnimationFrame(resizeRaf);
+          resizeRaf = window.requestAnimationFrame(() => {
+            resizeRaf = null;
+            if (!scene) return;
+            if (nextClass !== sizeClass) rebuildScene(false);
+            else resizeCamera();
+          });
         })
       : null;
   resizeObserver?.observe(container);
@@ -688,7 +696,7 @@ export function mountWorkflowViewer(
         };
       }
 
-      rebuildScene(true, opts?.focusNodeId);
+      rebuildScene(true, opts?.focusNodeId, true);
       options.onNavigate?.({
         docId: nextDoc.id,
         viewId: nextViewId,
@@ -743,14 +751,10 @@ export function mountWorkflowViewer(
     },
 
     zoomBy(factor) {
-      const rect = viewportEl.getBoundingClientRect();
-      const delta = -Math.log(Math.max(0.1, factor)) / 0.0015;
-      camera = zoomAboutPoint(
-        camera,
-        { x: (rect.width || 960) / 2, y: (rect.height || 520) / 2 },
-        delta,
-        getZoomBounds(fitScale)
-      );
+      const box = viewportBox();
+      const bounds = getZoomBounds(fitScale);
+      const nextScale = stepZoomScale(camera.scale, factor >= 1 ? 1 : -1, bounds);
+      camera = zoomToScaleAboutPoint(camera, { x: box.width / 2, y: box.height / 2 }, nextScale, bounds);
       applyCameraTransform();
     },
 
@@ -789,7 +793,7 @@ export function mountWorkflowViewer(
     },
 
     destroy() {
-      if (resizeTimer !== null) window.clearTimeout(resizeTimer);
+      if (resizeRaf !== null) window.cancelAnimationFrame(resizeRaf);
       resizeObserver?.disconnect();
       gestures.destroy();
       preview.destroy();

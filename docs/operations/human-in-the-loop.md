@@ -29,7 +29,7 @@ This ledger separates automatable operational work (to close via deterministic t
 | LOOP-C1 | Agent entrypoint and docs freshness | `npm run docs:build` regenerates `AGENTS.md` and `.ai/rules/index.md` from `.ai/guidelines/`, `.ai/rules/`, and `docs/` front matter | `npm run docs:check` |
 | LOOP-C2 | Core agnosticism, offline safety, typography, and bundle cap | `scripts/verify-agnosticism.mjs` audits domain-word isolation, zero network calls, zero `U+2014` em dashes, and `<= 45 KB` gzipped IIFE size | `npm run verify:agnosticism` |
 | LOOP-C3 | Schema, layout geometry, routing, adapter, and diff correctness | Node built-in test runner executes strict schema, zero wire overlap, exact hub centering, legacy Plan v1 round-trip, and trace/diff tests | `npm test` |
-| LOOP-C4 | Desktop and mobile interactive rendering | Playwright Chromium runs end-to-end drill-down, split-view KPI highlighting, node preview pinning, safety inspector disclosure, trace stepping, wheel zoom, and zero-overflow checks at `1440x900` and `390x844` | `npm run verify:chromium` |
+| LOOP-C4 | Desktop, mobile and embedded rendering | Playwright Chromium checks drill-down, split-view KPI highlighting, preview pinning, safety details, trace stepping, wheel zoom and fitted bounds at `1440x900` and `390x844`. Both sizes and a 650px embed exercise 100% opening and reset, repeated drags, selection and resizing. | `npm run verify:chromium` |
 | LOOP-C5 | Single-command release readiness | `npm run verify` chains docs, build, agnosticism, unit tests, and headless browser E2E | `npm run verify` |
 
 ## Reserved Human-Authority Loops

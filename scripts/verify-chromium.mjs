@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 import assert from 'node:assert/strict';
 import { createServer } from 'node:http';
+import { ZOOM_STOPS } from '../src/core/camera.ts';
 import { renderStandaloneHtml } from '../src/dom/export-html.ts';
 import { existsSync, readFileSync } from 'node:fs';
 import { dirname, extname, join, resolve } from 'node:path';
@@ -170,7 +171,7 @@ async function checkMotion(page, label) {
       edges: edges.length,
     };
   });
-  assert.deepEqual(result.entrance, ['wv-arrive', '0.32s']);
+  assert.deepEqual(result.entrance, ['wv-arrive', '0.24s'], `[${label}] View navigation motion`);
   assert.ok(result.maxError < 1, `[${label}] Marker drifted ${result.maxError}px off its path`);
   assert.equal(result.blockedBall, false);
   assert.ok(result.continuous, `[${label}] Moving markers jumped on live update`);
@@ -357,11 +358,10 @@ async function checkIllustrations(page, viewport, checkOverflow) {
     await page.click(`[data-example-target="${name}"]`);
     await checkOverflow(name);
   }
-  async function checkPorts(fitted = true) {
-    const errors = await page.evaluate(async (fitted) => {
+  async function checkPorts() {
+    const errors = await page.evaluate(async () => {
       await Promise.all([...document.querySelectorAll('.wv-art img')].map(img => img.decode()));
-      const { scene, camera } = window.__WV_CONTROLLER.getState();
-      if (fitted && camera.scale > 1) throw new Error('Auto-fit exceeded 100%');
+      const { scene } = window.__WV_CONTROLLER.getState();
       const errors = [];
       for (const edge of scene.edges) {
         const path = document.querySelector(`[data-wv-edge="${edge.id}"] path`);
@@ -379,7 +379,7 @@ async function checkIllustrations(page, viewport, checkOverflow) {
         }
       }
       return errors;
-    }, fitted);
+    });
     assert.deepEqual(errors, [], 'Every visible lead must touch its image or caption');
   }
 
@@ -402,15 +402,19 @@ async function checkIllustrations(page, viewport, checkOverflow) {
   assert.match(before[0], /^16px 16px/);
   await page.evaluate(() => window.__WV_CONTROLLER.zoomBy(1.25));
   assert.deepEqual(await grid(), before);
-  await checkPorts(false);
+  await checkPorts();
 
   // Cross the compact breakpoint in place. Wait for the observer and camera.
+  const scale = () => page.evaluate(() => window.__WV_CONTROLLER.getState().camera.scale);
+  const zoomed = await scale();
   await page.setViewportSize({ width: viewport.width > 640 ? 390 : 1440, height: viewport.height });
   await page.waitForSelector(`.wv-root[data-size="${viewport.width > 640 ? 'compact' : 'regular'}"]`);
+  assert.equal(await scale(), zoomed);
   await checkPorts();
   await page.setViewportSize(viewport);
   await page.waitForSelector(`.wv-root[data-size="${viewport.width > 640 ? 'regular' : 'compact'}"]`);
-  await checkOverflow('restored workflow');
+  assert.equal(await scale(), zoomed);
+  await checkOverflow('restored workflow', { opening: false });
   await checkPorts();
 
   await button('dawn').hover();
@@ -546,6 +550,7 @@ async function checkToolbarlessNavigation(page) {
     return camera.scale;
   };
   const initial = await readCamera();
+  assert.equal(initial, 1, 'Toolbarless viewers must also start at 100%');
   const viewport = page.locator('.wv-viewport');
   await viewport.hover({ position: { x: 8, y: 8 } });
   await page.mouse.wheel(0, -160);
@@ -553,8 +558,13 @@ async function checkToolbarlessNavigation(page) {
   const wheel = await readCamera();
   await page.evaluate(() => window.__WV_CONTROLLER.zoomBy(1.2));
   assert.ok((await readCamera()) > wheel, 'zoomBy must update the host without a toolbar');
-  await page.evaluate(() => window.__WV_CONTROLLER.fit());
-  assert.equal(await readCamera(), initial);
+  const fitted = await page.evaluate(() => {
+    const { scene } = window.__WV_CONTROLLER.getState();
+    const box = document.querySelector('.wv-viewport').getBoundingClientRect();
+    window.__WV_CONTROLLER.fit();
+    return window.WorkflowViewer.computeCameraFit(scene, box, scene.sizeClass).scale;
+  });
+  assert.equal(await readCamera(), fitted);
 
   for (const id of ['external', 'portal']) {
     const card = page.locator(`[data-wv-node="${id}"]`);
@@ -576,6 +586,146 @@ async function checkToolbarlessNavigation(page) {
   assert.equal(await linked.locator('.wv-node-arrow').textContent(), '↗');
   await linked.locator('.wv-node-label').click();
   assert.equal(await page.evaluate(() => window.__WV_CONTROLLER.getState().viewId), 'results');
+}
+
+async function assertZoom(page, scale) {
+  const actual = await page.evaluate(() => [
+    window.__WV_CONTROLLER.getState().camera.scale,
+    document.querySelector('[data-wv-zoom-readout]').textContent,
+  ]);
+  assert.deepEqual(actual, [scale, Math.round(scale * 100) + '%'], 'Camera and zoom readout');
+}
+
+async function checkCanvas(page, viewport, embedded = false) {
+  const doc = JSON.parse(readFileSync(join(pkgRoot, 'examples/04-support-inbox-manifold.json'), 'utf8'));
+  const label = embedded ? '650px guarded embed' : `${viewport.width}x${viewport.height}`;
+  const initial = await page.evaluate(({ doc, embedded }) => {
+    window.__WV_CONTROLLER.destroy();
+    const host = document.querySelector('#viewer-mount');
+    host.style.width = embedded ? '650px' : '100%';
+    if (embedded) {
+      // A host can offer comments as soon as a nonempty selection appears.
+      window.commentSelection = '';
+      document.addEventListener('selectionchange', () => {
+        const text = window.getSelection()?.toString();
+        if (text) window.commentSelection = text;
+      });
+    }
+    window.__WV_CONTROLLER = window.WorkflowViewer.mountWorkflowViewer(host, {
+      document: doc, interaction: embedded ? 'guarded' : 'full',
+    });
+    const { scene } = window.__WV_CONTROLLER.getState();
+    const box = host.querySelector('.wv-viewport').getBoundingClientRect();
+    const stage = getComputedStyle(host.querySelector('.wv-stage'));
+    return {
+      width: host.clientWidth,
+      overflow: scene.bounds.width > box.width && scene.bounds.height > box.height,
+      motion: [stage.opacity, stage.animationName],
+      selection: ['.wv-viewport', '.wv-node', '.wv-zone-header', '.wv-preview', '.wv-inspector']
+        .map(selector => getComputedStyle(host.querySelector(selector)).userSelect),
+    };
+  }, { doc, embedded });
+  if (embedded) assert.equal(initial.width, 650);
+  assert.ok(initial.overflow, `[${label}] Fixture must overflow on both axes`);
+  assert.deepEqual(initial.motion, ['1', 'none']);
+  assert.deepEqual(initial.selection, ['none', 'none', 'none', 'text', 'text']);
+  assert.equal(await page.locator('.wv-guard-badge, .wv-viewport[data-guarded]').count(), 0);
+  assert.doesNotMatch(await page.locator('body').textContent(), /Explore canvas|Interactive \(Esc to release\)/);
+  await assertZoom(page, 1);
+
+  const camera = () => page.evaluate(() => window.__WV_CONTROLLER.getState().camera);
+  const fit = page.getByRole('button', { name: 'Fit to canvas', exact: true });
+  const reset = page.locator('[data-wv-zoom-readout]');
+  const plus = page.getByRole('button', { name: 'Zoom in', exact: true });
+  const minus = page.getByRole('button', { name: 'Zoom out', exact: true });
+  assert.equal(await reset.getAttribute('aria-label'), 'Reset zoom to 100%');
+  assert.equal(await reset.getAttribute('title'), 'Reset zoom to 100%');
+  await fit.click();
+  const fitted = (await camera()).scale;
+  assert.ok(fitted > 0 && fitted < 1, `[${label}] Fit must shrink the overflowing workflow`);
+  await assertZoom(page, fitted);
+  for (const stop of ZOOM_STOPS.filter(s => s > fitted && s <= 1)) {
+    await plus.click();
+    await assertZoom(page, stop);
+  }
+  await assertZoom(page, 1);
+  await plus.click();
+  assert.ok((await camera()).scale > 1);
+  await minus.click();
+  await assertZoom(page, 1);
+  await fit.click();
+  await reset.click();
+  await assertZoom(page, 1);
+
+  const canvas = page.locator('.wv-viewport');
+  async function drag(x, y, dx, dy) {
+    const before = await camera();
+    await page.mouse.move(x, y);
+    await page.mouse.down();
+    await page.mouse.move(x + dx, y + dy, { steps: 5 });
+    assert.equal(await canvas.getAttribute('data-dragging'), 'true');
+    assert.equal(await page.evaluate(() => window.getSelection()?.toString()), '');
+    await page.mouse.up();
+    assert.equal(await canvas.getAttribute('data-dragging'), null);
+    assert.equal(await page.evaluate(() => window.getSelection()?.toString()), '');
+    assert.equal(await page.locator('.wv-node[data-selected]').count(), 0);
+    const after = await camera();
+    assert.equal(after.scale, before.scale);
+    assert.ok(Math.abs(after.tx - before.tx - dx) < 1 && Math.abs(after.ty - before.ty - dy) < 1,
+      `[${label}] Camera must follow each drag from press to release`);
+  }
+  const card = page.locator('[data-wv-node="sup-new-ticket"] .wv-node-label');
+  await card.hover();
+  await page.locator('.wv-preview').waitFor({ timeout: 2000 });
+  const title = await card.boundingBox();
+  await drag(title.x + title.width / 2, title.y + title.height / 2, -48, -12);
+  const header = await page.locator('[data-wv-zone="z-sup-s1"] .wv-zone-header').boundingBox();
+  await drag(header.x + header.width / 2, header.y + header.height / 2, 48, 12);
+  await plus.click();
+  const box = await canvas.boundingBox();
+  await drag(box.x + 12, box.y + 12, 72, 32);
+  await drag(box.x + 12, box.y + 12, 48, 16);
+  await reset.click();
+  await assertZoom(page, 1);
+
+  if (embedded) {
+    await page.mouse.move(box.x + 10, box.y + 10);
+    const last = page.locator('[data-wv-node="sup-return-verify"]');
+    const offscreen = await last.boundingBox();
+    assert.ok(offscreen.x > box.x + box.width && offscreen.y > box.y + box.height);
+    await page.mouse.wheel(0, offscreen.y - box.y);
+    await page.mouse.wheel(offscreen.x - box.x - 24, 0);
+    await page.waitForFunction(() => {
+      const v = document.querySelector('.wv-viewport').getBoundingClientRect();
+      const r = document.querySelector('[data-wv-node="sup-return-verify"]').getBoundingClientRect();
+      return r.top >= v.top && r.left >= v.left && r.right <= v.right && r.bottom <= v.bottom;
+    });
+    await assertZoom(page, 1);
+    assert.equal(await page.evaluate(() => window.commentSelection), '', 'A drag must never prompt for a comment');
+    await page.locator('.ex-title').dblclick();
+    await page.waitForFunction(() => window.commentSelection.length > 0);
+  }
+
+  // Sample the frames spanning ResizeObserver delivery and the scheduled camera update.
+  const widths = embedded ? [620, 680, 650] : [viewport.width - 40, viewport.width + 40, viewport.width];
+  for (const width of widths) {
+    if (!embedded) await page.setViewportSize({ ...viewport, width });
+    await page.evaluate(async ({ embedded, width }) => {
+      const host = document.querySelector('#viewer-mount');
+      if (embedded) host.style.width = width + 'px';
+      for (let i = 0; i < 3; i++) {
+        await new Promise(requestAnimationFrame);
+        const stage = getComputedStyle(host.querySelector('.wv-stage'));
+        const { camera } = window.__WV_CONTROLLER.getState();
+        if (camera.scale !== 1 || stage.opacity !== '1' || stage.animationName !== 'none' ||
+            new DOMMatrix(stage.transform).a !== 1) {
+          throw new Error(`Resize flicker at ${width}px: opacity ${stage.opacity}, scale ${camera.scale}`);
+        }
+      }
+    }, { embedded, width });
+    await assertZoom(page, 1);
+  }
+  console.log(`[chromium ${label}] PASSED (100% opening, fit, zoom stops, reset, direct drags, selection, resize)`);
 }
 
 async function runViewportChecks(browser, url, viewport, label) {
@@ -601,10 +751,14 @@ async function runViewportChecks(browser, url, viewport, label) {
     assert.ok(loadedFonts.includes(family), `[${label}] Missing loaded font: ${family}`);
   }
 
-  const checkOverflow = async (stage) => {
+  const checkOverflow = async (stage, { opening = true, fit = true } = {}) => {
+    if (opening) await assertZoom(page, 1);
+    // At native scale, large views deliberately extend past the viewport.
+    // Keep checking every card, label and route after explicitly fitting them.
     const metrics = await page.evaluate((checkFit) => {
       const viewport = document.querySelector('.wv-viewport').getBoundingClientRect();
       for (const a of document.querySelector('.wv-stage').getAnimations()) a.finish();
+      if (checkFit) window.__WV_CONTROLLER.fit();
       const { report, camera, scene } = window.__WV_CONTROLLER.getState();
       const linked = new Set(scene.nodes.filter(({ node }) => node.drill_to?.target).map(({ id }) => id));
       const clipped = [];
@@ -669,7 +823,7 @@ async function runViewportChecks(browser, url, viewport, label) {
           .filter((el) => getComputedStyle(el).textTransform !== (el.hasAttribute('data-branch') ? 'none' : 'uppercase'))
           .map((el) => el.textContent),
       };
-    }, stage !== 'wheel zoom');
+    }, fit);
     assert.deepEqual(metrics.clipped, [], `[${label}/${stage}] Clipped content`);
     assert.deepEqual(metrics.unexpectedSizes, [], `[${label}/${stage}] Font sizes outside the locked scale`);
     assert.deepEqual(metrics.unexpectedTitles, [], `[${label}/${stage}] Unexpected card typography`);
@@ -718,6 +872,18 @@ async function runViewportChecks(browser, url, viewport, label) {
     assert.ok(await inspector.isHidden());
     assert.equal(await page.locator('.wv-neighbor, [data-wv-node][data-selected]').count(), 0);
   };
+  await assertZoom(page, 1);
+  for (const width of [viewport.width > 640 ? 390 : 1440, viewport.width]) {
+    await page.setViewportSize({ ...viewport, width });
+    await page.waitForSelector(`.wv-root[data-size="${width < 640 ? 'compact' : 'regular'}"]`);
+    await assertZoom(page, 1);
+    const offset = await page.evaluate(() => {
+      const v = document.querySelector('.wv-viewport').getBoundingClientRect();
+      const h = document.querySelector('[data-wv-node="flight-control-core"]').getBoundingClientRect();
+      return Math.hypot((h.left + h.right - v.left - v.right) / 2, (h.top + h.bottom - v.top - v.bottom) / 2);
+    });
+    assert.ok(offset <= 1, `Hub shifted ${offset}px at the ${width}px breakpoint`);
+  }
   await checkOverflow('robotics-fleet-hub');
   const drillable = page.locator('[data-wv-node="sub-navigation"]');
   assert.equal(await drillable.locator('.wv-node-arrow').textContent(), '↗');
@@ -794,6 +960,7 @@ async function runViewportChecks(browser, url, viewport, label) {
     };
   });
   assert.ok(splitCheck.panelHeight > 80, `[${label}] Split panel should be visible with height > 80px`);
+  assert.equal(await page.locator('.wv-panel-pane').evaluate(el => getComputedStyle(el).userSelect), 'text');
   assert.ok(splitCheck.panelTop >= splitCheck.canvasBottom - 2, `[${label}] Panel must sit below canvas`);
   assert.equal(splitCheck.stopCtrl, true, `[${label}] Pause Production Deploys control must be present`);
   assert.equal(splitCheck.safetyChips, 4, `[${label}] Expected 4 deployment safety net chips`);
@@ -881,10 +1048,11 @@ async function runViewportChecks(browser, url, viewport, label) {
   const vpBox = await page.locator('.wv-viewport').boundingBox();
   await page.mouse.move(vpBox.x + vpBox.width / 2, vpBox.y + vpBox.height / 2);
   await page.mouse.wheel(0, -180);
+  await page.waitForFunction(before => window.__WV_CONTROLLER.getState().camera.scale > before, scaleBefore);
   const scaleAfter = await page.evaluate(() => window.__WV_CONTROLLER.getState().camera.scale);
   assert.ok(scaleAfter > scaleBefore, `[${label}] Wheel zoom in should increase scale (${scaleBefore} -> ${scaleAfter})`);
 
-  await checkOverflow('wheel zoom');
+  await checkOverflow('wheel zoom', { opening: false, fit: false });
 
   // 7. Streaming Topology (3-column architecture + focal stack + scheduled routines)
   await page.click('[data-example-target="streaming-topology-routines"]');
@@ -903,7 +1071,7 @@ async function runViewportChecks(browser, url, viewport, label) {
 
   await page.click('#theme-toggle');
   assert.equal(await page.locator('.wv-root').getAttribute('data-wv-theme'), 'dark');
-  await checkOverflow('topology dark');
+  await checkOverflow('topology dark', { opening: false });
   await page.click('#theme-toggle');
 
   const topoCheck = await page.evaluate(() => ({
@@ -952,7 +1120,7 @@ async function runViewportChecks(browser, url, viewport, label) {
 
   await checkIllustrations(page, viewport, checkOverflow);
 
-  // 10. Legacy Plan v1 (Guarded mode) and data-note-anchor parity
+  // 10. Legacy Plan v1 still accepts the guarded option and exposes note anchors.
   await page.click('[data-example-target="legacy-plan-v1"]');
   await page.waitForSelector('[data-note-anchor="diagram:plan-validator"]');
   await checkOverflow('legacy-plan-v1');
@@ -973,6 +1141,8 @@ async function runViewportChecks(browser, url, viewport, label) {
   await checkOverflow('long labels');
   await checkZoneHues(page, label);
   await checkToolbarlessNavigation(page);
+  await checkCanvas(page, viewport);
+  if (viewport.width === 1440) await checkCanvas(page, viewport, true);
 
   assert.deepEqual(consoleErrors, [], `[${label}] Console errors detected: ${consoleErrors.join('; ')}`);
   assert.deepEqual(pageErrors, [], `[${label}] Page errors detected: ${pageErrors.join('; ')}`);

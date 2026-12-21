@@ -25,8 +25,8 @@ Sections and items are ordered by descending importance. Scores follow `1-10` (`
 | Multi-altitude hub centering (`centerErrorPx <= 1.0px`) & drill-down | 9 | Ramp 1 | Yes | Yes | Yes | Yes | Partial (static snapshot) | `tests/layout-router.test.ts`, `scripts/verify-chromium.mjs` |
 | Flowchart primitives (multi-band swimlanes, zones, diamonds, ensembles, vertical `manifold` fan-out, `collector` rails, safety strips) | 9 | Ramp 1 | Yes | Yes | Yes | Yes | Yes | `tests/layout-router.test.ts`, `scripts/verify-chromium.mjs` |
 | 3-column system `topology` layout (external groups, seven focal hues, dashed standby slots, inline `routine` schedules) | 9 | Ramp 1 | Yes | Yes | Yes | Yes | Yes | `tests/layout-router.test.ts`, `scripts/verify-chromium.mjs` |
-| Centered cards, semantic colors, stage arrival and staggered SVG dots on unblocked wires with reduced motion and print support | 9 | Ramp 1 | Yes | Yes | Yes | Yes | Yes | `scripts/verify-chromium.mjs` |
-| Cursor-anchored wheel zoom, drag pan, and touch gestures | 9 | Ramp 1 | Yes | Yes | Yes | Yes | Yes (embedded) | `tests/layout-router.test.ts`, `scripts/verify-chromium.mjs` |
+| Centered cards, semantic colors, entrance motion only between views and staggered SVG dots on unblocked wires with reduced motion and print support | 9 | Ramp 1 | Yes | Yes | Yes | Yes | Yes | `scripts/verify-chromium.mjs` |
+| Exact 100% opening and reset, fit, cursor-anchored wheel zoom, direct drag panning, touch gestures and stable zoom on resize | 9 | Ramp 1 | Yes | Yes | Yes | Yes | Yes (embedded) | `tests/layout-router.test.ts`, `scripts/verify-chromium.mjs` |
 | Host zoom controls with `showToolbar: false` and `onCameraChange` | 9 | Ramp 1 | Yes | Yes | N/A | N/A | N/A | `scripts/verify-chromium.mjs` |
 | Offline-safe zero-network bundle (`<= 45 KB` gzipped) | 9 | Ramp 1 | Yes | Yes | Yes | Yes | Yes | `scripts/verify-agnosticism.mjs` |
 

@@ -116,6 +116,9 @@ function validateDocument(input, opts) {
       if (SECRET_RE.test(val)) {
         err("secret-hygiene", path, "String matches a restricted credential prefix.");
       }
+      if (val.includes(";") && !val.startsWith("data:") && /\.(summary|subtitle|recovery|fallback|explanation)$/.test(path)) {
+        warn("semicolon-prose", path, "Use periods instead of semicolons in workflow descriptions.");
+      }
       return;
     }
     if (Array.isArray(val)) {

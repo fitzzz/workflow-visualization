@@ -26,7 +26,10 @@ The reference applies to the diagram alone. Keep the viewer independent of host 
 - Decisions show only the centered question inside a white SVG diamond with a 1.35px `#6595c2` stroke. Hover changes the fill to `#f2f9ff` and stroke to `#2d86df`.
 - Use rounded orthogonal wires with a 1.6px base stroke. Give each wire a solid 6px canvas-colored halo, including dashed lines. Paint the halos of shared bus legs together before their strokes so real junctions stay connected. Place branch labels near their source after routing and preserve authored Title Case. Keep other edge annotations uppercase. Avoid wires and crossings.
 - Give every unblocked wire a single `.wv-wire-ball` with a 3px radius, solid wire-colored fill and 1.6px canvas-colored outline. Keep ports flush. Draw balls above all line halos. Use SVG `animateMotion` with a local `mpath` reference to the exact rounded path, paced over a repeating four-second cycle from source to arrowhead. Stagger sibling branches and keep their slots stable on live updates. Reuse that path for the knockout with `use`.
-- Animate `.wv-stage` on entry and navigation from 96% scale and 40% opacity over 0.32s with ease-out. Disable transitions and entrance motion and hide the balls for reduced motion and print.
+- Open each view at exactly 100%. Scroll or pan to reach overflow. Zoom steps must land on 100%. Click `%` to reset to 100% or `[ ]` to fit all.
+- Drag directly on the canvas, stage headings or cards to pan, with no "Explore canvas" mode. Prevent text selection there. Keep preview, inspector and panel text selectable.
+- Animate only `.wv-stage.wv-navigating` between views from 96% scale and 40% opacity over 0.24s with ease-out. Mount and resize at full opacity. Preserve zoom on resize. Disable transitions and entrance motion and hide the balls for reduced motion and print.
+- Write workflow descriptions in short sentences. Separate them with periods instead of semicolons.
 - Default swimlanes and sidecars use translucent crystal white (34% white) with a 1px ice-blue `#c6dbee` border. External boundaries use 40% white and a stronger `#91b2d1` dashed outline. Keep the dot grid visible through each surface. Cards stay solid and elevated.
 - Share one viewer-scoped diagonal SVG reflection across those panels. Inset the sheen from the outline, with a 1px white highlight along the rounded top edge. In dark mode use translucent deep blue, a muted blue reflection and a pale rim. Switch the fill, reflection, rim and header colors together with CSS tokens. Leave hue palettes and unframed lanes untouched.
 - Use cool blue mono headings, with light outlined tags for boundaries and sidecars that adapt to dark mode. Keep safety strips and KPI panels quiet.
@@ -61,7 +64,7 @@ Use the bundled Inter Variable and Geist Mono fonts with automatic optical sizin
 | --- | --- | --- | --- |
 | `--wv-fs-eyebrow` | 10px | 10px | Uppercase Geist Mono, weight 500 to 550, tracking 0.06em. Use for eyebrows, preview metadata, guard and section headings, safety titles and KPI metadata. Edge labels use weight 520 and tracking 0.05em. |
 | `--wv-fs-body` | 12px | 12px | Inter Variable 400 with 1.38 line height for prose, ensemble members, guards, legends, notes and tables. Use Geist Mono 500 for telemetry, values and code references. Zone headers use uppercase Geist Mono 550 with 0.06em tracking. |
-| `--wv-fs-chrome` | 12px | 12px | Inter Variable 500 for buttons, tabs, playback controls, safety chips, guard prompts, strip labels and KPI labels. |
+| `--wv-fs-chrome` | 12px | 12px | Inter Variable 500 for buttons, tabs, playback controls, safety chips, strip labels and KPI labels. |
 | `--wv-fs-title` | 14px | 14px | Inter Variable 575 with 1.28 line height and -0.01em tracking for standard card titles. Decisions use weight 520 and 1.32 line height. Inspector titles use weight 600. |
 | `--wv-fs-hub` | 16px | 16px | Inter Variable 600 with 1.25 line height and -0.015em tracking for hub titles and the gallery heading. |
 | `--wv-fs-kpi` | 20px | 18px | Geist Mono 550 with tabular numerals and -0.03em tracking for KPI values. |

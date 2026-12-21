@@ -293,7 +293,7 @@
             { "id": "sw-cap", "label": "Hard $150 Auto-Refund Cap", "trigger": "Claim exceeds $150", "recovery": "Routes to Senior Support Agent", "targets": ["sup-damage-refund"] },
             { "id": "sw-dual", "label": "Dual-Model Claim Verification", "trigger": "Models disagree on delivery photo", "recovery": "Holds reship for human review", "targets": ["sup-dual-claim"] },
             { "id": "sw-sla", "label": "Unread >15m SLA Alert", "trigger": "Ticket sits unread > 15m", "recovery": "Pings support lead on-call", "targets": ["sup-new-ticket"] },
-            { "id": "sw-portal", "label": "Carrier Captcha Isolation", "trigger": "Carrier blocks automated lookup", "recovery": "Stops cleanly; preserves unread thread", "targets": ["car-blocked", "car-stopped"] }
+            { "id": "sw-portal", "label": "Carrier Captcha Isolation", "trigger": "Carrier blocks automated lookup", "recovery": "Stops cleanly. Preserves unread thread.", "targets": ["car-blocked", "car-stopped"] }
           ]
         }
       ]

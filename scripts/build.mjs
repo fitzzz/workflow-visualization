@@ -62,9 +62,11 @@ bunBuild([
   'react/jsx-runtime',
 ]);
 
-// 2. Standalone browser IIFE bundle (minified, zero-CDN)
+// 2. The browser consumes window.WorkflowViewer. Import for side effects so
+// Bun omits the unused module export table and its interop helpers.
+writeFileSync(join(tmpEntries, 'embed.ts'), `import '../../src/embed/index.ts';\n`);
 bunBuild([
-  './src/embed/index.ts',
+  './dist/.entries/embed.ts',
   '--outfile',
   './dist/embed.iife.js',
   '--format',

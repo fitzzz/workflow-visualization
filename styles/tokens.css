@@ -337,7 +337,6 @@
 .wv-btn,
 .wv-tab-btn,
 .wv-safety-chip,
-.wv-guard-badge,
 .wv-example-bar,
 .wv-inspector-close,
 .wv-kpi-card,
@@ -462,9 +461,17 @@
   outline: none;
 }
 
-.wv-viewport[data-guarded="true"]:not([data-active="true"]) {
-  cursor: pointer;
-  touch-action: pan-y;
+.wv-viewport,
+.wv-node {
+  -webkit-user-select: none;
+  user-select: none;
+}
+
+.wv-preview,
+.wv-inspector,
+.wv-panel-pane {
+  -webkit-user-select: text;
+  user-select: text;
 }
 
 .wv-viewport[data-dragging="true"] {
@@ -476,7 +483,10 @@
   inset: 0;
   transform-origin: 0 0;
   pointer-events: none;
-  animation: wv-arrive 0.32s ease-out both;
+}
+
+.wv-stage.wv-navigating {
+  animation: wv-arrive 0.24s ease-out both;
 }
 
 /* Center the entrance without overwriting the pan and zoom transform. */
@@ -523,24 +533,6 @@
   pointer-events: none;
 }
 
-/* Guarded overlay prompt */
-.wv-guard-badge {
-  position: absolute;
-  right: 12px;
-  bottom: 12px;
-  z-index: 15;
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  padding: 5px 10px;
-  border-radius: var(--wv-radius-pill);
-  border: 1px solid var(--wv-border);
-  background: var(--wv-surface);
-  color: var(--wv-ink);
-  box-shadow: var(--wv-shadow-node);
-  cursor: pointer;
-}
-
 /* Card dimensions and line boxes correspond to estimateNodeSize. */
 .wv-node {
   position: absolute;
@@ -562,7 +554,6 @@
   gap: 4px;
   box-shadow: var(--wv-shadow-node);
   cursor: pointer;
-  user-select: text;
   overflow-wrap: anywhere;
   transition: color 0.2s, border-color 0.2s, box-shadow 0.2s, opacity 0.22s;
 }
@@ -1558,8 +1549,6 @@
   padding: 10px 0;
   overscroll-behavior: contain;
   cursor: auto;
-  user-select: text;
-  -webkit-user-select: text;
   touch-action: pan-y;
   overflow-wrap: anywhere;
   filter: drop-shadow(0 7px 14px rgb(20 48 84 / 12%));
@@ -1642,7 +1631,7 @@
 .wv-preview-link:hover { text-decoration: underline; }
 
 @media (prefers-reduced-motion: reduce), print {
-  .wv-stage {
+  .wv-stage.wv-navigating {
     animation: none;
   }
   .wv-wire-ball {
@@ -1665,7 +1654,6 @@
     overflow: visible !important;
   }
   .wv-toolbar,
-  .wv-guard-badge,
   .wv-example-bar,
   .wv-split-divider {
     display: none !important;

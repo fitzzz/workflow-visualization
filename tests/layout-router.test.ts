@@ -4,7 +4,7 @@ import { dirname, join, resolve } from 'node:path';
 import test from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { fromPlanDiagramV1, type LegacyPlanDiagramV1 } from '../src/adapters/plan-v1.ts';
-import { computeCameraFit, zoomAboutPoint } from '../src/core/camera.ts';
+import { computeCameraAtScale, computeCameraFit, stepZoomScale, zoomAboutPoint } from '../src/core/camera.ts';
 import { layoutView } from '../src/core/layout.ts';
 import { estimateNodeSize } from '../src/core/metrics.ts';
 import { reportScene } from '../src/core/router.ts';
@@ -607,4 +607,45 @@ test('gallery boxes have concise titles and retain their explanations in the pre
       }
     }
   }
+});
+
+test('camera opens at exact 100% with scrollable overflow and discrete zoom stops always hit 100%', () => {
+  const bounds = { minScale: 0.25, maxScale: 3 };
+  // Stepping up from any sub-100% zoom eventually lands on exact 1.0 without skipping over it
+  for (const start of [0.5, 0.61, 0.74, 0.85, 0.91, 0.99]) {
+    let s = start;
+    const visited = [s];
+    for (let i = 0; i < 12 && s < 1.25; i++) {
+      s = stepZoomScale(s, 1, bounds);
+      visited.push(s);
+    }
+    assert.ok(visited.includes(1), `Stepping up from ${start} must land on exact 1.0 (visited ${visited.join(', ')})`);
+  }
+  // Stepping down from above 100% lands on exact 1.0
+  for (const start of [1.01, 1.11, 1.15, 1.25, 1.5]) {
+    let s = start;
+    const visited = [s];
+    for (let i = 0; i < 8 && s > 0.75; i++) {
+      s = stepZoomScale(s, -1, bounds);
+      visited.push(s);
+    }
+    assert.ok(visited.includes(1), `Stepping down from ${start} must land on exact 1.0 (visited ${visited.join(', ')})`);
+  }
+
+  const catalog = loadExampleCatalog();
+  const cicd = catalog.find((d) => d.id === 'cicd-release-pipeline')!;
+  const cicdScene = layoutView(cicd.views[cicd.root_view], { sizeClass: 'regular', containerWidth: 650 });
+  const flowCam = computeCameraAtScale(cicdScene, { width: 650, height: 480 }, 'regular', 1);
+  assert.equal(flowCam.scale, 1);
+  // Overflowing flow aligns left edge to padding (32px) so Stage 1 is immediately readable
+  assert.equal(Math.round(flowCam.tx + cicdScene.bounds.minX), 32);
+
+  const navHub = catalog.find((d) => d.id === 'robotics-navigation-hub')!;
+  const hubScene = layoutView(navHub.views[navHub.root_view], { sizeClass: 'regular', containerWidth: 960 });
+  const hubCam = computeCameraAtScale(hubScene, { width: 960, height: 540 }, 'regular', 1);
+  assert.equal(hubCam.scale, 1);
+  const centerScreenX = hubScene.centerOrigin!.x * hubCam.scale + hubCam.tx;
+  const centerScreenY = hubScene.centerOrigin!.y * hubCam.scale + hubCam.ty;
+  assert.ok(Math.abs(centerScreenX - 480) <= 1.0);
+  assert.ok(Math.abs(centerScreenY - 270) <= 1.0);
 });

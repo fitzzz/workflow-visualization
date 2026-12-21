@@ -164,3 +164,21 @@ test('nested detail and panel limits keep strict caps, item paths and target che
   assert.ok(legacy.warnings.some(e => e.path.endsWith('.facts[0].value')));
   assert.ok(legacy.errors.some(e => e.code === 'missing-ref'));
 });
+
+test('validator warns on semicolons in workflow descriptions and all gallery examples use periods', () => {
+  const catalog = loadExampleCatalog();
+  for (const doc of catalog) {
+    const res = validateDocument(doc, { profile: 'strict' });
+    assert.equal(
+      res.warnings.some((w) => w.code === 'semicolon-prose'),
+      false,
+      `Example "${doc.id}" should not contain semicolons in descriptions`
+    );
+  }
+  const withSemicolon = structuredClone(catalog[0]);
+  const firstView = withSemicolon.views[withSemicolon.root_view];
+  firstView.nodes[0].summary = 'Checks state under lock; updates rows safely.';
+  const warned = validateDocument(withSemicolon, { profile: 'strict' });
+  assert.equal(warned.valid, true);
+  assert.ok(warned.warnings.some((w) => w.code === 'semicolon-prose'));
+});
