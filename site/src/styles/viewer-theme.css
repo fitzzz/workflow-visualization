@@ -1,0 +1,24 @@
+/* The page palette for the diagrams, set through the package's own design tokens.
+   Exception cards and wires keep the package's amber. */
+.wv-root[data-wv-theme="light"]{
+  --wv-bg:#fff;--wv-canvas-bg:#fdfdfe;--wv-canvas-wash:#e6f0ff88;--wv-toolbar-bg:rgba(253,253,254,.94);
+  --wv-surface-subtle:#f6f7f9;--wv-surface-muted:#eef0f3;--wv-surface-standby:#fbfcfd;--wv-dot-color:#5a657438;
+  --wv-zone-ink:#2f5fa8;--wv-wire:#2c78de;--wv-wire-active:#0a55cc;--wv-wire-label:#4d5562;--wv-eyebrow:#5d6673;
+  --wv-trigger:#0e1116;--wv-trigger-border:#0e1116;--wv-handoff:#1a5fc4;
+  --wv-ink:#0e1116;--wv-ink-muted:#565d69;--wv-ink-faint:#6a7280;--wv-border:#dcdfe5;--wv-border-subtle:#e8eaee;--wv-frame-border:#dcdfe5;
+  --wv-card-border:#c3c8d1;--wv-card-hover:#1f6fe0;--wv-title-hover:#1a5fc4;--wv-zone-border:#cfdcf2;--wv-boundary-border:#93b5e6;
+  --wv-tone-internal:#1a63cf;--wv-tone-external:#1a63cf;--wv-tone-negative:#b45309;
+  --wv-tone-decision-stroke:#5794e8;--wv-tone-decision-hover:#1f6fe0;--wv-decision-hover-bg:#f0f6ff;
+}
+.wv-root[data-wv-theme="dark"]{
+  --wv-bg:#0a0c10;--wv-canvas-bg:#0a0c10;--wv-canvas-wash:#14284a66;--wv-toolbar-bg:rgba(10,12,16,.94);
+  --wv-surface:#151920;--wv-surface-subtle:#0f1217;--wv-surface-muted:#20252e;--wv-surface-standby:#11151b;
+  --wv-surface-zone:rgb(30 42 62 / 42%);--wv-surface-boundary:rgb(22 45 88 / 42%);--wv-zone-reflection:rgb(200 220 255 / 8%);--wv-zone-rim:rgb(210 225 255 / 20%);
+  --wv-zone-ink:#c5d5ec;--wv-dot-color:rgba(140,155,180,.28);--wv-wire:#5b9dff;--wv-wire-active:#b5d5ff;--wv-wire-label:#b3bbc8;
+  --wv-ink:#f6f7f9;--wv-ink-muted:#b3bbc8;--wv-ink-faint:#929ba9;--wv-border:#2f3641;--wv-border-subtle:#252b34;--wv-frame-border:#252b34;
+  --wv-card-border:#3b4452;--wv-card-hover:#5b9dff;--wv-zone-border:#2c3a50;--wv-boundary-border:#4f7fc0;--wv-eyebrow:#a7b1c0;
+  --wv-tone-internal:#8abaff;--wv-tone-external:#8abaff;--wv-tone-negative:#ffa94d;--wv-trigger:#232a36;--wv-trigger-border:#7a8699;--wv-handoff:#9ccaff;
+  --wv-tone-decision-bg:#111a28;--wv-tone-decision-stroke:#5b9dff;--wv-tone-decision-hover:#b5d5ff;--wv-decision-hover-bg:#1a2940;--wv-title-hover:#9ccaff;
+}
+.wv-root [data-hue="sapphire"]{--wv-hue-bed:#e6f0ff;--wv-hue-line:#2c78de;--wv-hue-ink:#1a5fc4;--wv-card-border:#a9c6f0}
+.wv-root[data-wv-theme="dark"] [data-hue="sapphire"]{--wv-hue-bed:#0f2140;--wv-hue-line:#5b9dff;--wv-hue-ink:#b5d5ff;--wv-surface:#17305a;--wv-card-border:#3f70b8}

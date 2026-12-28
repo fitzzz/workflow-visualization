@@ -1,0 +1,173 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Workflow Visualization</title>
+<meta name="description" content="{{share-text}}">
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="Workflow Visualization">
+<meta property="og:title" content="{{share-title}}">
+<meta property="og:description" content="{{share-text}}">
+{{share-url}}<meta property="og:image" content="{{share-image}}">
+<meta property="og:image:type" content="image/png">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta property="og:image:alt" content="{{share-alt}}">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="twitter:title" content="{{share-title}}">
+<meta name="twitter:description" content="{{share-text}}">
+<meta name="twitter:image" content="{{share-image}}">
+<meta name="twitter:image:alt" content="{{share-alt}}">
+<link rel="icon" href="{{icon}}">
+<!-- Inter: Copyright 2020 The Inter Project Authors. Geist Mono: Copyright 2023 Vercel. Both under the SIL Open Font License 1.1, https://openfontlicense.org. -->
+<style id="wv-css">{{viewer-css}}</style>
+<style>{{page-css}}</style>
+<noscript><style>.hero .sr{position:static;width:auto;height:auto;clip-path:none;white-space:normal;font:650 64px/1 var(--sans);letter-spacing:-.048em;margin:0 0 24px var(--m)}.hero{padding-top:90px}</style></noscript>
+</head>
+<body>
+<div class="page">
+
+<header class="hero" id="top">
+  <canvas aria-hidden="true"></canvas>
+  <nav class="top" aria-label="Page">
+    <a class="mark" href="#top" aria-label="Workflow Visualization, top of page">{{mark}}</a>
+    <a href="#try">Try it</a>
+    <a class="opt" href="#how">How it works</a>
+    <a href="#examples">Examples</a>
+    <a class="opt" href="#open">Open source</a>
+  </nav>
+  <button class="lights" id="lights" role="switch" aria-checked="true" aria-label="Lights"><i></i><span aria-hidden="true">Lights</span></button>
+  <h1 class="sr">Workflow Visualization</h1>
+  <div class="say">
+    <p class="big"><span>Describe the steps.</span> <span>Get the diagram.</span></p>
+    <p class="lede">Workflow Visualization is an open source library. You or your agent write the steps. It draws a diagram people can click, zoom and follow.</p>
+    <p class="acts"><a class="key go" href="#start">Get started</a><a class="key outline" href="https://github.com/fitzzz/workflow-visualization" target="_blank" rel="noopener">GitHub Repo <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 12h18m-7-7 7 7-7 7"/></svg></a></p>
+  </div>
+</header>
+
+<main>
+<section id="try" aria-labelledby="h-try">
+  <div class="head" data-to="#bench">
+    <h2 id="h-try"><span>Flip a switch.</span> <span>It makes room.</span></h2>
+    <p>Each switch edits the JSON. The library redraws the diagram to fit.</p>
+  </div>
+  <div class="frame bench" id="bench">
+    <div class="wall">
+      <div id="wall"></div>
+      <span class="hint" id="hint">Click a card for details. Drag to move.</span>
+      <div class="zoom"><button type="button" data-zoom="0.8" aria-label="Zoom out">−</button><button type="button" data-zoom="fit">Fit</button><button type="button" data-zoom="1.2" aria-label="Zoom in">+</button></div>
+    </div>
+    <div class="controls">
+      <h3>Change the workflow</h3>
+      <div class="switches" id="switches"></div>
+      <h3>Send live status</h3>
+      <div class="live">
+        <button type="button" class="key small go" id="send">Send an order</button>
+        <button type="button" class="key small amber" id="shelf" aria-pressed="false">Empty the shelf</button>
+        <p id="say" role="status"></p>
+      </div>
+    </div>
+    <div class="file">
+      <div class="bar"><h3>The JSON behind it</h3><span class="state" id="state" role="status">Valid</span></div>
+      <div class="edit"><pre id="marks" aria-hidden="true"></pre><textarea id="json" spellcheck="false" autocapitalize="off" autocomplete="off" wrap="off" aria-label="Workflow JSON. Edit it and the diagram updates."></textarea></div>
+      <div class="live">
+        <button type="button" class="key small quiet" data-copy="#json">Copy the JSON</button>
+        <button type="button" class="key small quiet" id="save">Save as a web page</button>
+        <span class="note">One file. Works offline.</span>
+      </div>
+    </div>
+  </div>
+</section>
+
+<section id="how" aria-labelledby="h-how">
+  <div class="head" data-from="#bench" data-to="#w1,#w2">
+    <h2 id="h-how"><span>You write.</span> <span>It arranges.</span></h2>
+    <p>Say what each step is and what comes next. You never set a position. The library places every card and routes each line around the others.</p>
+  </div>
+  <div class="words">
+    <article class="word" id="w1"><h3>A step</h3><pre>{ "id": "pack", "kind": "step",
+  "label": "Pack the Box" }</pre><div class="mini" data-mini="step"></div></article>
+    <article class="word" id="w2"><h3>What comes next</h3><pre>{ "id": "pack-ship",
+  "from": "pack", "to": "ship" }</pre><div class="mini" data-mini="next"></div></article>
+    <article class="word" id="w3"><h3>A choice</h3><pre>{ "id": "stock",
+  "kind": "decision",
+  "label": "In Stock?" }</pre><div class="mini" data-mini="choice"></div></article>
+    <article class="word" id="w4"><h3>A schedule</h3><pre>{ "id": "monday", "kind": "trigger",
+  "presentation": "schedule",
+  "hue": "sapphire",
+  "label": "Mondays, 9 AM" }</pre><div class="mini" data-mini="schedule"></div></article>
+  </div>
+</section>
+
+<section id="examples" aria-labelledby="h-ex">
+  <div class="head" data-from="#w3,#w4" data-to="#frame-ex">
+    <h2 id="h-ex"><span>Open a card.</span> <span>Go deeper.</span></h2>
+    <p>These samples come with the project. The organizations and data are made up.</p>
+    <div class="pick" id="pick" role="group" aria-label="Choose an example"></div>
+    <p class="tip" id="tip" role="status"></p>
+  </div>
+  <div class="frame gallery" id="frame-ex"><div id="gallery"></div></div>
+</section>
+
+<section id="start" aria-labelledby="h-start">
+  <div class="head" data-from="#frame-ex" data-to="#s1,#s2">
+    <h2 id="h-start"><span>Your turn.</span></h2>
+    <p>The built files are in the repository, so there is nothing to compile.</p>
+  </div>
+  <div class="ways">
+    <article class="way" id="s1">
+      <h3>Ask your agent</h3>
+      <p>Paste this into your current coding agent session.</p>
+      <pre id="c1">{{snippet-agent}}</pre>
+      <button type="button" class="key small go" data-copy="#c1">Copy the prompt</button>
+    </article>
+    <article class="way" id="s2">
+      <h3>Add one to a page</h3>
+      <p>Clone <a href="https://github.com/fitzzz/workflow-visualization" target="_blank" rel="noopener">the repo</a>, save this as hello.html inside it, then open it.</p>
+      <pre id="c2" class="code" tabindex="0" aria-label="Example page">{{snippet-page}}</pre>
+      <button type="button" class="key small go" data-copy="#c2">Copy the page</button>
+    </article>
+  </div>
+</section>
+
+<section id="open" aria-labelledby="h-open">
+  <div class="head" data-from="#s1,#s2" data-to="#plate">
+    <h2 id="h-open"><span>Open source.</span> <span>Yours to use.</span></h2>
+    <p>Workflow Visualization is a personal project by <a href="https://github.com/fitzzz" target="_blank" rel="noopener">Fitz, @fitzzz</a>. The MIT License lets you use it, change it and share it.</p>
+  </div>
+  <div class="frame plate" id="plate">
+    <dl>
+      <div><dt>Works in</dt><dd>Any web page, React 18 or later, and web views in Mac and iPhone apps.</dd></div>
+      <div><dt>Size</dt><dd>One script under 45 KB compressed, plus one stylesheet.</dd></div>
+      <div><dt>Needs</dt><dd>No other packages. No internet connection once you have the files.</dd></div>
+      <div><dt>Diagrams</dt><dd>Flow, hub, layers and system map.</dd></div>
+      <div><dt>Live data</dt><dd>Send a new status and the diagram updates in place.</dd></div>
+      <div><dt>Look</dt><dd>Light and dark. Motion stops for people who ask for less of it.</dd></div>
+      <div><dt>Keyboard</dt><dd>Arrow keys move between cards. Escape goes back.</dd></div>
+      <div><dt>Checking</dt><dd>A validator points to mistakes in the JSON.</dd></div>
+    </dl>
+  </div>
+  <footer class="foot">
+    <nav aria-label="Project">
+      <a class="key go" href="https://github.com/fitzzz/workflow-visualization" target="_blank" rel="noopener">View on GitHub</a>
+      <a href="https://github.com/fitzzz/workflow-visualization#readme" target="_blank" rel="noopener">Read the docs</a>
+      <a href="https://github.com/fitzzz/workflow-visualization/tree/main/examples" target="_blank" rel="noopener">Example files</a>
+      <a href="https://github.com/fitzzz/workflow-visualization/blob/main/LICENSE" target="_blank" rel="noopener">MIT License</a>
+    </nav>
+    <p class="credit">Open-source product by <a href="https://x.com/fitzblaku" target="_blank" rel="noopener">Fitz Blaku</a></p>
+  </footer>
+</section>
+</main>
+<p class="toast" id="toast" role="status"></p>
+</div>
+
+<script>{{hero-js}}</script>
+<script id="wv-examples" type="application/json">{{examples}}</script>
+<!-- workflow-visualization browser bundle.
+{{license}}
+-->
+<script id="wv-bundle">{{bundle}}</script>
+<script>{{main-js}}</script>
+</body>
+</html>

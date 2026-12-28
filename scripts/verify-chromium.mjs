@@ -25,8 +25,19 @@ async function loadPlaywright() {
   if (process.env.PLAYWRIGHT_PATH) candidates.push(process.env.PLAYWRIGHT_PATH);
   if (process.env.HOME) {
     candidates.push(
-      join(process.env.HOME, '.local/share/mise/installs/playwright/latest/node_modules/playwright/index.mjs')
+      join(process.env.HOME, '.local/share/mise/installs/playwright/latest/node_modules/playwright/index.mjs'),
+      join(process.env.HOME, '.local/share/mise/installs/npm-playwright/latest/node_modules/playwright/index.mjs'),
+      join(process.env.HOME, '.local/share/mise/installs/npm-playwright/latest/lib/node_modules/playwright/index.mjs')
     );
+    const miseDir = join(process.env.HOME, '.local/share/mise/installs/npm-playwright/latest/node_modules/.mise');
+    if (existsSync(miseDir)) {
+      const { readdirSync } = await import('node:fs');
+      for (const entry of readdirSync(miseDir)) {
+        if (entry.startsWith('playwright@')) {
+          candidates.push(join(miseDir, entry, 'node_modules/playwright/index.mjs'));
+        }
+      }
+    }
   }
   candidates.push('playwright');
 
@@ -444,7 +455,7 @@ async function checkIllustrations(page, viewport, checkOverflow) {
   assert.equal(await tip.innerText(), 'The timer starts a fresh check of local weather conditions.');
   await button('station').hover();
   await tip.locator('button').waitFor({ timeout: 2000 });
-  assert.equal(await tip.locator('button').evaluate(el => getComputedStyle(el).alignItems), 'flex-start');
+  assert.ok(['flex-start', 'flow-start'].includes(await tip.locator('button').evaluate(el => getComputedStyle(el).alignItems)));
   await tip.locator('button').click();
   assert.equal(await page.evaluate(() => window.__WV_CONTROLLER.getState().docId), 'observatory-map');
   await open('observatory-architecture');

@@ -1,0 +1,32 @@
+<!doctype html>
+<meta charset="utf-8">
+<link rel="stylesheet" href="styles/tokens.css">
+
+<workflow-viewer style="height: 420px">
+<script type="application/json">
+{
+  "schema_version": "workflow.v1",
+  "id": "hello",
+  "title": "Hello",
+  "root_view": "main",
+  "views": {
+    "main": {
+      "id": "main",
+      "title": "Hello",
+      "layout": "flow",
+      "nodes": [
+        { "id": "start", "kind": "trigger", "label": "Start Here" },
+        { "id": "work", "kind": "step", "label": "Do the Work" },
+        { "id": "done", "kind": "terminal", "label": "Finish" }
+      ],
+      "edges": [
+        { "id": "a", "from": "start", "to": "work" },
+        { "id": "b", "from": "work", "to": "done" }
+      ]
+    }
+  }
+}
+</script>
+</workflow-viewer>
+
+<script src="dist/embed.iife.js"></script>

@@ -1,8 +1,73 @@
+<p align="center">
+  <a href="https://fitzzz.github.io/workflow-visualization/">
+    <picture>
+      <source media="(prefers-color-scheme: dark)" srcset=".github/assets/hero-dark.png">
+      <source media="(prefers-color-scheme: light)" srcset=".github/assets/hero-light.png">
+      <img alt="Workflow Visualization: Describe the steps. Get the diagram." src=".github/assets/hero-light.png" width="100%">
+    </picture>
+  </a>
+</p>
+
 # workflow-visualization
 
-Application-agnostic, offline-safe, zoomable workflow and hierarchy viewer package (`<45 KB` gzipped IIFE bundle, zero runtime dependencies, React + custom element + WKWebView bridge).
+**[Website & Live Demo](https://fitzzz.github.io/workflow-visualization/)** · **[Examples](examples/)** · **[JSON Schema](schemas/workflow-graph.v1.schema.json)** · **[MIT License](LICENSE)**
 
-Authors and agents write **coordinate-free semantic JSON** (`workflow.v1`). The deterministic layout kernel and orthogonal router compute zero-overlap geometry (`wiresThroughNodes === 0`) across desktop (`1440px`+) and mobile (`390px`) automatically.
+Application-agnostic, offline-safe, zoomable workflow and hierarchy viewer package (`<45 KB` gzipped IIFE bundle, zero runtime dependencies, React + `<workflow-viewer>` custom element + WKWebView bridge).
+
+You or your agent write **coordinate-free semantic JSON** (`workflow.v1`). The deterministic layout kernel and orthogonal router compute zero-overlap geometry (`wiresThroughNodes === 0`) across desktop (`1440px`+) and mobile (`390px`) automatically.
+
+---
+
+## Get Started
+
+### 1. Ask your agent
+
+Paste this into your current coding agent session:
+
+```text
+Read the README and schemas/workflow-graph.v1.schema.json in https://github.com/fitzzz/workflow-visualization
+
+Visualize the workflow of what we are working on in this session as one workflow.v1 JSON file. Use short Title Case labels and one-sentence summaries with periods instead of semicolons. Run the file through validateDocument and fix every error, then render a standalone HTML page with the viewer and present it to me.
+```
+
+### 2. Add one to a page
+
+Clone the repository, save this as `hello.html` inside it, and open it:
+
+```html
+<!doctype html>
+<meta charset="utf-8">
+<link rel="stylesheet" href="styles/tokens.css">
+
+<workflow-viewer style="height: 420px">
+<script type="application/json">
+{
+  "schema_version": "workflow.v1",
+  "id": "hello",
+  "title": "Hello",
+  "root_view": "main",
+  "views": {
+    "main": {
+      "id": "main",
+      "title": "Hello",
+      "layout": "flow",
+      "nodes": [
+        { "id": "start", "kind": "trigger", "label": "Start Here" },
+        { "id": "work", "kind": "step", "label": "Do the Work" },
+        { "id": "done", "kind": "terminal", "label": "Finish" }
+      ],
+      "edges": [
+        { "id": "a", "from": "start", "to": "work" },
+        { "id": "b", "from": "work", "to": "done" }
+      ]
+    }
+  }
+}
+</script>
+</workflow-viewer>
+
+<script src="dist/embed.iife.js"></script>
+```
 
 ---
 
@@ -149,6 +214,7 @@ Serve the repository over any local static HTTP server (for example `python3 -m 
 ## Scripts
 
 - `npm run build`: Builds `dist/` ESM subpaths, `dist/embed.iife.js`, and self-contained `dist/viewer.html`.
+- `npm run site:build`: Builds the static landing page and Open Graph card into `site/dist/` from `site/src/` and the repository's own built bundle, styles, fonts, and examples.
 - `npm test`: Runs Node unit tests across schema validation, deterministic layout/routing, legacy plan adapter, and trace/diff logic.
 - `npm run examples:screenshots` renders every workflow in `examples/*.json` at a 1720px viewport width and 100% canvas zoom. Each PNG is 1720px wide and uses the same [six type tokens](.ai/rules/ui-design-language.md#locked-even-integer-type-scale).
 - `npm run verify:agnosticism`: Enforces core domain agnosticism, zero network calls in `src/`/`styles/`, zero U+2014 em dashes, and `<= 45 KB` gzipped IIFE bundle size.
@@ -166,4 +232,4 @@ Serve the repository over any local static HTTP server (for example `python3 -m 
 
 ## License
 
-Licensed under the [MIT](LICENSE) License.
+Open-source product by [Fitz Blaku](https://x.com/fitzblaku). Licensed under the [MIT](LICENSE) License.
