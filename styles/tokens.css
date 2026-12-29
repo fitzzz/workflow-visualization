@@ -969,6 +969,13 @@
   white-space: nowrap;
 }
 
+.wv-edge-pill[data-signal="true"],
+.wv-edge-pill[data-active] {
+  color: var(--wv-tone-internal);
+  background: var(--wv-surface);
+  box-shadow: 0 0 0 1px var(--wv-card-border);
+}
+
 .wv-edge-pill[data-tone="external"] { color: var(--wv-tone-external); }
 .wv-edge-pill[data-tone="exception"] { color: var(--wv-exception-ink); }
 .wv-edge-pill[data-tone="negative"] { color: var(--wv-tone-negative); }
@@ -1541,9 +1548,15 @@
   letter-spacing: normal;
 }
 
-.wv-previewing .wv-collector:not(:has(.wv-neighbor)) > use,
-.wv-previewing :is(.wv-node, [data-wv-edge], .wv-wire-ball):not(.wv-neighbor) {
-  opacity: 0.28;
+.wv-stage [data-latent="true"] { opacity: 0; pointer-events: none; }
+.wv-wire-ball[data-latent="true"] { display: none; }
+
+@media screen {
+  .wv-previewing .wv-collector:not(:has(.wv-neighbor)) > use,
+  .wv-previewing :is(.wv-node, [data-wv-edge], .wv-wire-ball, [data-wv-pill]):not(.wv-neighbor, [data-latent]) {
+    opacity: 0.28;
+  }
+  .wv-previewing [data-latent="true"].wv-neighbor { opacity: 0.72; }
 }
 
 /* Transparent padding bridges the entire distance between trigger and popup. */
@@ -1652,7 +1665,6 @@
 /* Print CSS */
 @media print {
   .wv-preview:not([hidden]) { display: none; }
-  .wv-previewing :is(.wv-node, [data-wv-edge]):not(.wv-neighbor) { opacity: 1; }
   .wv-root {
     border: 1px solid var(--wv-frame-border);
     height: auto !important;

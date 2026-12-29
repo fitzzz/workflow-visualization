@@ -3,6 +3,7 @@ import type {
   EdgeStyle,
   LayoutReport,
   LayoutScene,
+  LiveSignal,
   PlacedGuard,
   PlacedNode,
   PlacedStrip,
@@ -374,7 +375,8 @@ function getPortPoint(target: EndpointTarget, side: Side, frac: number): Point {
   if (side === 'east' || side === 'west') {
     return { x: side === 'east' ? x + w : x, y: y + (target.art || h) * f };
   }
-  const offset = target.art ? Math.round((f - 0.5) * target.art / 4) * 4 : (f - 0.5) * w;
+  const raw = target.art ? Math.round((f - 0.5) * target.art / 4) * 4 : (f - 0.5) * w;
+  const offset = target.art && raw !== 0 && Math.abs(raw) < 12 ? Math.sign(raw) * 12 : raw;
   return { x: x + w / 2 + offset, y: side === 'north' ? y : y + h };
 }
 
@@ -976,8 +978,9 @@ export function routeSceneEdges(params: {
     intersection: WorkflowIntersectionV1;
     bundledCount?: number;
   }>;
+  signals?: LiveSignal[];
 }): RoutedEdge[] {
-  const { view, zones, nodes, guards, strips, intersectionBindings } = params;
+  const { view, zones, nodes, guards, strips, intersectionBindings, signals } = params;
 
   const endpoints = new Map<string, EndpointTarget>();
   for (const n of nodes) {
@@ -1044,7 +1047,7 @@ export function routeSceneEdges(params: {
   const schedules = new Map<string, WorkflowEdgeV1[]>();
   const clocks = new Set(nodes.filter(n => n.node.presentation === 'schedule').map(n => n.id));
   for (const e of view.edges) {
-    if (!clocks.has(e.from) || e.label || e.bidirectional ||
+    if (!clocks.has(e.from) || e.visibility === 'active' || e.label || e.bidirectional ||
         (e.kind && e.kind !== 'flow') || (e.port_hint && e.port_hint !== 'auto')) continue;
     const group = schedules.get(e.to) ?? [];
     group.push(e);
@@ -1055,7 +1058,7 @@ export function routeSceneEdges(params: {
       route({ id: `__sched_collector_${id}`, kind: 'collector', sources: group.map(e => e.from), targets: [{ id }] }, group);
     }
   }
-  const bundledScheduleEdgeIds = new Set(routed.filter(e => e.sourceEdge).map(e => e.id));
+  const usedEdgeIds = new Set(routed.map(e => e.id));
 
   // Boundary zones lookup to mark boundary crossings
   const boundaryZones = zones.filter((z) => z.zone.kind === 'boundary');
@@ -1072,6 +1075,7 @@ export function routeSceneEdges(params: {
     bidirectional?: boolean;
     fromSide: Side;
     toSide: Side;
+    liveSignal?: boolean;
     sourceEdge?: WorkflowEdgeV1;
     busId?: string;
     intersectionId?: string;
@@ -1079,12 +1083,13 @@ export function routeSceneEdges(params: {
 
   const pending: PendingWire[] = [];
 
-  // Regular edges
-  for (const e of view.edges) {
-    if (bundledScheduleEdgeIds.has(e.id)) continue;
+  // Regular edges and dynamic signals share the same routing pass, so nodes stay put.
+  const addEdge = (e: WorkflowEdgeV1, liveSignal?: boolean) => {
+    if (usedEdgeIds.has(e.id)) return;
     const src = endpoints.get(e.from);
     const dst = endpoints.get(e.to);
-    if (!src || !dst) continue;
+    if (!src || !dst) return;
+    usedEdgeIds.add(e.id);
     const tone = inferEdgeTone(e, dst);
     const style = inferEdgeStyle(e, tone);
     const { fromSide, toSide } = pickSides(
@@ -1110,8 +1115,14 @@ export function routeSceneEdges(params: {
       bidirectional: e.bidirectional,
       fromSide,
       toSide,
-      sourceEdge: e,
+      liveSignal,
+      sourceEdge: liveSignal ? undefined : e,
     });
+  };
+  for (const e of view.edges) addEdge(e);
+  for (const sig of signals ?? []) {
+    // Relations default to dashed in inferEdgeStyle.
+    addEdge({ ...sig, kind: 'relation', tone: sig.tone ?? 'internal' }, true);
   }
 
   // Split auto-routed diamond branches sharing one compass tip onto free perpendicular tips.
@@ -1341,6 +1352,8 @@ export function routeSceneEdges(params: {
       kind: w.kind,
       tone: w.tone,
       style: w.style,
+      visibility: w.sourceEdge?.visibility,
+      liveSignal: w.liveSignal,
       bidirectional: w.bidirectional,
       points: pts,
       svgPath: pointsToRoundedSvgPath(pts, 10),

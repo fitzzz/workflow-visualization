@@ -232,38 +232,39 @@ function layoutZoneContents(zone, nodes, view, zoneStrips, compact) {
     }
     return finishZone(Math.max(260, maxColW + padX * 2), curY - gapY);
   }
-  if (arrange === "tracks" && !compact && nodes.length >= 3) {
-    const fwd = new Map;
-    const rev = new Map;
-    for (const n of nodes) {
-      fwd.set(n.id, []);
-      rev.set(n.id, []);
-    }
-    const addTrackLink = (u, v) => {
-      if (u === v || !nodeSet.has(u) || !nodeSet.has(v))
-        return;
-      if (!fwd.get(u).includes(v))
-        fwd.get(u).push(v);
-      if (!rev.get(v).includes(u))
-        rev.get(v).push(u);
-    };
-    for (const e of view.edges) {
-      if (e.kind === "loop")
-        continue;
-      addTrackLink(e.from, e.to);
-    }
-    for (const b of view.buses ?? []) {
-      for (const s of b.sources) {
-        for (const t of b.targets)
-          addTrackLink(s, t.id);
+  const fwd = new Map;
+  const rev = new Map;
+  for (const n of nodes) {
+    fwd.set(n.id, []);
+    rev.set(n.id, []);
+  }
+  const addLink = (u, v) => {
+    if (u === v || !nodeSet.has(u) || !nodeSet.has(v))
+      return;
+    if (!fwd.get(u).includes(v))
+      fwd.get(u).push(v);
+    if (!rev.get(v).includes(u))
+      rev.get(v).push(u);
+  };
+  for (const e of view.edges) {
+    if (e.kind === "loop")
+      continue;
+    addLink(e.from, e.to);
+  }
+  for (const b of view.buses ?? []) {
+    for (const s of b.sources) {
+      for (const t of b.targets) {
+        addLink(s, t.id);
       }
     }
+  }
+  const nodeMap = new Map(nodes.map((n) => [n.id, n]));
+  if (arrange === "tracks" && !compact && nodes.length >= 3) {
     const manifoldBus = (view.buses ?? []).find((b) => (b.kind === "manifold" || b.kind === "splitter") && b.sources.length === 1 && nodeSet.has(b.sources[0]) && b.targets.some((t) => nodeSet.has(t.id)));
     const collectorBus = (view.buses ?? []).find((b) => b.kind === "collector" && b.targets.length === 1 && nodeSet.has(b.targets[0].id) && b.sources.some((s) => nodeSet.has(s)));
     const routerId = manifoldBus?.sources[0] ?? nodes.filter((n) => (rev.get(n.id)?.length ?? 0) === 0 && (fwd.get(n.id)?.length ?? 0) >= 2).sort((a, b) => (fwd.get(b.id)?.length ?? 0) - (fwd.get(a.id)?.length ?? 0))[0]?.id;
     const sinkId = collectorBus?.targets[0].id ?? nodes.find((n) => n.id !== routerId && n.kind === "terminal")?.id ?? nodes.find((n) => n.id !== routerId && (fwd.get(n.id)?.length ?? 0) === 0 && (rev.get(n.id)?.length ?? 0) >= 2)?.id;
     if (routerId) {
-      const nodeMap = new Map(nodes.map((n) => [n.id, n]));
       const visited = new Set([routerId]);
       if (sinkId)
         visited.add(sinkId);
@@ -350,32 +351,6 @@ function layoutZoneContents(zone, nodes, view, zoneStrips, compact) {
       return finishZone(Math.max(360, rightEdgeX + padX), padTop + totalTracksH);
     }
   }
-  const fwd = new Map;
-  const rev = new Map;
-  for (const n of nodes) {
-    fwd.set(n.id, []);
-    rev.set(n.id, []);
-  }
-  const addLink = (u, v) => {
-    if (u === v || !nodeSet.has(u) || !nodeSet.has(v))
-      return;
-    if (!fwd.get(u).includes(v))
-      fwd.get(u).push(v);
-    if (!rev.get(v).includes(u))
-      rev.get(v).push(u);
-  };
-  for (const e of view.edges) {
-    if (e.kind === "loop")
-      continue;
-    addLink(e.from, e.to);
-  }
-  for (const b of view.buses ?? []) {
-    for (const s of b.sources) {
-      for (const t of b.targets) {
-        addLink(s, t.id);
-      }
-    }
-  }
   const indeg = new Map;
   for (const n of nodes)
     indeg.set(n.id, rev.get(n.id).length);
@@ -409,7 +384,6 @@ function layoutZoneContents(zone, nodes, view, zoneStrips, compact) {
   for (const n of nodes) {
     cols[rank.get(n.id) ?? 0].push(n.id);
   }
-  const nodeMap = new Map(nodes.map((n) => [n.id, n]));
   if (!view.zones?.length && !view.buses?.length && !guardSizes.size && cols[0].length === 1) {
     const primary = [cols[0][0]];
     const branches = new Map;
@@ -785,7 +759,6 @@ function buildHubLayout(view, sizeClass, showIntersections = true) {
   };
   placed.push(centerPlaced);
   byId.set(centerPlaced.id, centerPlaced);
-  const rawSatSizes = satellites.map((node) => estimateNodeSize(node, { compact }));
   const uniformSatW = !compact && satellites.length > 0 ? snap16Up(Math.max(192, ...satellites.filter((n) => n.kind !== "decision").map((n) => estimateNodeSize(n, { compact: false }).w))) : undefined;
   const getSatSize = (node) => estimateNodeSize(node, {
     compact,
@@ -810,11 +783,11 @@ function buildHubLayout(view, sizeClass, showIntersections = true) {
     placed.push(pn);
     byId.set(pn.id, pn);
   };
-  const sizes = satellites.length > 0 ? satellites.map(getSatSize) : rawSatSizes;
+  const sizes = satellites.map(getSatSize);
   const labelGap = Math.max(48, ...view.edges.map((e) => edgeLabelWidth(e.label ?? "") + 20));
   const maxSatH = Math.max(80, ...sizes.map((sz) => sz.h));
   const colGap = snap16Up(Math.max(compact ? 224 : 248, ...sizes.map((sz) => sz.w + (compact ? 48 : labelGap))));
-  const rowStep = snap16Up(Math.max(compact ? 112 : 128, maxSatH + (compact ? 36 : 40)));
+  const rowStep = snap16Up(Math.max(compact ? 112 : 128, maxSatH + (compact ? 48 : 40)));
   const rowGapY = snap16Up(Math.max(compact ? 128 : 192, (cSize.h + maxSatH) / 2 + (compact ? 48 : 72)));
   if (compact) {
     const topRows = Math.ceil(satellites.length / 4);
@@ -827,59 +800,22 @@ function buildHubLayout(view, sizeClass, showIntersections = true) {
   } else {
     const n = satellites.length;
     const flankX = Math.max(336, colGap);
+    const placeColumn = (column, x) => column.forEach((sat, i) => placeAtCenter(sat, x, (i - (column.length - 1) / 2) * rowStep));
+    const placeRow = (row, y) => row.forEach((sat, i) => placeAtCenter(sat, (i - (row.length - 1) / 2) * colGap, y));
     if (n <= 4) {
-      const leftCount = Math.ceil(n / 2);
-      const rightCount = n - leftCount;
-      for (let i = 0;i < leftCount; i++) {
-        const y = (i - (leftCount - 1) / 2) * rowStep;
-        placeAtCenter(satellites[i], -flankX, y);
-      }
-      for (let i = 0;i < rightCount; i++) {
-        const y = (i - (rightCount - 1) / 2) * rowStep;
-        placeAtCenter(satellites[leftCount + i], flankX, y);
-      }
-    } else if (n <= 8) {
-      const topCount = Math.ceil(n / 2);
-      const botCount = n - topCount;
-      for (let i = 0;i < topCount; i++) {
-        const x = (i - (topCount - 1) / 2) * colGap;
-        placeAtCenter(satellites[i], x, -rowGapY);
-      }
-      for (let i = 0;i < botCount; i++) {
-        const x = (i - (botCount - 1) / 2) * colGap;
-        placeAtCenter(satellites[topCount + i], x, rowGapY);
-      }
+      const split = Math.ceil(n / 2);
+      placeColumn(satellites.slice(0, split), -flankX);
+      placeColumn(satellites.slice(split), flankX);
     } else {
-      const rows = centerNode.presentation === "illustration" ? Math.max(8, Math.min(10, n - 2)) : 8;
-      const topRow = satellites.slice(0, Math.ceil(rows / 2));
-      const botRow = satellites.slice(topRow.length, rows);
-      const midFlanks = satellites.slice(rows, 12);
-      const overflow = satellites.slice(12);
-      topRow.forEach((sat, i) => {
-        const x = (i - (topRow.length - 1) / 2) * colGap;
-        placeAtCenter(sat, x, -rowGapY);
-      });
-      botRow.forEach((sat, i) => {
-        const x = (i - (botRow.length - 1) / 2) * colGap;
-        placeAtCenter(sat, x, rowGapY);
-      });
-      const leftFlank = [];
-      const rightFlank = [];
-      midFlanks.forEach((sat, i) => {
-        if (i % 2 === 0)
-          leftFlank.push(sat);
-        else
-          rightFlank.push(sat);
-      });
+      const rows = n <= 8 ? n : centerNode.presentation === "illustration" ? Math.max(8, Math.min(10, n - 2)) : 8;
+      const split = Math.ceil(rows / 2);
+      placeRow(satellites.slice(0, split), -rowGapY);
+      placeRow(satellites.slice(split, rows), rowGapY);
+      const flanks = satellites.slice(rows, 12);
       const outerFlankX = Math.max(flankX, 1.5 * colGap + 128);
-      leftFlank.forEach((sat, i) => {
-        const y = (i - (leftFlank.length - 1) / 2) * rowStep;
-        placeAtCenter(sat, -outerFlankX, y);
-      });
-      rightFlank.forEach((sat, i) => {
-        const y = (i - (rightFlank.length - 1) / 2) * rowStep;
-        placeAtCenter(sat, outerFlankX, y);
-      });
+      placeColumn(flanks.filter((_, i) => i % 2 === 0), -outerFlankX);
+      placeColumn(flanks.filter((_, i) => i % 2 === 1), outerFlankX);
+      const overflow = satellites.slice(12);
       overflow.forEach((sat, i) => {
         const rowSign = i % 2 === 0 ? -1 : 1;
         const idxInRow = Math.floor(i / 2);
@@ -993,59 +929,29 @@ function buildHubLayout(view, sizeClass, showIntersections = true) {
       });
       const railGap = 72;
       const railLeftX = compact ? -uniformPortalW / 2 : side === "left" ? snap8(minX - railGap - uniformPortalW) : snap8(maxX + railGap);
+      let top = -Infinity;
       if (compact) {
         const railHeight = cards.reduce((sum, card) => sum + card.h + 24, -24);
-        let y = side === "left" ? minY - railHeight - 48 : maxY + 48;
-        for (const { item, rep, pNode, w, h } of cards) {
-          const rect = { x: railLeftX, y: snap8(y), w, h };
-          y += h + 24;
-          placed.push({
-            id: pNode.id,
-            node: pNode,
-            rect,
-            cx: rect.x + rect.w / 2,
-            cy: rect.y + rect.h / 2,
-            isPortal: true,
-            portalMeta: {
-              direction: rep.direction,
-              remoteRef: rep.remote_ref,
-              remoteGroupLabel: rep.remote_group_label,
-              remoteUnitLabel: rep.remote_unit_label,
-              intersections: item.intersections,
-              bundledCount: item.bundledCount
-            }
-          });
-          const targetLocal = item.bundledCount ? centerNode.id : rep.local_node_id;
-          intersectionBindings.push({
-            portalNodeId: pNode.id,
-            localNodeId: targetLocal,
-            intersection: rep,
-            bundledCount: item.bundledCount
-          });
-        }
-        return;
+        top = side === "left" ? minY - railHeight - 48 : maxY + 48;
       }
-      let prevBottom = -Infinity;
       for (const { item, rep, pNode, w, h } of cards) {
-        const minAllowedCy = prevBottom === -Infinity ? -Infinity : prevBottom + 24 + h / 2;
-        const desiredCy = snap8(item.meanY);
-        let chosenCy = desiredCy;
-        if (chosenCy < minAllowedCy) {
-          const nextRowCy = rowYs.find((ry) => ry >= minAllowedCy);
-          chosenCy = nextRowCy !== undefined ? nextRowCy : snap8(minAllowedCy);
+        let y;
+        if (compact) {
+          y = snap8(top);
         } else {
-          const nearRow = rowYs.find((ry) => Math.abs(ry - desiredCy) <= 16 && ry >= minAllowedCy);
-          if (nearRow !== undefined)
-            chosenCy = nearRow;
+          const minCy = top + h / 2;
+          const desired = snap8(item.meanY);
+          const cy = desired < minCy ? rowYs.find((row) => row >= minCy) ?? snap8(minCy) : rowYs.find((row) => Math.abs(row - desired) <= 16 && row >= minCy) ?? desired;
+          y = cy - h / 2;
         }
-        const rect = { x: railLeftX, y: chosenCy - h / 2, w, h };
-        prevBottom = rect.y + rect.h;
+        const rect = { x: railLeftX, y, w, h };
+        top = (compact ? top : y) + h + 24;
         placed.push({
           id: pNode.id,
           node: pNode,
           rect,
           cx: rect.x + rect.w / 2,
-          cy: chosenCy,
+          cy: y + h / 2,
           isPortal: true,
           portalMeta: {
             direction: rep.direction,
@@ -1739,7 +1645,8 @@ function getPortPoint(target, side, frac) {
   if (side === "east" || side === "west") {
     return { x: side === "east" ? x + w : x, y: y + (target.art || h) * f };
   }
-  const offset = target.art ? Math.round((f - 0.5) * target.art / 4) * 4 : (f - 0.5) * w;
+  const raw = target.art ? Math.round((f - 0.5) * target.art / 4) * 4 : (f - 0.5) * w;
+  const offset = target.art && raw !== 0 && Math.abs(raw) < 12 ? Math.sign(raw) * 12 : raw;
   return { x: x + w / 2 + offset, y: side === "north" ? y : y + h };
 }
 function computePortFractions(target, side, otherCenters) {
@@ -2239,7 +2146,7 @@ function inferEdgeStyle(edge, tone) {
   return "solid";
 }
 function routeSceneEdges(params) {
-  const { view, zones, nodes, guards, strips, intersectionBindings } = params;
+  const { view, zones, nodes, guards, strips, intersectionBindings, signals } = params;
   const endpoints = new Map;
   for (const n of nodes) {
     endpoints.set(n.id, {
@@ -2295,7 +2202,7 @@ function routeSceneEdges(params) {
   const schedules = new Map;
   const clocks = new Set(nodes.filter((n) => n.node.presentation === "schedule").map((n) => n.id));
   for (const e of view.edges) {
-    if (!clocks.has(e.from) || e.label || e.bidirectional || e.kind && e.kind !== "flow" || e.port_hint && e.port_hint !== "auto")
+    if (!clocks.has(e.from) || e.visibility === "active" || e.label || e.bidirectional || e.kind && e.kind !== "flow" || e.port_hint && e.port_hint !== "auto")
       continue;
     const group = schedules.get(e.to) ?? [];
     group.push(e);
@@ -2306,16 +2213,17 @@ function routeSceneEdges(params) {
       route({ id: `__sched_collector_${id}`, kind: "collector", sources: group.map((e) => e.from), targets: [{ id }] }, group);
     }
   }
-  const bundledScheduleEdgeIds = new Set(routed.filter((e) => e.sourceEdge).map((e) => e.id));
+  const usedEdgeIds = new Set(routed.map((e) => e.id));
   const boundaryZones = zones.filter((z) => z.zone.kind === "boundary");
   const pending = [];
-  for (const e of view.edges) {
-    if (bundledScheduleEdgeIds.has(e.id))
-      continue;
+  const addEdge = (e, liveSignal) => {
+    if (usedEdgeIds.has(e.id))
+      return;
     const src = endpoints.get(e.from);
     const dst = endpoints.get(e.to);
     if (!src || !dst)
-      continue;
+      return;
+    usedEdgeIds.add(e.id);
     const tone = inferEdgeTone(e, dst);
     const style = inferEdgeStyle(e, tone);
     const { fromSide, toSide } = pickSides(src, dst, {
@@ -2335,8 +2243,14 @@ function routeSceneEdges(params) {
       bidirectional: e.bidirectional,
       fromSide,
       toSide,
-      sourceEdge: e
+      liveSignal,
+      sourceEdge: liveSignal ? undefined : e
     });
+  };
+  for (const e of view.edges)
+    addEdge(e);
+  for (const sig of signals ?? []) {
+    addEdge({ ...sig, kind: "relation", tone: sig.tone ?? "internal" }, true);
   }
   for (const ep of endpoints.values()) {
     if (!ep.isDecision)
@@ -2512,6 +2426,8 @@ function routeSceneEdges(params) {
       kind: w.kind,
       tone: w.tone,
       style: w.style,
+      visibility: w.sourceEdge?.visibility,
+      liveSignal: w.liveSignal,
       bidirectional: w.bidirectional,
       points: pts,
       svgPath: pointsToRoundedSvgPath(pts, 10),
@@ -2837,7 +2753,8 @@ function layoutView(view, opts) {
     nodes,
     guards,
     strips,
-    intersectionBindings
+    intersectionBindings,
+    signals: opts.signals
   });
   let minX = Infinity;
   let minY = Infinity;

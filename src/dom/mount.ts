@@ -162,6 +162,10 @@ export function mountWorkflowViewer(
 
   const getActiveView = () => activeDoc?.views[activeViewId];
 
+  const layout = () => layoutView(getActiveView()!, {
+    sizeClass, containerWidth: container.clientWidth || 1024, showIntersections, signals: liveState?.signals,
+  });
+
   const getEffectiveHighlight = (): { nodes: Set<string> | null; edges: Set<string> | null } => {
     if (activeExampleId && scene) {
       const ex = scene.view.examples?.find((e) => e.id === activeExampleId);
@@ -211,15 +215,15 @@ export function mountWorkflowViewer(
   const resetCamera100 = () => {
     if (!scene) return;
     const box = viewportBox();
-    fitScale = computeCameraFit(scene, { ...box, topInset: 0, bottomInset: 0 }, sizeClass).scale;
-    camera = computeCameraAtScale(scene, { ...box, topInset: 0, bottomInset: 0 }, sizeClass, 1);
+    fitScale = computeCameraFit(scene, box, sizeClass).scale;
+    camera = computeCameraAtScale(scene, box, sizeClass, 1);
     applyCameraTransform();
   };
 
   const fitCamera = () => {
     if (!scene) return;
     const box = viewportBox();
-    const fitted = computeCameraFit(scene, { ...box, topInset: 0, bottomInset: 0 }, sizeClass);
+    const fitted = computeCameraFit(scene, box, sizeClass);
     fitScale = fitted.scale;
     camera = fitted;
     applyCameraTransform();
@@ -505,11 +509,7 @@ export function mountWorkflowViewer(
       stageEl.classList.remove('wv-navigating');
     }
 
-    scene = layoutView(view, {
-      sizeClass,
-      containerWidth: width,
-      showIntersections,
-    });
+    scene = layout();
 
     // Destroy and recreate panel handle when view changes so panel state resets cleanly
     if (panelHandle) {
@@ -714,7 +714,11 @@ export function mountWorkflowViewer(
     },
 
     setLive(nextLive) {
+      const prevSig = JSON.stringify(liveState?.signals);
       liveState = nextLive;
+      if (scene && JSON.stringify(nextLive.signals) !== prevSig && getActiveView()) {
+        scene = { ...scene, edges: layout().edges };
+      }
       repaintOverlays();
       syncPanelSlot();
     },
@@ -776,13 +780,7 @@ export function mountWorkflowViewer(
     },
 
     getState() {
-      const curScene =
-        scene ??
-        layoutView(getActiveView()!, {
-          sizeClass,
-          containerWidth: container.clientWidth || 1024,
-          showIntersections,
-        });
+      const curScene = scene ?? layout();
       return {
         docId: activeDocId,
         viewId: activeViewId,

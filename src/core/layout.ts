@@ -1,5 +1,6 @@
 import type {
   LayoutScene,
+  LiveSignal,
   PlacedGuard,
   PlacedNode,
   PlacedStrip,
@@ -86,7 +87,7 @@ export function composeCatalog(docs: WorkflowDocumentV1[]): WorkflowCatalog {
 
 export function layoutView(
   view: WorkflowViewV1,
-  opts: { sizeClass: SizeClass; containerWidth: number; showIntersections?: boolean }
+  opts: { sizeClass: SizeClass; containerWidth: number; showIntersections?: boolean; signals?: LiveSignal[] }
 ): LayoutScene {
   const showIntersections = opts.showIntersections !== false;
   let zones: PlacedZone[] = [];
@@ -136,6 +137,7 @@ export function layoutView(
     guards,
     strips,
     intersectionBindings,
+    signals: opts.signals,
   });
 
   // Compute exact scene bounds including zones, nodes, guards, strips, and routed wire elbows

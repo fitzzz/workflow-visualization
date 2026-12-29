@@ -149,29 +149,34 @@ function layoutZoneContents(
     return finishZone(Math.max(260, maxColW + padX * 2), curY - gapY);
   }
 
-  if (arrange === 'tracks' && !compact && nodes.length >= 3) {
-    // Multi-track 1-to-N labeled fan-out manifold + optional right-side terminal sink
-    const fwd = new Map<string, string[]>();
-    const rev = new Map<string, string[]>();
-    for (const n of nodes) {
-      fwd.set(n.id, []);
-      rev.set(n.id, []);
-    }
-    const addTrackLink = (u: string, v: string) => {
-      if (u === v || !nodeSet.has(u) || !nodeSet.has(v)) return;
-      if (!fwd.get(u)!.includes(v)) fwd.get(u)!.push(v);
-      if (!rev.get(v)!.includes(u)) rev.get(v)!.push(u);
-    };
-    for (const e of view.edges) {
-      if (e.kind === 'loop') continue;
-      addTrackLink(e.from, e.to);
-    }
-    for (const b of view.buses ?? []) {
-      for (const s of b.sources) {
-        for (const t of b.targets) addTrackLink(s, t.id);
+  const fwd = new Map<string, string[]>();
+  const rev = new Map<string, string[]>();
+  for (const n of nodes) {
+    fwd.set(n.id, []);
+    rev.set(n.id, []);
+  }
+  const addLink = (u: string, v: string) => {
+    if (u === v || !nodeSet.has(u) || !nodeSet.has(v)) return;
+    if (!fwd.get(u)!.includes(v)) fwd.get(u)!.push(v);
+    if (!rev.get(v)!.includes(u)) rev.get(v)!.push(u);
+  };
+
+  for (const e of view.edges) {
+    if (e.kind === 'loop') continue;
+    addLink(e.from, e.to);
+  }
+  for (const b of view.buses ?? []) {
+    for (const s of b.sources) {
+      for (const t of b.targets) {
+        addLink(s, t.id);
       }
     }
+  }
 
+  const nodeMap = new Map(nodes.map((n) => [n.id, n]));
+
+  if (arrange === 'tracks' && !compact && nodes.length >= 3) {
+    // Multi-track 1-to-N labeled fan-out manifold + optional right-side terminal sink
     const manifoldBus = (view.buses ?? []).find(
       (b) =>
         (b.kind === 'manifold' || b.kind === 'splitter') &&
@@ -201,7 +206,6 @@ function layoutZoneContents(
       )?.id;
 
     if (routerId) {
-      const nodeMap = new Map(nodes.map((n) => [n.id, n]));
       const visited = new Set<string>([routerId]);
       if (sinkId) visited.add(sinkId);
 
@@ -307,31 +311,6 @@ function layoutZoneContents(
     }
   }
 
-  // arrange === 'flow': longest-path rank assignment + 4 barycenter sweeps
-  const fwd = new Map<string, string[]>();
-  const rev = new Map<string, string[]>();
-  for (const n of nodes) {
-    fwd.set(n.id, []);
-    rev.set(n.id, []);
-  }
-  const addLink = (u: string, v: string) => {
-    if (u === v || !nodeSet.has(u) || !nodeSet.has(v)) return;
-    if (!fwd.get(u)!.includes(v)) fwd.get(u)!.push(v);
-    if (!rev.get(v)!.includes(u)) rev.get(v)!.push(u);
-  };
-
-  for (const e of view.edges) {
-    if (e.kind === 'loop') continue;
-    addLink(e.from, e.to);
-  }
-  for (const b of view.buses ?? []) {
-    for (const s of b.sources) {
-      for (const t of b.targets) {
-        addLink(s, t.id);
-      }
-    }
-  }
-
   // Topological longest-path ranks (cycle-safe fallback)
   const indeg = new Map<string, number>();
   for (const n of nodes) indeg.set(n.id, rev.get(n.id)!.length);
@@ -365,7 +344,6 @@ function layoutZoneContents(
 
   // In a single path, keep a terminal fallback beside its decision instead of
   // pushing the rest of the path off-axis. Fold the path in pairs on compact screens.
-  const nodeMap = new Map(nodes.map((n) => [n.id, n]));
   if (!view.zones?.length && !view.buses?.length && !guardSizes.size && cols[0].length === 1) {
     const primary = [cols[0][0]];
     const branches = new Map<string, string>();

@@ -106,8 +106,8 @@ export function attachPreview(
       }
     }
     viewport.classList.add('wv-previewing');
-    for (const item of viewport.querySelectorAll<HTMLElement>('[data-wv-node],[data-wv-edge],[data-wv-ball]')) {
-      if (near.has(item.dataset.wvNode || item.dataset.wvEdge || item.dataset.wvBall!)) item.classList.add('wv-neighbor');
+    for (const item of viewport.querySelectorAll<HTMLElement>('[data-wv-node],[data-wv-edge],[data-wv-ball],[data-wv-pill]')) {
+      if (near.has(item.dataset.wvNode || item.dataset.wvEdge || item.dataset.wvBall || item.dataset.wvPill!)) item.classList.add('wv-neighbor');
     }
     if (pin && !refresh) select(n);
   }

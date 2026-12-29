@@ -296,7 +296,10 @@ export function paintWorld(params: PaintWorldParams): void {
   const exceptions = new Set(scene.nodes.filter(({ node }) => node.tone === 'negative').map(({ id }) => id));
   const buses = new Map<string, { count: number; next: number; halos: SVGGElement; rail?: SVGGElement }>();
   for (const edge of scene.edges) {
-    if (edge.kind === 'fallback' || edge.tone === 'negative') exceptions.add(edge.to);
+    // Only permanent routes can turn a destination and its other spokes into exceptions.
+    if (!edge.liveSignal && edge.visibility !== 'active' && (edge.kind === 'fallback' || edge.tone === 'negative')) {
+      exceptions.add(edge.to);
+    }
     if (edge.busId) {
       const bus = buses.get(edge.busId) ?? { count: 0, next: 0, halos: svgEl('g') };
       bus.count++;
@@ -306,7 +309,12 @@ export function paintWorld(params: PaintWorldParams): void {
   const edgesGroup = svgEl('g', { 'data-wv-layer': 'edges' });
   // All markers travel above the knockouts, including where bus legs share a rail.
   const balls = svgEl('g', { 'data-wv-layer': 'balls' });
-  for (const [idx, edge] of scene.edges.entries()) {
+  // Preserve routing priority in the scene, but paint signals last in all three layers.
+  const hasSignals = scene.edges.some(edge => edge.liveSignal);
+  const edges = hasSignals
+    ? [...scene.edges].sort((a, b) => Number(!!a.liveSignal) - Number(!!b.liveSignal))
+    : scene.edges;
+  for (const [idx, edge] of edges.entries()) {
     const isHighlighted =
       highlightedEdgeIds !== null
         ? highlightedEdgeIds.has(edge.id)
@@ -315,22 +323,29 @@ export function paintWorld(params: PaintWorldParams): void {
           : false;
     const isDimmed = hasFilter && !isHighlighted;
     const liveEdge = live?.edges?.[edge.id];
-    const exception = exceptions.has(edge.to);
+    const exception = !edge.liveSignal && exceptions.has(edge.to);
+    const active = edge.liveSignal || liveEdge?.active;
     const state = liveEdge?.blocked ? 'blocked'
-      : liveEdge?.active || (params.tracing && isHighlighted) ? 'active'
+      : active || (params.tracing && isHighlighted) ? 'active'
       : isHighlighted ? 'highlighted' : exception ? 'exception' : 'normal';
+    const latent = edge.visibility === 'active' && !active && !isHighlighted;
     // Focal endpoints take precedence. Live and interaction states keep their own colors.
     const from = palettes.get(edge.from);
     const to = palettes.get(edge.to);
     const palette = to?.['data-surface'] ? to : from ?? to;
     const hue = state === 'normal' ? palette?.['data-hue'] : undefined;
     const arrow = arrowFor(state, hue);
+    const mark = (el: SVGElement | HTMLElement) => {
+      if (edge.liveSignal) el.dataset.signal = 'true';
+      if (latent) el.dataset.latent = 'true';
+      if (hue) el.dataset.hue = hue;
+    };
 
     const g = svgEl('g', {
       'data-wv-edge': edge.id,
       opacity: isDimmed ? 0.16 : 1,
     });
-    if (hue) g.setAttribute('data-hue', hue);
+    mark(g);
 
     // The base path owns the only copy of the geometry. Its parent styles the
     // line so the knockout can reuse the path without dashes or arrowheads.
@@ -376,7 +391,7 @@ export function paintWorld(params: PaintWorldParams): void {
       bus.rail.prepend(g);
     } else {
       wire.setAttribute('marker-end', arrow);
-      if (!glow) wire.setAttribute('opacity', '0.64');
+      if (!glow && !latent) wire.setAttribute('opacity', hasSignals && state === 'normal' ? '0.4' : '0.64');
       edgesGroup.append(g);
     }
 
@@ -390,9 +405,10 @@ export function paintWorld(params: PaintWorldParams): void {
     }
     if (!liveEdge?.blocked) {
       const ball = svgEl('circle', {
-        class: 'wv-wire-ball', 'data-wv-ball': edge.id, r: 3, fill: stroke, opacity: isDimmed ? 0.16 : 1,
+        class: 'wv-wire-ball', 'data-wv-ball': edge.id,
+        r: 3, fill: stroke, opacity: isDimmed ? 0.16 : 1,
       });
-      if (hue) ball.setAttribute('data-hue', hue);
+      mark(ball);
       const motion = svgEl('animateMotion', {
         dur: '4s', begin: `-${(phase * 4).toFixed(4)}s`, repeatCount: 'indefinite', calcMode: 'paced',
       });
@@ -404,9 +420,11 @@ export function paintWorld(params: PaintWorldParams): void {
     // Overlay edge pill
     if (edge.label) {
       const pill = element('wv-edge-pill');
+      mark(pill);
+      pill.dataset.wvPill = edge.id;
       if (edge.kind === 'branch') pill.dataset.branch = '';
-      if (hue) pill.setAttribute('data-hue', hue);
-      pill.setAttribute('data-tone', liveEdge?.blocked ? 'negative' : exception ? 'exception' : edge.label.tone);
+      pill.dataset.tone = liveEdge?.blocked ? 'negative' : exception ? 'exception' : edge.label.tone;
+      if (glow && edge.visibility === 'active') pill.dataset.active = 'true';
       if (isDimmed) pill.setAttribute('data-dimmed', 'true');
       pill.style.left = `${edge.label.x.toFixed(1)}px`;
       pill.style.top = `${edge.label.y.toFixed(1)}px`;

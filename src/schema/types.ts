@@ -54,6 +54,7 @@ export type QuorumMode = 'all' | 'majority' | 'any';
 export type NotifyMode = 'silent' | 'brief' | 'alert' | 'summary';
 export type EdgeKind = 'flow' | 'branch' | 'handoff' | 'return' | 'fallback' | 'loop' | 'relation';
 export type EdgeStyle = 'solid' | 'dashed' | 'dotted';
+export type EdgeVisibility = 'always' | 'active';
 export type PortHint = 'auto' | 'east' | 'south' | 'north' | 'west';
 export type BusKind = 'splitter' | 'collector' | 'outcome-bar' | 'manifold';
 export type IntersectionDirection = 'inbound' | 'outbound' | 'bidirectional';
@@ -197,6 +198,7 @@ export interface WorkflowEdgeV1 {
   label?: string;
   tone?: WorkflowTone;
   style?: EdgeStyle;
+  visibility?: EdgeVisibility;
   port_hint?: PortHint;
   bidirectional?: boolean;
   detail?: {
@@ -347,6 +349,16 @@ export interface WorkflowDocumentV1 {
   ext?: Record<string, unknown>;
 }
 
+export interface LiveSignal {
+  id: string;
+  from: string;
+  to: string;
+  label?: string;
+  tone?: WorkflowTone;
+  style?: EdgeStyle;
+  bidirectional?: boolean;
+}
+
 export interface LiveState {
   at: string;
   nodes?: Record<
@@ -354,6 +366,7 @@ export interface LiveState {
     { status?: 'ok' | 'warn' | 'down' | 'paused' | 'off'; badge?: string; pulse?: boolean }
   >;
   edges?: Record<string, { active?: boolean; blocked?: boolean }>;
+  signals?: LiveSignal[];
   strips?: Record<string, { status: 'armed' | 'tripped' | 'off' }>;
   kpis?: Record<
     string,
@@ -468,6 +481,8 @@ export interface RoutedEdge {
   kind: EdgeKind;
   tone: WorkflowTone;
   style: EdgeStyle;
+  visibility?: EdgeVisibility;
+  liveSignal?: boolean;
   bidirectional?: boolean;
   points: Point[];
   svgPath: string;

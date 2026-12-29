@@ -723,3 +723,46 @@ test('many-to-one schedule fan-in merges onto one shared collector rail with zer
     assert.equal(endPoints.size, 1, 'All 7 schedule legs must enter s-scan at one single centered port');
   }
 });
+
+test('dynamic live signals route cross-group and peer-to-peer hub arrows without moving nodes or overlapping', () => {
+  const doc = loadExampleCatalog().find((d) => d.id === 'observatory-map')!;
+  const view = structuredClone(doc.views[doc.root_view]);
+  view.edges.push({
+    id: 'latent-link',
+    from: 'atmosphere',
+    to: 'night-desk',
+    kind: 'relation',
+    visibility: 'active',
+    label: 'Watch',
+  });
+  const signals = [
+    { id: 'sig-1', from: 'atmosphere', to: 'dispatch', label: 'Forecast' },
+    { id: 'sig-2', from: 'radio-array', to: 'dispatch', label: 'Pulse' },
+    { id: 'sig-3', from: 'archive', to: 'dispatch', label: 'Backlog' },
+    { id: 'sig-4', from: 'dispatch', to: 'field-stations', label: 'Schedule' },
+    { id: 'sig-5', from: 'dispatch', to: 'night-desk', label: 'Alert' },
+    { id: 'sig-6', from: 'star-catalog', to: 'optics', label: 'Target' },
+  ];
+
+  for (const sizeClass of ['regular', 'compact'] as const) {
+    const width = sizeClass === 'regular' ? 1440 : 390;
+    const base = layoutView(view, { sizeClass, containerWidth: width });
+    const withSignals = layoutView(view, { sizeClass, containerWidth: width, signals });
+
+    assert.deepEqual(
+      withSignals.nodes.map((n) => n.rect),
+      base.nodes.map((n) => n.rect),
+      `${sizeClass}: toggling live signals must never shift node geometry`
+    );
+    const rep = reportScene(withSignals);
+    assert.equal(rep.wiresThroughNodes, 0, sizeClass);
+    assert.equal(rep.overlappingSegments, 0, sizeClass);
+    assert.equal(rep.microJogs, 0, sizeClass);
+    assert.equal(rep.zoneBorderGrazes, 0, sizeClass);
+
+    const routedSignals = withSignals.edges.filter((e) => e.liveSignal);
+    assert.equal(routedSignals.length, signals.length);
+    const latent = withSignals.edges.find((e) => e.id === 'latent-link')!;
+    assert.equal(latent.visibility, 'active');
+  }
+});

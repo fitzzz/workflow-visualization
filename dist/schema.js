@@ -45,6 +45,7 @@ var QUORUMS = new Set(["all", "majority", "any"]);
 var NOTIFY_MODES = new Set(["silent", "brief", "alert", "summary"]);
 var EDGE_KINDS = new Set(["flow", "branch", "handoff", "return", "fallback", "loop", "relation"]);
 var EDGE_STYLES = new Set(["solid", "dashed", "dotted"]);
+var EDGE_VISIBILITIES = new Set(["always", "active"]);
 var PORT_HINTS = new Set(["auto", "east", "south", "north", "west"]);
 var BUS_KINDS = new Set(["splitter", "collector", "outcome-bar", "manifold"]);
 var INTERSECTION_DIRS = new Set(["inbound", "outbound", "bidirectional"]);
@@ -600,7 +601,7 @@ function validateDocument(input, opts) {
         err("type", ep, "Edge must be an object.");
         return;
       }
-      checkAllowedKeys(e, new Set(["id", "from", "to", "kind", "label", "tone", "style", "port_hint", "bidirectional", "detail"]), ep);
+      checkAllowedKeys(e, new Set(["id", "from", "to", "kind", "label", "tone", "style", "visibility", "port_hint", "bidirectional", "detail"]), ep);
       checkString(e.id, `${ep}.id`, { required: true, pattern: ID_RE });
       registerId(e.id, `${ep}.id`, "other");
       checkString(e.from, `${ep}.from`, { required: true, pattern: ID_RE });
@@ -615,6 +616,7 @@ function validateDocument(input, opts) {
       checkString(e.label, `${ep}.label`, { max: 32, relaxMax: true });
       checkEnum(e.tone, `${ep}.tone`, TONES);
       checkEnum(e.style, `${ep}.style`, EDGE_STYLES);
+      checkEnum(e.visibility, `${ep}.visibility`, EDGE_VISIBILITIES);
       checkEnum(e.port_hint, `${ep}.port_hint`, PORT_HINTS);
       if (e.bidirectional !== undefined && typeof e.bidirectional !== "boolean") {
         err("type", `${ep}.bidirectional`, "bidirectional must be boolean.");

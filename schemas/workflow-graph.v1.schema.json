@@ -310,6 +310,7 @@
         "label": { "type": "string", "maxLength": 32 },
         "tone": { "$ref": "#/$defs/tone" },
         "style": { "enum": ["solid", "dashed", "dotted"] },
+        "visibility": { "enum": ["always", "active"], "default": "always" },
         "port_hint": { "enum": ["auto", "east", "south", "north", "west"] },
         "bidirectional": { "type": "boolean" },
         "detail": {

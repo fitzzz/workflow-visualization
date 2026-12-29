@@ -30,6 +30,8 @@ The reference applies to the diagram alone. Keep the viewer independent of host 
 - Drag directly on the canvas, stage headings or cards to pan, with no "Explore canvas" mode. Prevent text selection there. Keep preview, inspector and panel text selectable.
 - Animate only `.wv-stage.wv-navigating` between views from 96% scale and 40% opacity over 0.24s with ease-out. Mount and resize at full opacity. Preserve zoom on resize. Disable transitions and entrance motion and hide the balls for reduced motion and print.
 - Write workflow descriptions in short sentences. Separate them with periods instead of semicolons.
+- Render `live.signals` as crisp active arrows for cross-group and peer-to-peer flows. Keep signal wires, moving balls and labels above muted base spokes.
+- Treat `edge.visibility: "active"` as an activity-gated pathway. Hide it at rest, reveal it with its pill on endpoint hover or pin, and illuminate it when its live edge is active.
 - Default swimlanes and sidecars use translucent crystal white (34% white) with a 1px ice-blue `#c6dbee` border. External boundaries use 40% white and a stronger `#91b2d1` dashed outline. Keep the dot grid visible through each surface. Cards stay solid and elevated.
 - Share one viewer-scoped diagonal SVG reflection across those panels. Inset the sheen from the outline, with a 1px white highlight along the rounded top edge. In dark mode use translucent deep blue, a muted blue reflection and a pale rim. Switch the fill, reflection, rim and header colors together with CSS tokens. Leave hue palettes and unframed lanes untouched.
 - Use cool blue mono headings, with light outlined tags for boundaries and sidecars that adapt to dark mode. Keep safety strips and KPI panels quiet.

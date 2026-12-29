@@ -182,3 +182,17 @@ test('validator warns on semicolons in workflow descriptions and all gallery exa
   assert.equal(warned.valid, true);
   assert.ok(warned.warnings.some((w) => w.code === 'semicolon-prose'));
 });
+
+test('edge.visibility accepts always or active and rejects unknown values', () => {
+  const doc = loadExampleCatalog().find((d) => d.id === 'observatory-map')!;
+  for (const visibility of ['always', 'active'] as const) {
+    const validDoc = structuredClone(doc);
+    validDoc.views[validDoc.root_view].edges[0].visibility = visibility;
+    assert.equal(validateDocument(validDoc, { profile: 'strict' }).valid, true);
+  }
+  const badDoc = structuredClone(doc);
+  (badDoc.views[badDoc.root_view].edges[0] as unknown as Record<string, unknown>).visibility = 'hidden';
+  const res = validateDocument(badDoc, { profile: 'strict' });
+  assert.equal(res.valid, false);
+  assert.ok(res.errors.some((e) => e.path.endsWith('.visibility')));
+});

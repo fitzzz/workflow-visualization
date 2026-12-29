@@ -362,6 +362,134 @@ async function checkZoneHues(page, label) {
   ]);
 }
 
+async function checkLiveSignals(page, label) {
+  const doc = JSON.parse(readFileSync(join(pkgRoot, 'examples/08-observatory-map.json'), 'utf8'));
+  const signals = [
+    { id: 'forecast', from: 'atmosphere', to: 'dispatch', label: 'Forecast' },
+    { id: 'pulse', from: 'radio-array', to: 'dispatch', label: 'Pulse' },
+    { id: 'backlog', from: 'archive', to: 'dispatch', label: 'Backlog' },
+    { id: 'schedule', from: 'dispatch', to: 'field-stations', label: 'Schedule' },
+    { id: 'alert', from: 'dispatch', to: 'night-desk', label: 'Alert' },
+    { id: 'target', from: 'star-catalog', to: 'optics', label: 'Target', bidirectional: true },
+  ];
+  const update = live => page.evaluate(data => {
+    window.__WV_CONTROLLER.setLive({ at: '2026-12-29T00:00:00Z', ...data });
+  }, live);
+  const geometry = () => page.evaluate(() => {
+    const { camera, report } = window.__WV_CONTROLLER.getState();
+    if (report.wiresThroughNodes || report.overlappingSegments || report.microJogs) throw Error('Invalid hub route');
+    if (document.documentElement.scrollWidth > innerWidth) throw Error('Hub overflows page');
+    const nodes = [...document.querySelectorAll('[data-wv-node]')].map(el => {
+      const { x, y, width, height } = el.getBoundingClientRect();
+      return [el.dataset.wvNode, x, y, width, height];
+    });
+    return { camera, nodes };
+  });
+  await page.mouse.move(1, 1);
+  await page.evaluate(doc => window.__WV_CONTROLLER.setDocument(doc), doc);
+  const before = await geometry();
+  assert.equal(before.nodes.length, 12);
+  assert.equal(await page.locator('[data-signal]').count(), 0);
+  await update({ signals });
+  assert.deepEqual(await geometry(), before, 'Signal update moved a node or the camera');
+  for (const part of ['edge', 'ball', 'pill']) {
+    const ids = await page.locator('[data-wv-' + part + '][data-signal="true"]')
+      .evaluateAll((items, part) => items.map(item => item.getAttribute('data-wv-' + part)), part);
+    assert.deepEqual(ids.sort(), signals.map(s => s.id).sort());
+  }
+  const palette = () => page.evaluate(() => {
+    const strokes = [];
+    let foreground = false;
+    for (const edge of document.querySelectorAll('[data-wv-edge]')) {
+      if (!edge.dataset.signal) {
+        if (foreground) throw Error('Base spoke painted over a live signal');
+        continue;
+      }
+      foreground = true;
+      const id = edge.dataset.wvEdge;
+      const wire = edge.querySelector('[marker-end]');
+      const arrow = document.querySelector(wire.getAttribute('marker-end').slice(4, -1) + ' path');
+      const ball = document.querySelector('[data-wv-ball="' + id + '"]');
+      const pill = document.querySelector('[data-wv-pill="' + id + '"]');
+      const stroke = getComputedStyle(wire).stroke;
+      if (stroke === 'none' || stroke !== getComputedStyle(arrow).fill || stroke !== getComputedStyle(ball).fill ||
+          !ball.querySelector('animateMotion mpath') || getComputedStyle(ball).display === 'none' ||
+          [wire, edge, ball, pill].some(el => getComputedStyle(el).opacity !== '1')) {
+        throw Error('Inactive signal ' + id);
+      }
+      strokes.push(stroke);
+    }
+    return strokes;
+  });
+  const light = await palette();
+  assert.equal(await page.locator('[data-wv-edge="target"] [marker-start]').count(), 1);
+  await page.evaluate(() => window.__WV_CONTROLLER.setTheme('dark'));
+  assert.notDeepEqual(await palette(), light);
+  await page.evaluate(() => window.__WV_CONTROLLER.setTheme('light'));
+  await update({ signals, edges: { alert: { blocked: true } } });
+  assert.equal(await page.locator('[data-wv-ball="alert"]').count(), 0);
+  await update({ signals: [] });
+  assert.equal(await page.locator('[data-signal]').count(), 0);
+  assert.deepEqual(await geometry(), before, 'Clearing signals moved a node or the camera');
+
+  doc.views[doc.root_view].edges.push({
+    id: 'watch', from: 'atmosphere', to: 'night-desk', kind: 'relation', visibility: 'active', label: 'Watch', tone: 'negative',
+  });
+  await page.evaluate(doc => {
+    const viewer = window.__WV_CONTROLLER;
+    viewer.setDocument(doc);
+    viewer.fit(); // Bring the top and bottom rows into reach on compact screens.
+  }, doc);
+  const watch = page.locator('[data-wv-edge="watch"], [data-wv-pill="watch"]');
+  const opacity = () => watch.evaluateAll(items => items.map(el => Number(getComputedStyle(el).opacity)));
+  const ball = page.locator('[data-wv-ball="watch"]');
+  assert.equal(await page.locator('[data-latent="true"]').count(), 3);
+  assert.equal(await page.locator('[data-wv-node="night-desk"][data-fallback]').count(), 0,
+    'A hidden route marked its destination as an exception');
+  assert.deepEqual(await opacity(), [0, 0]);
+  assert.ok(await ball.isHidden());
+
+  await update({ signals });
+  await page.locator('[data-wv-node="optics"]').hover();
+  await page.locator('[data-wv-pill="target"].wv-neighbor').waitFor();
+  assert.deepEqual(await opacity(), [0, 0], 'Unrelated preview exposed a latent link');
+  assert.ok(await page.locator('[data-wv-pill="forecast"]').evaluate(el => getComputedStyle(el).opacity < 0.5));
+  await page.keyboard.press('Escape'); // The Optics popup covers the top row on phones.
+  await page.locator('[data-wv-node="atmosphere"]').hover();
+  await page.locator('[data-wv-pill="watch"].wv-neighbor').waitFor();
+  assert.deepEqual(await opacity(), [0.72, 0.72]);
+  assert.ok(await ball.isHidden(), 'Hover should reveal the route without suggesting live traffic');
+  await page.locator('[data-wv-node="atmosphere"]').click();
+  await page.mouse.move(1, 1);
+  await update({ signals: [] });
+  assert.deepEqual(await opacity(), [0.72, 0.72], 'Pin must survive a live update');
+  await page.keyboard.press('Escape');
+  assert.deepEqual(await opacity(), [0, 0]);
+  await page.evaluate(() => window.__WV_CONTROLLER.highlight(['atmosphere', 'night-desk']));
+  assert.deepEqual(await opacity(), [1, 1]);
+  assert.ok(await ball.isVisible());
+  await page.evaluate(() => window.__WV_CONTROLLER.highlight([]));
+  assert.deepEqual(await opacity(), [0, 0]);
+  await update({ signals, edges: { watch: { active: true } } });
+  assert.deepEqual(await opacity(), [1, 1]);
+  assert.equal(await page.locator('[data-latent]').count(), 0);
+  assert.ok(await ball.isVisible());
+  assert.equal(await ball.locator('animateMotion mpath').count(), 1);
+  for (const media of [{ reducedMotion: 'reduce' }, { media: 'print', reducedMotion: 'no-preference' }]) {
+    await page.emulateMedia(media);
+    assert.ok(await ball.isHidden());
+    assert.equal(await page.locator('.wv-wire-ball[data-signal]:visible').count(), 0);
+    // Straight SVG lines have zero width or height even when their strokes are visible.
+    assert.equal(await page.locator('[data-wv-edge][data-signal]').evaluateAll(edges =>
+      edges.filter(el => getComputedStyle(el).display !== 'none' && getComputedStyle(el).opacity === '1').length
+    ), signals.length);
+  }
+  await page.emulateMedia({ media: 'screen', reducedMotion: 'no-preference' });
+  await update({});
+  assert.deepEqual(await opacity(), [0, 0]);
+  console.log(`[chromium ${label}] PASSED (six live signals, stable geometry, clearing, hover, pin, activation)`);
+}
+
 async function checkIllustrations(page, viewport, checkOverflow) {
   const button = id => page.locator(`[data-wv-node="${id}"]`);
   const tip = page.locator('.wv-preview');
@@ -1229,6 +1357,7 @@ async function runViewportChecks(browser, url, viewport, label) {
   await page.click('[data-example-target="legacy-plan-v1"]');
   await page.waitForSelector('[data-note-anchor="diagram:plan-validator"]');
   await checkOverflow('legacy-plan-v1');
+  await checkLiveSignals(page, label);
 
   // Unbroken text must wrap inside cards, even beside a long schedule.
   await page.evaluate(() => {

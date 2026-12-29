@@ -52,7 +52,6 @@ export function buildHubLayout(
   byId.set(centerPlaced.id, centerPlaced);
 
   // Use a uniform 16px-snapped column width for non-decision desktop satellites so columns align flush.
-  const rawSatSizes = satellites.map((node) => estimateNodeSize(node, { compact }));
   const uniformSatW =
     !compact && satellites.length > 0
       ? snap16Up(
@@ -92,11 +91,11 @@ export function buildHubLayout(
   };
 
   // Leave a generous label and multi-lane routing channel between adjacent cards and rows.
-  const sizes = satellites.length > 0 ? satellites.map(getSatSize) : rawSatSizes;
+  const sizes = satellites.map(getSatSize);
   const labelGap = Math.max(48, ...view.edges.map((e) => edgeLabelWidth(e.label ?? '') + 20));
   const maxSatH = Math.max(80, ...sizes.map((sz) => sz.h));
   const colGap = snap16Up(Math.max(compact ? 224 : 248, ...sizes.map((sz) => sz.w + (compact ? 48 : labelGap))));
-  const rowStep = snap16Up(Math.max(compact ? 112 : 128, maxSatH + (compact ? 36 : 40)));
+  const rowStep = snap16Up(Math.max(compact ? 112 : 128, maxSatH + (compact ? 48 : 40)));
   const rowGapY = snap16Up(
     Math.max(compact ? 128 : 192, (cSize.h + maxSatH) / 2 + (compact ? 48 : 72))
   );
@@ -113,63 +112,28 @@ export function buildHubLayout(
     const n = satellites.length;
     const flankX = Math.max(336, colGap);
 
+    const placeColumn = (column: WorkflowNodeV1[], x: number) =>
+      column.forEach((sat, i) => placeAtCenter(sat, x, (i - (column.length - 1) / 2) * rowStep));
+    const placeRow = (row: WorkflowNodeV1[], y: number) =>
+      row.forEach((sat, i) => placeAtCenter(sat, (i - (row.length - 1) / 2) * colGap, y));
+
     if (n <= 4) {
-      // Bilateral left/right
-      const leftCount = Math.ceil(n / 2);
-      const rightCount = n - leftCount;
-      for (let i = 0; i < leftCount; i++) {
-        const y = (i - (leftCount - 1) / 2) * rowStep;
-        placeAtCenter(satellites[i], -flankX, y);
-      }
-      for (let i = 0; i < rightCount; i++) {
-        const y = (i - (rightCount - 1) / 2) * rowStep;
-        placeAtCenter(satellites[leftCount + i], flankX, y);
-      }
-    } else if (n <= 8) {
-      // Mirrored top/bottom rows of up to 4 cols
-      const topCount = Math.ceil(n / 2);
-      const botCount = n - topCount;
-      for (let i = 0; i < topCount; i++) {
-        const x = (i - (topCount - 1) / 2) * colGap;
-        placeAtCenter(satellites[i], x, -rowGapY);
-      }
-      for (let i = 0; i < botCount; i++) {
-        const x = (i - (botCount - 1) / 2) * colGap;
-        placeAtCenter(satellites[topCount + i], x, rowGapY);
-      }
+      const split = Math.ceil(n / 2);
+      placeColumn(satellites.slice(0, split), -flankX);
+      placeColumn(satellites.slice(split), flankX);
     } else {
       // Illustrated maps can fit five across. Reserve one middle spoke on each side.
-      const rows = centerNode.presentation === 'illustration' ? Math.max(8, Math.min(10, n - 2)) : 8;
-      const topRow = satellites.slice(0, Math.ceil(rows / 2));
-      const botRow = satellites.slice(topRow.length, rows);
-      const midFlanks = satellites.slice(rows, 12);
-      const overflow = satellites.slice(12);
+      const rows = n <= 8 ? n : centerNode.presentation === 'illustration' ? Math.max(8, Math.min(10, n - 2)) : 8;
+      const split = Math.ceil(rows / 2);
+      placeRow(satellites.slice(0, split), -rowGapY);
+      placeRow(satellites.slice(split, rows), rowGapY);
 
-      topRow.forEach((sat, i) => {
-        const x = (i - (topRow.length - 1) / 2) * colGap;
-        placeAtCenter(sat, x, -rowGapY);
-      });
-      botRow.forEach((sat, i) => {
-        const x = (i - (botRow.length - 1) / 2) * colGap;
-        placeAtCenter(sat, x, rowGapY);
-      });
-
-      const leftFlank: WorkflowNodeV1[] = [];
-      const rightFlank: WorkflowNodeV1[] = [];
-      midFlanks.forEach((sat, i) => {
-        if (i % 2 === 0) leftFlank.push(sat);
-        else rightFlank.push(sat);
-      });
+      const flanks = satellites.slice(rows, 12);
       const outerFlankX = Math.max(flankX, 1.5 * colGap + 128);
-      leftFlank.forEach((sat, i) => {
-        const y = (i - (leftFlank.length - 1) / 2) * rowStep;
-        placeAtCenter(sat, -outerFlankX, y);
-      });
-      rightFlank.forEach((sat, i) => {
-        const y = (i - (rightFlank.length - 1) / 2) * rowStep;
-        placeAtCenter(sat, outerFlankX, y);
-      });
+      placeColumn(flanks.filter((_, i) => i % 2 === 0), -outerFlankX);
+      placeColumn(flanks.filter((_, i) => i % 2 === 1), outerFlankX);
 
+      const overflow = satellites.slice(12);
       overflow.forEach((sat, i) => {
         const rowSign = i % 2 === 0 ? -1 : 1;
         const idxInRow = Math.floor(i / 2);
@@ -313,64 +277,32 @@ export function buildHubLayout(
           ? snap8(minX - railGap - uniformPortalW)
           : snap8(maxX + railGap);
 
+      // Compact portals stack above or below the hub. Desktop portals follow the nearest free hub row.
+      let top = -Infinity;
       if (compact) {
         const railHeight = cards.reduce((sum, card) => sum + card.h + 24, -24);
-        let y = side === 'left' ? minY - railHeight - 48 : maxY + 48;
-        for (const { item, rep, pNode, w, h } of cards) {
-          const rect = { x: railLeftX, y: snap8(y), w, h };
-          y += h + 24;
-          placed.push({
-            id: pNode.id,
-            node: pNode,
-            rect,
-            cx: rect.x + rect.w / 2,
-            cy: rect.y + rect.h / 2,
-            isPortal: true,
-            portalMeta: {
-              direction: rep.direction,
-              remoteRef: rep.remote_ref,
-              remoteGroupLabel: rep.remote_group_label,
-              remoteUnitLabel: rep.remote_unit_label,
-              intersections: item.intersections,
-              bundledCount: item.bundledCount,
-            },
-          });
-          const targetLocal = item.bundledCount ? centerNode.id : rep.local_node_id;
-          intersectionBindings.push({
-            portalNodeId: pNode.id,
-            localNodeId: targetLocal,
-            intersection: rep,
-            bundledCount: item.bundledCount,
-          });
-        }
-        return;
+        top = side === 'left' ? minY - railHeight - 48 : maxY + 48;
       }
-
-      // Desktop rail: snap each portal vertically to its target's hub row centerline without overlap.
-      let prevBottom = -Infinity;
       for (const { item, rep, pNode, w, h } of cards) {
-        const minAllowedCy = prevBottom === -Infinity ? -Infinity : prevBottom + 24 + h / 2;
-        const desiredCy = snap8(item.meanY);
-        let chosenCy = desiredCy;
-
-        if (chosenCy < minAllowedCy) {
-          // Prefer the next available hub row centerline that clears the previous portal cleanly.
-          const nextRowCy = rowYs.find((ry) => ry >= minAllowedCy);
-          chosenCy = nextRowCy !== undefined ? nextRowCy : snap8(minAllowedCy);
+        let y: number;
+        if (compact) {
+          y = snap8(top);
         } else {
-          // Snap onto a nearby hub row centerline if within 16px.
-          const nearRow = rowYs.find((ry) => Math.abs(ry - desiredCy) <= 16 && ry >= minAllowedCy);
-          if (nearRow !== undefined) chosenCy = nearRow;
+          const minCy = top + h / 2;
+          const desired = snap8(item.meanY);
+          const cy = desired < minCy
+            ? rowYs.find(row => row >= minCy) ?? snap8(minCy)
+            : rowYs.find(row => Math.abs(row - desired) <= 16 && row >= minCy) ?? desired;
+          y = cy - h / 2;
         }
-
-        const rect = { x: railLeftX, y: chosenCy - h / 2, w, h };
-        prevBottom = rect.y + rect.h;
+        const rect = { x: railLeftX, y, w, h };
+        top = (compact ? top : y) + h + 24;
         placed.push({
           id: pNode.id,
           node: pNode,
           rect,
           cx: rect.x + rect.w / 2,
-          cy: chosenCy,
+          cy: y + h / 2,
           isPortal: true,
           portalMeta: {
             direction: rep.direction,
