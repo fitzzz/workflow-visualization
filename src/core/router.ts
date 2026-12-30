@@ -704,8 +704,10 @@ function routeOrthogonalAStar(
     return candidates[0].path;
   }
 
-  const xs = dedupeSorted([...baseXs, startStub.x, endStub.x], 1);
-  const ys = dedupeSorted([...baseYs, startStub.y, endStub.y], 1);
+  const mergeAxis = (base: number[], a: number, b: number) =>
+    dedupeSorted([a, b, ...base.filter((v) => Math.abs(v - a) > 1 && Math.abs(v - b) > 1)], 0.5);
+  const xs = mergeAxis(baseXs, startStub.x, endStub.x);
+  const ys = mergeAxis(baseYs, startStub.y, endStub.y);
   const nx = xs.length;
   const ny = ys.length;
 
@@ -1277,7 +1279,16 @@ export function routeSceneEdges(params: {
       const ep = inPortMap.get(w.id)!;
       const aligned = Math.abs(sp.x - ep.x) < 1 || Math.abs(sp.y - ep.y) < 1;
       const dist = Math.abs(sp.x - ep.x) + Math.abs(sp.y - ep.y);
-      const tier = w.kind === 'loop' ? 3 : w.intersectionId ? 2 : aligned ? 0 : 1;
+      const tier =
+        w.liveSignal || w.sourceEdge?.visibility === 'active'
+          ? 4
+          : w.kind === 'loop'
+            ? 3
+            : w.intersectionId
+              ? 2
+              : aligned
+                ? 0
+                : 1;
       return tier * 100000 + dist;
     };
     return rankOf(a) - rankOf(b);

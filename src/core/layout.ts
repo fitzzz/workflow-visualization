@@ -163,6 +163,7 @@ export function layoutView(
   }
   for (const { rect } of [...nodes, ...guards, ...strips]) include(rect);
   for (const e of edges) {
+    if (e.visibility === 'active' || e.liveSignal) continue;
     for (const p of e.points) include(p);
     if (e.label) {
       include({

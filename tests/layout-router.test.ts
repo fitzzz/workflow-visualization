@@ -766,3 +766,64 @@ test('dynamic live signals route cross-group and peer-to-peer hub arrows without
     assert.equal(latent.visibility, 'active');
   }
 });
+
+test('12-satellite illustrated hub with 32-char active handoff edges keeps exact compact resting colGap and bounds <= 1350px', () => {
+  const doc = loadExampleCatalog().find((d) => d.id === 'observatory-map')!;
+  const baseView = structuredClone(doc.views[doc.root_view]);
+  const sampleSat = baseView.nodes.find((n) => n.id !== baseView.center_node_id)!;
+  baseView.nodes.push({
+    id: 'deep-sky',
+    kind: 'unit',
+    label: 'Deep Sky',
+    presentation: 'illustration',
+    illustration: sampleSat.illustration,
+  });
+  baseView.edges.push({ id: 'e-deep-sky', from: baseView.center_node_id!, to: 'deep-sky' });
+  assert.equal(baseView.nodes.length, 13, 'Expected 1 center node + 12 satellites');
+
+  const withHandoffs = structuredClone(baseView);
+  withHandoffs.edges.push(
+    { id: 'h-1', from: 'atmosphere', to: 'dispatch', kind: 'handoff', visibility: 'active', label: 'Atmospheric Telemetry Forecast..' },
+    { id: 'h-2', from: 'radio-array', to: 'dispatch', kind: 'handoff', visibility: 'active', label: 'Radio Interferometer Array Feed.' },
+    { id: 'h-3', from: 'archive', to: 'dispatch', kind: 'handoff', visibility: 'active', label: 'Deep Archive Calibration Export.' },
+    { id: 'h-4', from: 'dispatch', to: 'field-stations', kind: 'handoff', visibility: 'active', label: 'Field Station Observation Sync..' },
+    { id: 'h-5', from: 'dispatch', to: 'night-desk', kind: 'handoff', visibility: 'active', label: 'Night Desk Alert Routing Signal.' },
+    { id: 'h-6', from: 'base-camp', to: 'deep-sky', kind: 'handoff', visibility: 'active', label: 'Base Camp Logistics Relay Link..' }
+  );
+
+  for (const sizeClass of ['regular', 'compact'] as const) {
+    const width = sizeClass === 'regular' ? 1440 : 390;
+    const baseScene = layoutView(baseView, { sizeClass, containerWidth: width });
+    const handoffScene = layoutView(withHandoffs, { sizeClass, containerWidth: width });
+
+    assert.deepEqual(
+      handoffScene.nodes.map((n) => n.rect),
+      baseScene.nodes.map((n) => n.rect),
+      `${sizeClass}: active handoff edges must never alter hub node placement or colGap`
+    );
+    assert.deepEqual(
+      handoffScene.bounds,
+      baseScene.bounds,
+      `${sizeClass}: active handoff edges must never inflate resting scene bounds`
+    );
+
+    if (sizeClass === 'regular') {
+      assert.ok(
+        handoffScene.bounds.width <= 1350,
+        `12-satellite hub width must stay <= 1350px to fit 1440px at 100% zoom, got ${handoffScene.bounds.width}px`
+      );
+      const cam = computeCameraAtScale(handoffScene, { width: 1440, height: 760 }, 'regular', 1);
+      assert.equal(cam.scale, 1);
+      const leftScreen = Math.min(...handoffScene.nodes.map((n) => n.rect.x)) * cam.scale + cam.tx;
+      const rightScreen = Math.max(...handoffScene.nodes.map((n) => n.rect.x + n.rect.w)) * cam.scale + cam.tx;
+      assert.ok(leftScreen >= 16, `Leftmost satellite clipped at 100% zoom (left=${leftScreen})`);
+      assert.ok(rightScreen <= 1424, `Rightmost satellite clipped at 100% zoom (right=${rightScreen})`);
+    }
+
+    const rep = reportScene(handoffScene);
+    assert.equal(rep.wiresThroughNodes, 0, sizeClass);
+    assert.equal(rep.overlappingSegments, 0, sizeClass);
+    assert.equal(rep.microJogs, 0, sizeClass);
+    assert.equal(rep.zoneBorderGrazes, 0, sizeClass);
+  }
+});

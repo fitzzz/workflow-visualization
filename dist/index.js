@@ -1018,9 +1018,10 @@ function buildHubLayout(view, sizeClass, showIntersections = true) {
     byId.set(pn.id, pn);
   };
   const sizes = satellites.map(getSatSize);
-  const labelGap = Math.max(48, ...view.edges.map((e) => edgeLabelWidth(e.label ?? "") + 20));
+  const isIll = centerNode.presentation === "illustration";
+  const labelGap = Math.max(48, ...view.edges.map((e) => e.visibility === "active" || e.kind === "handoff" || e.from !== centerNode.id && e.to !== centerNode.id && (isIll || e.kind !== "flow") ? 0 : edgeLabelWidth(e.label ?? "") + 20));
   const maxSatH = Math.max(80, ...sizes.map((sz) => sz.h));
-  const colGap = snap16Up(Math.max(compact ? 224 : 248, ...sizes.map((sz) => sz.w + (compact ? 48 : labelGap))));
+  const colGap = snap16Up(Math.max(compact ? 240 : 248, ...sizes.map((sz) => sz.w + (compact ? 48 : labelGap))));
   const rowStep = snap16Up(Math.max(compact ? 112 : 128, maxSatH + (compact ? 48 : 40)));
   const rowGapY = snap16Up(Math.max(compact ? 128 : 192, (cSize.h + maxSatH) / 2 + (compact ? 48 : 72)));
   if (compact) {
@@ -1041,7 +1042,7 @@ function buildHubLayout(view, sizeClass, showIntersections = true) {
       placeColumn(satellites.slice(0, split), -flankX);
       placeColumn(satellites.slice(split), flankX);
     } else {
-      const rows = n <= 8 ? n : centerNode.presentation === "illustration" ? Math.max(8, Math.min(10, n - 2)) : 8;
+      const rows = n <= 8 ? n : isIll ? Math.max(8, Math.min(10, n - 2)) : 8;
       const split = Math.ceil(rows / 2);
       placeRow(satellites.slice(0, split), -rowGapY);
       placeRow(satellites.slice(split, rows), rowGapY);
@@ -1070,41 +1071,32 @@ function buildHubLayout(view, sizeClass, showIntersections = true) {
     const leftItems = [];
     const rightItems = [];
     const satThreshold = Math.max(2, Math.ceil(satellites.length * 0.6));
-    for (const [remoteRef, list] of groupedByRemote) {
+    const avg = (vals) => vals.reduce((a, b) => a + b, 0) / vals.length;
+    const pushItem = (dir, item) => (dir === "inbound" ? leftItems : rightItems).push(item);
+    for (const [, list] of groupedByRemote) {
       const distinctLocals = new Set(list.map((x) => x.local_node_id));
-      const isSharedCore = list.length > 1 && distinctLocals.size >= satThreshold;
-      if (isSharedCore) {
+      if (list.length > 1 && distinctLocals.size >= satThreshold) {
         const rep = list[0];
-        const meanY = list.reduce((acc, x) => acc + (byId.get(x.local_node_id)?.cy ?? 0), 0) / list.length;
-        const localCx = list.reduce((acc, x) => acc + (byId.get(x.local_node_id)?.cx ?? 0), 0) / list.length;
-        const entry = {
+        pushItem(rep.direction, {
           id: `portal-bundle-${rep.id}`,
           label: `${rep.remote_group_label} (${distinctLocals.size})`,
           summary: rep.remote_unit_label,
           intersections: list,
-          meanY,
-          localCx,
+          meanY: avg(list.map((x) => byId.get(x.local_node_id)?.cy ?? 0)),
+          localCx: avg(list.map((x) => byId.get(x.local_node_id)?.cx ?? 0)),
           bundledCount: distinctLocals.size
-        };
-        if (rep.direction === "inbound")
-          leftItems.push(entry);
-        else
-          rightItems.push(entry);
+        });
       } else {
         for (const ix of list) {
           const local = byId.get(ix.local_node_id);
-          const entry = {
+          pushItem(ix.direction, {
             id: `portal-${ix.id}`,
             label: `${ix.remote_group_label}: ${ix.remote_unit_label}`,
             summary: ix.label,
             intersections: [ix],
             meanY: local?.cy ?? 0,
             localCx: local?.cx ?? 0
-          };
-          if (ix.direction === "inbound")
-            leftItems.push(entry);
-          else
-            rightItems.push(entry);
+          });
         }
       }
     }
@@ -1115,14 +1107,13 @@ function buildHubLayout(view, sizeClass, showIntersections = true) {
         return items;
       const kept = items.slice(0, 5);
       const extra = items.slice(5);
-      const extraIxs = extra.flatMap((e) => e.intersections);
       kept.push({
         id: `portal-more-${side}`,
         label: `+${extra.length} more intersections`,
         summary: extra.map((e) => e.intersections[0].remote_group_label).slice(0, 3).join(", "),
-        intersections: extraIxs,
-        meanY: extra.reduce((a, b) => a + b.meanY, 0) / extra.length,
-        localCx: extra.reduce((a, b) => a + b.localCx, 0) / extra.length,
+        intersections: extra.flatMap((e) => e.intersections),
+        meanY: avg(extra.map((e) => e.meanY)),
+        localCx: avg(extra.map((e) => e.localCx)),
         bundledCount: extra.length
       });
       return kept;
@@ -2086,8 +2077,9 @@ function routeOrthogonalAStar(startPort, startStub, endStub, endPort, fromSide, 
     candidates.sort((a, b) => a.score - b.score);
     return candidates[0].path;
   }
-  const xs = dedupeSorted([...baseXs, startStub.x, endStub.x], 1);
-  const ys = dedupeSorted([...baseYs, startStub.y, endStub.y], 1);
+  const mergeAxis = (base, a, b) => dedupeSorted([a, b, ...base.filter((v) => Math.abs(v - a) > 1 && Math.abs(v - b) > 1)], 0.5);
+  const xs = mergeAxis(baseXs, startStub.x, endStub.x);
+  const ys = mergeAxis(baseYs, startStub.y, endStub.y);
   const nx = xs.length;
   const ny = ys.length;
   const findNearest = (arr, target) => {
@@ -2525,7 +2517,7 @@ function routeSceneEdges(params) {
       const ep = inPortMap.get(w.id);
       const aligned = Math.abs(sp.x - ep.x) < 1 || Math.abs(sp.y - ep.y) < 1;
       const dist = Math.abs(sp.x - ep.x) + Math.abs(sp.y - ep.y);
-      const tier = w.kind === "loop" ? 3 : w.intersectionId ? 2 : aligned ? 0 : 1;
+      const tier = w.liveSignal || w.sourceEdge?.visibility === "active" ? 4 : w.kind === "loop" ? 3 : w.intersectionId ? 2 : aligned ? 0 : 1;
       return tier * 1e5 + dist;
     };
     return rankOf(a) - rankOf(b);
@@ -2923,6 +2915,8 @@ function layoutView(view, opts) {
   for (const { rect } of [...nodes, ...guards, ...strips])
     include(rect);
   for (const e of edges) {
+    if (e.visibility === "active" || e.liveSignal)
+      continue;
     for (const p of e.points)
       include(p);
     if (e.label) {
